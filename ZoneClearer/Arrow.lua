@@ -188,8 +188,21 @@ function Arrow:UpdateNavigation()
     local stop = self.currentStop
     if not stop or not self.frame or not self.frame:IsShown() then return end
 
-    local curMap, px, py = ZC.QuestData:GetPlayerMapAndPos()
+    local curMap, px, py
+    if stop.mapID and ZC.QuestData.GetPlayerPosOnMap then
+        curMap, px, py = ZC.QuestData:GetPlayerPosOnMap(stop.mapID)
+    else
+        curMap, px, py = ZC.QuestData:GetPlayerMapAndPos()
+    end
     local badge = self.BADGES[stop.kind] or stop.kind or "STOP"
+
+    if (not px or not py) and stop.mapID and curMap and curMap ~= stop.mapID then
+        local zName = ZC.QuestData:GetZoneName(stop.mapID)
+        self.arrowTex:SetRotation(0)
+        self.arrowTex:SetVertexColor(0.85, 0.65, 0.25, 0.85)
+        self.distText:SetText(string.format("|cFFFFAA33Travel to %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
+        return
+    end
 
     if not curMap or not px or not py then
         self.arrowTex:SetRotation(0)

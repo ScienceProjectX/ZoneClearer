@@ -174,6 +174,94 @@ function QuestData:GetPlayerMapAndPos()
     return mapID, nil, nil
 end
 
+
+--------------------------------------------------------------------------------
+-- v1.2.4: resolve the player's position on a specific zone map.
+-- C_Map.GetBestMapForUnit can return the continent (1414 Kalimdor) at cave
+-- entrances such as Wailing Caverns, so never rely on it alone.
+--------------------------------------------------------------------------------
+QuestData.CONTINENT_MAPS = { [1414] = true, [1415] = true }
+
+local function ReadPos(mapID)
+    if not (C_Map and C_Map.GetPlayerMapPosition and mapID) then return nil, nil end
+    local ok, pos = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
+    if not ok or not pos or not pos.GetXY then return nil, nil end
+    local okXY, x, y = pcall(pos.GetXY, pos)
+    if not okXY or type(x) ~= "number" or type(y) ~= "number" then return nil, nil end
+    if x ~= x or y ~= y then return nil, nil end
+    if x <= 0 and y <= 0 then return nil, nil end
+    if x < 0 or y < 0 or x > 1 or y > 1 then return nil, nil end
+    return x * 100, y * 100
+end
+
+local function WorldFromMap(mapID, x100, y100)
+    if not (C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
+    local ok, continent, world = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(x100 / 100, y100 / 100))
+    if not ok or not world or not world.GetXY then return nil end
+    local okW, wx, wy = pcall(world.GetXY, world)
+    if not okW or type(wx) ~= "number" or type(wy) ~= "number" then return nil end
+    return continent, wx, wy
+end
+
+local function MapFromWorld(mapID, continent, wx, wy)
+    if not (C_Map and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil, nil end
+    local ok, cont, pos = pcall(C_Map.GetMapPosFromWorldPos, continent, CreateVector2D(wx, wy), mapID)
+    if not ok or not pos or not pos.GetXY then return nil, nil end
+    local okP, x, y = pcall(pos.GetXY, pos)
+    if not okP or type(x) ~= "number" or type(y) ~= "number" then return nil, nil end
+    if x < -0.05 or y < -0.05 or x > 1.05 or y > 1.05 then return nil, nil end
+    return x * 100, y * 100
+end
+
+-- Returns targetMapID, x, y (0..100) when the player can be located on that map.
+-- Otherwise returns bestMap, nil, nil.
+function QuestData:GetPlayerPosOnMap(targetMapID)
+    local best = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") or nil
+    if not targetMapID then
+        local x, y = ReadPos(best)
+        return best, x, y
+    end
+    if best == targetMapID then
+        local x, y = ReadPos(best)
+        if x then return targetMapID, x, y end
+    end
+    -- 1) Ask for the player's position directly on the target zone map.
+    local x, y = ReadPos(targetMapID)
+    if x then return targetMapID, x, y end
+
+    -- 2) World-coordinate fallback on the same continent.
+    local px, py = ReadPos(best)
+    if best and px then
+        local c1, wx, wy = WorldFromMap(best, px, py)
+        if wx then
+            local mx, my = MapFromWorld(targetMapID, c1, wx, wy)
+            if mx then return targetMapID, mx, my end
+        end
+    end
+    if UnitPosition then
+        local ok, uy, ux, _, inst = pcall(UnitPosition, "player")
+        if ok and type(ux) == "number" and type(uy) == "number" and inst then
+            -- UnitPosition returns (y, x) in world space (north, west positive).
+            local mx, my = MapFromWorld(targetMapID, inst, ux, uy)
+            if mx then return targetMapID, mx, my end
+        end
+    end
+    return best, nil, nil
+end
+
+-- Best guess of the zone the player is standing in, for "Here" / auto-lock.
+-- Never returns a continent map if the locked zone can still place the player.
+function QuestData:GetPlayerZoneMap()
+    local best = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") or nil
+    if best and not self.CONTINENT_MAPS[best] then return best end
+    local target = ZoneClearerDB and ZoneClearerDB.targetMapID
+    if target then
+        local m, x = self:GetPlayerPosOnMap(target)
+        if m == target and x then return target end
+    end
+    return nil
+end
+
 function QuestData:GetQuestLogSlotInfo(activeLog)
     local current = 0
     if type(GetNumQuestLogEntries) == "function" then
@@ -761,8 +849,8 @@ function QuestData:ScanZone(targetMapID, opts)
 
     local ctx = self:GetPlayerContext()
     local activeLogForBooks = self:IsQuestieDBReady() and self:GetActiveQuestLog() or {}
-    local curMap, px, py = self:GetPlayerMapAndPos()
-    local refX, refY = (curMap == targetMapID) and px or 50, (curMap == targetMapID) and py or 50
+    local curMap, px, py = self:GetPlayerPosOnMap(targetMapID)
+    local refX, refY = (curMap == targetMapID and px) or 50, (curMap == targetMapID and py) or 50
 
     if result.dbReady then
         local candidateIDs = self:GetCandidateQuestIDsForZone(targetMapID)
@@ -1234,8 +1322,8 @@ function QuestData:ApplyPartySync(scan, peers, opts)
     opts = opts or {}
     local targetMapID = scan.mapID
     local ctx = self:GetPlayerContext()
-    local curMap, px, py = self:GetPlayerMapAndPos()
-    local refX, refY = (curMap == targetMapID) and px or 50, (curMap == targetMapID) and py or 50
+    local curMap, px, py = self:GetPlayerPosOnMap(targetMapID)
+    local refX, refY = (curMap == targetMapID and px) or 50, (curMap == targetMapID and py) or 50
     local activeLog = self:GetActiveQuestLog()
     local candidates = self:GetCandidateQuestIDsForZone(targetMapID)
 

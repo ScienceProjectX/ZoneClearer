@@ -41,7 +41,12 @@ function ZC:SetTargetZone(uiMapID)
 end
 
 function ZC:LockToCurrentZone()
-    local curMap = self.QuestData:GetPlayerMapAndPos()
+    local curMap = self.QuestData:GetPlayerZoneMap()
+    if not curMap and ZoneClearerDB and ZoneClearerDB.targetMapID then
+        self:Print("Current zone map is unclear here (continent/cave map); keeping " .. self.QuestData:GetZoneName(ZoneClearerDB.targetMapID) .. ".")
+        self:Refresh()
+        return
+    end
     if curMap then
         self:SetTargetZone(curMap)
     else
@@ -96,7 +101,7 @@ function ZC:Refresh()
     self.QuestData:Init()
 
     if not ZoneClearerDB.targetMapID then
-        local curMap = self.QuestData:GetPlayerMapAndPos()
+        local curMap = self.QuestData:GetPlayerZoneMap()
         if curMap then ZoneClearerDB.targetMapID = curMap end
     end
 
@@ -113,7 +118,7 @@ function ZC:Refresh()
 
     local scan = self.QuestData:ScanZone(targetMapID, opts)
     self:ApplyPartyAndBroadcast(scan, opts)
-    local curMap, px, py = self.QuestData:GetPlayerMapAndPos()
+    local curMap, px, py = self.QuestData:GetPlayerPosOnMap(targetMapID)
     local startX = (curMap == targetMapID and px) or 50
     local startY = (curMap == targetMapID and py) or 50
 
@@ -200,7 +205,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
         if ZC.Sync then ZC.Sync.Register() end
-        ZC:Log("Addon loaded v1.2.3")
+        ZC:Log("Addon loaded v1.2.4")
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         ZC.UI:CreateTracker()
@@ -208,7 +213,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
-        ZC:Print("Loaded v1.2.3. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+        ZC:Print("Loaded v1.2.4. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
         if ZC.Sync then
