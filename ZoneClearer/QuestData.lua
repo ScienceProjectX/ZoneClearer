@@ -817,6 +817,54 @@ function QuestData:IsGroupEliteQuest(questID)
     return false
 end
 
+-- v1.7.0 profession gate. QuestieDB requiredSkill = {skillLineID, minRank}.
+QuestData.SKILL_NAMES = {
+    [129] = "First Aid", [164] = "Blacksmithing", [165] = "Leatherworking", [171] = "Alchemy",
+    [182] = "Herbalism", [185] = "Cooking", [186] = "Mining", [197] = "Tailoring",
+    [202] = "Engineering", [333] = "Enchanting", [356] = "Fishing", [393] = "Skinning",
+    [633] = "Lockpicking", [40] = "Poisons",
+}
+
+-- Returns the player's rank in a skill line, 0 if the skill is not learned, or nil if it cannot be read.
+function QuestData:GetPlayerSkillRank(skillID)
+    local want = self.SKILL_NAMES[skillID]
+    if not want or type(GetNumSkillLines) ~= "function" or type(GetSkillLineInfo) ~= "function" then return nil end
+    local okN, n = pcall(GetNumSkillLines)
+    if not okN or type(n) ~= "number" then return nil end
+    for i = 1, n do
+        local ok, name, isHeader, _, rank = pcall(GetSkillLineInfo, i)
+        if ok and not isHeader and name == want then return tonumber(rank) or 0 end
+    end
+    return 0
+end
+
+-- v1.7.0 reputation gate. QuestieDB requiredMinRep / requiredMaxRep = {factionID, value}.
+-- Returns the player's absolute reputation with a faction, or nil if it cannot be verified.
+function QuestData:GetPlayerRepValue(factionID)
+    if type(factionID) ~= "number" then return nil end
+    if type(GetFactionInfoByID) == "function" then
+        local ok, name, _, _, _, _, value = pcall(GetFactionInfoByID, factionID)
+        if ok and name ~= nil and type(value) == "number" then return value end
+    end
+    return nil
+end
+
+-- v1.7.0 battleground / PvP quest sorts in QuestieDB: 3277 Warsong Gulch, 3358 Arathi Basin, 2597 Alterac Valley.
+QuestData.BATTLEGROUND_SORTS = { [3277] = true, [3358] = true, [2597] = true }
+
+function QuestData:IsBattlegroundQuest(questID)
+    local zos = _G.QuestDB and _G.QuestDB.Get and _G.QuestDB.Get(questID, "zoneOrSort")
+    return type(zos) == "number" and self.BATTLEGROUND_SORTS[zos] == true
+end
+
+-- v1.7.0: true when a quest can only be started from a dropped item (no NPC or object starter).
+function QuestData:IsItemDropStarter(questID)
+    local startedBy = _G.QuestDB.Get(questID, "startedBy")
+    if type(startedBy) ~= "table" then return false end
+    local function empty(t) return type(t) ~= "table" or #t == 0 end
+    return empty(startedBy[1]) and empty(startedBy[2]) and not empty(startedBy[3])
+end
+
 function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
     -- v1.6.5: WoW: Forever "Legacy Reward:" account reward quests (QuestieDB 96339 Replica
     -- Ironforge Air Rifle, 96383 Spectral Bear Cub, both given by Innkeeper Wiley in Ratchet,
@@ -828,6 +876,32 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
     end
     local specialFlags = _G.QuestDB.Get(questID, "specialFlags") or 0
     if (specialFlags % 2) == 1 then return false end
+
+    -- v1.7.0: battleground / PvP quests follow the Dungeon/Raid/PvP checkbox (unless already in the log).
+    if not (activeLog and activeLog[questID]) and not opts.includeDungeons and self:IsBattlegroundQuest(questID) then return false end
+
+    -- v1.7.0: profession requirement. Hide only when the player's skill can be read and is too low.
+    if not (activeLog and activeLog[questID]) then
+        local reqSkill = _G.QuestDB.Get(questID, "requiredSkill")
+        if type(reqSkill) == "table" and type(reqSkill[1]) == "number" then
+            local rank = self:GetPlayerSkillRank(reqSkill[1])
+            local need = tonumber(reqSkill[2]) or 1
+            if need < 1 then need = 1 end
+            if rank ~= nil and rank < need then return false end
+        end
+
+        -- v1.7.0: reputation gates, only when the player's standing can be verified.
+        local minRep = _G.QuestDB.Get(questID, "requiredMinRep")
+        if type(minRep) == "table" and type(minRep[2]) == "number" then
+            local rep = self:GetPlayerRepValue(minRep[1])
+            if rep ~= nil and rep < minRep[2] then return false end
+        end
+        local maxRep = _G.QuestDB.Get(questID, "requiredMaxRep")
+        if type(maxRep) == "table" and type(maxRep[2]) == "number" then
+            local rep = self:GetPlayerRepValue(maxRep[1])
+            if rep ~= nil and rep > maxRep[2] then return false end
+        end
+    end
 
     local questFlags = _G.QuestDB.Get(questID, "questFlags") or 0
     local zos = _G.QuestDB.Get(questID, "zoneOrSort") or 0
@@ -1126,6 +1200,7 @@ function QuestData:ScanZone(targetMapID, opts)
                                 x = sx, y = sy,
                                 mapID = targetMapID,
                             }
+                            if sType == "item" or self:IsItemDropStarter(qid) then obStop.badge = "DROP" end
                             result.outboundStops[#result.outboundStops + 1] = obStop
                             -- If No Breadcrumbs is OFF, also allow opportunistic hub pickup in local route
                             if not opts.noBreadcrumbs then
@@ -1151,6 +1226,9 @@ function QuestData:ScanZone(targetMapID, opts)
                                 x = sx, y = sy,
                                 mapID = targetMapID,
                             }
+                            if sType == "item" or self:IsItemDropStarter(qid) then
+                                result.stops[#result.stops].badge = "DROP"
+                            end
                         end
                     end
                 end

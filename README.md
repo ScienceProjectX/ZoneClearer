@@ -6,6 +6,7 @@ ZoneClearer picks a zone and builds a shortest-path route through everything you
 
 ## Features
 
+- **Availability filters**: profession quests are hidden when you lack the required profession or skill, reputation-gated quests are hidden when your standing does not meet the requirement, and PvP/battleground quests follow the Dungeon/Raid/PvP checkbox (off by default). Quests that start only from a dropped item are labeled DROP.
 - **Dungeon/Raid filter** (off by default): dungeon and raid quests are controlled by the `Dungeon/Raid` checkbox, while `Group/Elite` controls only open-world group and elite quests.
 - **In-area pulse**: when you are inside the current objective area, the arrow becomes a pulsing emerald ring labeled `In area`.
 

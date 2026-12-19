@@ -2,6 +2,14 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.0
+
+- Profession quests are hidden when you have not learned the required profession or your skill is below the requirement in the quest database (for example Root Samples needs Herbalism). Quests already in your quest log are still routed.
+- PvP and battleground quests (Warsong Gulch, Arathi Basin, Alterac Valley) now follow the dungeon checkbox, which is renamed Dungeon/Raid/PvP. They are hidden by default and shown when the box is checked.
+- Quests with a minimum or maximum reputation requirement are hidden when your reputation can be read and does not meet it.
+- Quests that start only from a dropped item are labeled DROP instead of PICKUP.
+- Prerequisite checks (preQuestSingle) were already in place and are now covered by tests.
+
 ## v1.6.6
 
 - Fixed active quests that are not finished being routed to their turn-in NPC as "TURN-IN". If an unfinished quest has no objectives in the current zone, it is now listed under Outbound for the zone where its objectives are, or left out if it is a dungeon quest and Dungeon/Raid is off. Finished quests are still routed to their turn-in NPC.

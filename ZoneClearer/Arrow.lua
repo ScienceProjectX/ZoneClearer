@@ -272,7 +272,7 @@ function Arrow:UpdateNavigation()
     else
         curMap, px, py = ZC.QuestData:GetPlayerMapAndPos()
     end
-    local badge = self.BADGES[stop.kind] or stop.kind or "STOP"
+    local badge = stop.badge or self.BADGES[stop.kind] or stop.kind or "STOP"
 
     if (not px or not py) and stop.mapID and curMap and curMap ~= stop.mapID then
         local zName = ZC.QuestData:GetZoneName(stop.mapID)

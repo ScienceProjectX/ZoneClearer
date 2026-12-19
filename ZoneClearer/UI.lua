@@ -194,7 +194,7 @@ function UI:CreateTracker()
     end)
     self.cbGray:SetPoint("LEFT", self.cbSecrets, "LEFT", 118, 0)
 
-    self.cbGroup = CreateCompactCheck(f, "Group/Elite", "Include open-world group and elite quests. Dungeon and raid quests use Dungeon/Raid.", function(v)
+    self.cbGroup = CreateCompactCheck(f, "Group/Elite", "Include open-world group and elite quests. Dungeon, raid and PvP quests use Dungeon/Raid/PvP.", function(v)
         ZoneClearerDB.includeGroup = v; ZC:Refresh()
     end)
     self.cbGroup:SetPoint("TOPLEFT", self.cbSecrets, "BOTTOMLEFT", 0, 2)
@@ -235,7 +235,7 @@ function UI:CreateTracker()
     self.cbSync:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- v1.6.0 Dungeons checkbox, column 2 of the Sync Group row
-    self.cbDungeons = CreateCompactCheck(f, "Dungeon/Raid", "Include dungeon and raid quests (for example Wailing Caverns) in the route. Off by default.", function(v)
+    self.cbDungeons = CreateCompactCheck(f, "Dungeon/Raid/PvP", "Include dungeon, raid, and PvP/battleground quests (for example Wailing Caverns or Warsong Gulch) in the route. Off by default.", function(v)
         ZoneClearerDB.includeDungeons = v; ZC:Refresh()
     end)
     self.cbDungeons:SetPoint("LEFT", self.cbSync, "LEFT", 118, 0)
