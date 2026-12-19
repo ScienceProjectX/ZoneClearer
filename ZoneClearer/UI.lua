@@ -358,6 +358,7 @@ function UI:CreateTracker()
         text:SetPoint("RIGHT", row, "RIGHT", -2, 0)
         text:SetJustifyH("LEFT")
         text:SetWordWrap(false)
+        if text.SetMaxLines then text:SetMaxLines(1) end
         row.text = text
 
         row:SetScript("OnClick", function(selfRow)
@@ -443,22 +444,51 @@ end
 function UI:LayoutTracker(visibleStops, hintShown, outboundShown)
     if not self.tracker then return end
     local L = UI_LAYOUT
-    local y = L.TOP_TO_STOPS + math.max(visibleStops, 1) * L.STOP_ROW
-    y = y + 20
-    if self.partyStatusShown then y = y + 18 end
+    -- v1.2.3: anchor the flight hint and Outbound section to the last visible stop
+    -- row (relative anchors), so font-height differences can never make them overlap
+    -- or clip. Height is measured from the real bottom of the last content element.
+    local last = nil
+    for i = 1, MAX_VISIBLE_STOPS do
+        if self.stopRows[i] and self.stopRows[i]:IsShown() then last = self.stopRows[i] end
+    end
+    if not last then last = self.routeHeader end
+    local anchor = last
+
     if hintShown then
         self.flightHintText:ClearAllPoints()
-        self.flightHintText:SetPoint("TOPLEFT", self.tracker, "TOPLEFT", L.MARGIN, -y - 2)
+        self.flightHintText:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -4)
         self.flightHintText:SetPoint("RIGHT", self.tracker, "RIGHT", -L.MARGIN, 0)
-        y = y + L.HINT_ROW
+        anchor = self.flightHintText
     end
+
+    local lastContent = anchor
     if outboundShown and outboundShown > 0 then
         self.outboundDiv:ClearAllPoints()
-        self.outboundDiv:SetPoint("TOPLEFT", self.tracker, "TOPLEFT", L.MARGIN, -y - 5)
+        self.outboundDiv:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -6)
         self.outboundDiv:SetPoint("RIGHT", self.tracker, "RIGHT", -L.MARGIN, 0)
-        y = y + L.OUTBOUND_HEAD + outboundShown * L.OUTBOUND_ROW
+        local shownRow = nil
+        for i = 1, MAX_OUTBOUND_ROWS do
+            if self.outboundRows[i] and self.outboundRows[i]:IsShown() then shownRow = self.outboundRows[i] end
+        end
+        lastContent = shownRow or self.outboundHeader
     end
-    self.tracker:SetHeight(y + L.FOOTER)
+
+    -- Fallback estimate (used if the client cannot report positions yet)
+    local y = L.TOP_TO_STOPS + math.max(visibleStops, 1) * L.STOP_ROW + 20
+    if self.partyStatusShown then y = y + 18 end
+    if hintShown then y = y + L.HINT_ROW + 2 end
+    if outboundShown and outboundShown > 0 then
+        y = y + L.OUTBOUND_HEAD + outboundShown * L.OUTBOUND_ROW + 4
+    end
+    local height = y + L.FOOTER + 12
+
+    local top = self.tracker.GetTop and self.tracker:GetTop()
+    local bottom = lastContent and lastContent.GetBottom and lastContent:GetBottom()
+    if type(top) == "number" and type(bottom) == "number" and top > bottom then
+        -- Footer divider sits 38px above the frame bottom; keep ~12px clear above it.
+        height = (top - bottom) + 38 + 12
+    end
+    self.tracker:SetHeight(height)
 end
 
 function UI:RestorePosition()
@@ -1006,8 +1036,11 @@ function UI:BuildDiagnosticsText()
         add("In party (not raid): " .. (ZC.Sync.InPartyNotRaid() and "yes" or "no"))
         local st = ZC.Sync.stats or {}
         add(string.format("Sync TX/RX: %d/%d  send failures: %d  retries: %d  own echoes ignored: %d  registered: %s", st.tx or 0, st.rx or 0, st.txFail or 0, st.retries or 0, st.rxSelf or 0, tostring(ZC.Sync.registered)))
-        add("Last TX: " .. tostring(st.lastTx or "-"))
-        add("Last RX: " .. tostring(st.lastRx or "-") .. " from " .. tostring(st.lastRxFrom or "-"))
+        -- Escape '|' so packet tags like |R are shown literally instead of being
+        -- parsed as a color-reset code by the EditBox.
+        local function esc(v) return (tostring(v or "-"):gsub("|", "||")) end
+        add("Last TX: " .. esc(st.lastTx))
+        add("Last RX: " .. esc(st.lastRx) .. " from " .. tostring(st.lastRxFrom or "-"))
         add("Last sync error: " .. tostring(st.lastError or "none"))
         add("Queued outgoing: " .. tostring(#(ZC.Sync.queue or {})) .. "  channel: " .. tostring(ZC.Sync.Channel and ZC.Sync.Channel() or "?"))
         if ZC.Sync.leaderRoute then
@@ -1025,7 +1058,7 @@ function UI:BuildDiagnosticsText()
     if #log == 0 then
         add("  (empty)")
     else
-        for i = 1, #log do add("  " .. log[i]) end
+        for i = 1, #log do add("  " .. (tostring(log[i]):gsub("|", "||"))) end
     end
     return table.concat(lines, "\n")
 end
