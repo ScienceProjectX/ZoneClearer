@@ -105,6 +105,25 @@ function UI:CreateTracker()
         if ZoneClearerDB then ZoneClearerDB.showTracker = false end
     end)
 
+    -- v1.5.0 collapse-to-bar toggle, left of the close button
+    local collapseBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    collapseBtn:SetSize(20, 20)
+    collapseBtn:SetPoint("RIGHT", closeBtn, "LEFT", 2, 0)
+    collapseBtn:SetText("-")
+    collapseBtn:SetScript("OnClick", function()
+        if not ZoneClearerDB then return end
+        ZoneClearerDB.collapsed = not (ZoneClearerDB.collapsed == true)
+        UI:ApplyCollapsed()
+        if not ZoneClearerDB.collapsed then ZC:Refresh() end
+    end)
+    collapseBtn:SetScript("OnEnter", function(b)
+        GameTooltip:SetOwner(b, "ANCHOR_TOP")
+        GameTooltip:AddLine("Collapse / expand tracker", 1, 0.82, 0)
+        GameTooltip:Show()
+    end)
+    collapseBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    self.collapseBtn = collapseBtn
+
     -- Header title + Quest Log slot indicator
     local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -13)
@@ -112,7 +131,7 @@ function UI:CreateTracker()
     self.titleText = title
 
     local slotText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    slotText:SetPoint("RIGHT", closeBtn, "LEFT", -2, 0)
+    slotText:SetPoint("RIGHT", collapseBtn, "LEFT", -4, 0)
     slotText:SetText("Log: 0/40")
     self.slotText = slotText
 
@@ -129,24 +148,28 @@ function UI:CreateTracker()
     local btnW = math.floor((contentW - 3 * gap) / 4)
 
     local zoneBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    self.zoneBtn = zoneBtn
     zoneBtn:SetSize(btnW, 20)
     zoneBtn:SetPoint("TOPLEFT", zoneText, "BOTTOMLEFT", 0, -6)
     zoneBtn:SetText("Set Zone")
     zoneBtn:SetScript("OnClick", function() UI:ToggleZonePicker() end)
 
     local hereBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    self.hereBtn = hereBtn
     hereBtn:SetSize(btnW, 20)
     hereBtn:SetPoint("LEFT", zoneBtn, "RIGHT", gap, 0)
     hereBtn:SetText("Here")
     hereBtn:SetScript("OnClick", function() ZC:LockToCurrentZone() end)
 
     local listBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    self.listBtn = listBtn
     listBtn:SetSize(btnW, 20)
     listBtn:SetPoint("LEFT", hereBtn, "RIGHT", gap, 0)
     listBtn:SetText("Checklist")
     listBtn:SetScript("OnClick", function() UI:ToggleChecklist() end)
 
     local arrowBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    self.arrowBtn = arrowBtn
     arrowBtn:SetSize(contentW - 3 * btnW - 3 * gap, 20)
     arrowBtn:SetPoint("LEFT", listBtn, "RIGHT", gap, 0)
     arrowBtn:SetText("Arrow")
@@ -262,7 +285,7 @@ function UI:CreateTracker()
 
     local routeHeader = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     routeHeader:SetPoint("TOPLEFT", div1, "BOTTOMLEFT", 0, -5)
-    routeHeader:SetText("Next Stops (L-Click: Pin | R-Click: Skip/Done)")
+    routeHeader:SetText("Next Stops (L-Click: Focus | R-Click: Skip/Done)")
     self.routeHeader = routeHeader
 
     -- Stop rows
@@ -334,9 +357,9 @@ function UI:CreateTracker()
             end
             GameTooltip:AddLine(string.format("Coords: (%.1f, %.1f)", stop.x or 0, stop.y or 0), 0.7, 0.7, 0.7)
             if stop.secretEntry then
-                GameTooltip:AddLine("Left-click: Pin Arrow | Right-click: Mark Found", 0.55, 0.9, 0.55)
+                GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Mark Found", 0.55, 0.9, 0.55)
             else
-                GameTooltip:AddLine("Left-click: Pin Arrow | Right-click: Skip Stop", 0.7, 0.7, 0.7)
+                GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Skip", 0.7, 0.7, 0.7)
             end
             GameTooltip:Show()
         end)
@@ -412,7 +435,27 @@ function UI:CreateTracker()
     footDiv:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -UI_LAYOUT.MARGIN, 38)
     self.footerDiv = footDiv
 
+    -- v1.5.0 Zone Cleared banner with next-zone suggestions (shown in the stops area)
+    local cleared = CreateFrame("Frame", nil, f)
+    cleared:SetSize(UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 24 + 4 * 20)
+    cleared:SetPoint("TOPLEFT", self.routeHeader, "BOTTOMLEFT", 0, -4)
+    local ct = cleared:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    ct:SetPoint("TOPLEFT", cleared, "TOPLEFT", 2, -2)
+    ct:SetText("|cFF40EE55Zone Cleared!|r |cFFCCCCCCNext zones for your level:|r")
+    cleared.buttons = {}
+    for i = 1, 4 do
+        local zb = CreateFrame("Button", nil, cleared, "UIPanelButtonTemplate")
+        zb:SetSize(UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN - 4, 18)
+        zb:SetPoint("TOPLEFT", cleared, "TOPLEFT", 2, -22 - (i - 1) * 20)
+        zb:SetScript("OnClick", function(b) if b.mapID then ZC:SetTargetZone(b.mapID) end end)
+        zb:Hide()
+        cleared.buttons[i] = zb
+    end
+    cleared:Hide()
+    self.clearedPanel = cleared
+
     local refreshBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    self.refreshBtn = refreshBtn
     refreshBtn:SetSize(90, 20)
     refreshBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI_LAYOUT.MARGIN, 12)
     refreshBtn:SetText("Refresh")
@@ -555,6 +598,69 @@ function UI:RestorePosition()
     self.tracker:SetPoint(p.point or "TOPRIGHT", UIParent, p.relPoint or "TOPRIGHT", p.x or -36, p.y or -150)
 end
 
+---------------------------------------------------------------------------
+-- v1.5.0 collapse-to-bar and Zone Cleared banner
+---------------------------------------------------------------------------
+function UI:CollapsibleWidgets()
+    local list = { self.zoneText, self.zoneBtn, self.hereBtn, self.listBtn, self.arrowBtn,
+        self.cbSecrets, self.cbGray, self.cbGroup, self.cbNoBread, self.cbFlights, self.flightText,
+        self.cbSync, self.partyStatus, self.shareBtn, self.div1, self.routeHeader, self.flightHintText,
+        self.outboundDiv, self.outboundHeader, self.footerDiv, self.refreshBtn, self.restoreBtn, self.clearedPanel }
+    for i = 1, #(self.stopRows or {}) do list[#list + 1] = self.stopRows[i] end
+    for i = 1, #(self.outboundRows or {}) do list[#list + 1] = self.outboundRows[i] end
+    return list
+end
+
+function UI:ApplyCollapsed()
+    if not self.tracker then return end
+    local collapsed = ZoneClearerDB and ZoneClearerDB.collapsed == true
+    if self.collapseBtn then self.collapseBtn:SetText(collapsed and "+" or "-") end
+    if collapsed then
+        self.collapsedHidden = {}
+        for _, w in ipairs(self:CollapsibleWidgets()) do
+            if w and w.IsShown and w:IsShown() then
+                self.collapsedHidden[w] = true
+                w:Hide()
+            end
+        end
+        -- title bar (~34) + two progress bars (17 + 4 + 17) + padding
+        self.tracker:SetHeight(86)
+    else
+        self.collapsedHidden = nil
+        if self.lastLayoutScan then
+            self:UpdateTracker(self.lastLayoutScan, self.lastLayoutRoute or {}, self.lastLayoutDeferred or {})
+        end
+    end
+end
+
+function UI:UpdateClearedPanel(scan, route, deferredPickups)
+    local p = self.clearedPanel
+    if not p then return false end
+    local cleared = scan and scan.dbReady and #(route or {}) == 0 and not (deferredPickups and #deferredPickups > 0)
+        and not (ZoneClearerDB and ZoneClearerDB.collapsed)
+    if not cleared then p:Hide(); return false end
+    local zones = {}
+    if ZC.Router and ZC.Router.SuggestNextZones then
+        local ok, z = pcall(ZC.Router.SuggestNextZones, ZC.Router, scan, UnitLevel and UnitLevel("player") or 1, 4)
+        if ok and type(z) == "table" then zones = z end
+    end
+    for i = 1, 4 do
+        local b = p.buttons[i]
+        local z = zones[i]
+        if z then
+            b.mapID = z.mapID
+            b:SetText(z.label or z.name)
+            b:Show()
+        else
+            b.mapID = nil
+            b:Hide()
+        end
+    end
+    p:SetHeight(24 + math.max(#zones, 0) * 20 + 2)
+    p:Show()
+    return true
+end
+
 function UI:UpdateTracker(scan, route, deferredPickups)
     if not self.tracker then self:CreateTracker() end
     if not scan then return end
@@ -611,7 +717,13 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         if stop then
             row.stop = stop
             row.icon:SetTexture(ZC.Arrow.ICONS[stop.kind] or ZC.Arrow.ICONS.OBJECTIVE)
-            local pinPrefix = (ZC.pinnedStopID == stop.id) and "|cFFFFD100*|r " or ""
+            local isPinned = (ZC.pinnedStopID == stop.id)
+            local pinPrefix = isPinned and "|cFFFFD100[PIN]|r " or ""
+            if isPinned then
+                row.bg:SetColorTexture(0.85, 0.68, 0.22, 0.40)
+            else
+                row.bg:SetColorTexture(0.18, 0.14, 0.08, (i == 1) and 0.45 or 0.15)
+            end
             local tagPrefix = ""
             if stop.partyTag then
                 if stop.partyTag == "You" then
@@ -696,11 +808,23 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         end
     end
 
+    self.lastLayoutScan, self.lastLayoutRoute, self.lastLayoutDeferred = scan, route, deferredPickups
+    local clearedShown = self:UpdateClearedPanel(scan, route, deferredPickups)
+
     local visibleStops = 0
     for i = 1, MAX_VISIBLE_STOPS do
         if self.stopRows[i]:IsShown() then visibleStops = visibleStops + 1 end
     end
+    if clearedShown then visibleStops = 5 end
     self:LayoutTracker(visibleStops, hintShown, obShown)
+    if clearedShown and self.clearedPanel then
+        local top = self.tracker.GetTop and self.tracker:GetTop()
+        local bottom = self.clearedPanel.GetBottom and self.clearedPanel:GetBottom()
+        if type(top) == "number" and type(bottom) == "number" and top > bottom then
+            self.tracker:SetHeight((top - bottom) + 38 + 12)
+        end
+    end
+    if ZoneClearerDB and ZoneClearerDB.collapsed then self:ApplyCollapsed() end
 
     -- Restore Skipped count
     local skippedCount = 0

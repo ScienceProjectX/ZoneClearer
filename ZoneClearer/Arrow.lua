@@ -186,7 +186,11 @@ function Arrow:SetTarget(stop)
 
     local icon = self.ICONS[stop.kind] or self.ICONS.OBJECTIVE
     self.iconTex:SetTexture(icon)
-    self.titleText:SetText(stop.name or "Next Stop")
+    local title = stop.name or "Next Stop"
+    if self.nearbyStopID and stop.id == self.nearbyStopID and (GetTime and GetTime() or 0) < (self.nearbyUntil or 0) then
+        title = title .. " |cFF40EE55(Nearby!)|r"
+    end
+    self.titleText:SetText(title)
     self.subText:SetText(stop.sublabel or (self.BADGES[stop.kind] or ""))
     self.frame:Show()
     self:UpdateNavigation()
@@ -264,4 +268,10 @@ function Arrow:SetFlightHint(text)
         self.hintText:Hide()
         self.frame:SetHeight(70)
     end
+end
+
+-- v1.5.0: brief "(Nearby!)" tag when a book/secret is close.
+function Arrow:ShowNearby(stopID)
+    self.nearbyStopID = stopID
+    self.nearbyUntil = (GetTime and GetTime() or 0) + 10
 end

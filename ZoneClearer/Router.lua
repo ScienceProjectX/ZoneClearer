@@ -203,3 +203,80 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
 
     return route, deferredPickups
 end
+
+---------------------------------------------------------------------------
+-- v1.5.0: recommend next zones after the current zone is cleared.
+-- 1) zones named by Outbound / Leaving Zone quests, then
+-- 2) zones whose quest levels overlap [level-2, level+4], by closest match
+--    and most remaining quests.
+---------------------------------------------------------------------------
+local function QuestLevel(qid)
+    if _G.QuestDB and _G.QuestDB.Get then
+        local ok, l = pcall(_G.QuestDB.Get, qid, "questLevel")
+        if ok then return tonumber(l) or 0 end
+    end
+    return 0
+end
+
+local function QuestDone(qid)
+    if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+        local ok, d = pcall(C_QuestLog.IsQuestFlaggedCompleted, qid)
+        if ok and d then return true end
+    end
+    return false
+end
+
+function Router:SuggestNextZones(scan, playerLevel, maxN)
+    local out, seen = {}, {}
+    maxN = maxN or 4
+    playerLevel = tonumber(playerLevel) or 1
+    local cur = scan and scan.mapID
+    seen[cur] = true
+    local QD = ZC.QuestData
+    for _, ob in ipairs((scan and scan.outboundStops) or {}) do
+        local m = ob.destMapID
+        if m and not seen[m] and QD and QD.GetZoneName then
+            seen[m] = true
+            out[#out + 1] = { mapID = m, name = ob.destZoneName or QD:GetZoneName(m), outbound = true,
+                label = (ob.destZoneName or QD:GetZoneName(m)) .. "  |cFFFFAA33(outbound quest)|r" }
+            if #out >= maxN then return out end
+        end
+    end
+    if not QD or not QD.FOREVER_ZONES then return out end
+    local lo, hi = playerLevel - 2, playerLevel + 4
+    local cands = {}
+    for _, z in ipairs(QD.FOREVER_ZONES) do
+        if not seen[z.mapID] then
+            local ok, ids = pcall(QD.GetCandidateQuestIDsForZone, QD, z.mapID)
+            local levels, remaining = {}, 0
+            if ok and type(ids) == "table" then
+                for _, qid in ipairs(ids) do
+                    if not QuestDone(qid) then
+                        remaining = remaining + 1
+                        local l = QuestLevel(qid)
+                        if l > 0 then levels[#levels + 1] = l end
+                    end
+                end
+            end
+            if remaining > 0 and #levels > 0 then
+                table.sort(levels)
+                local med = levels[math.ceil(#levels / 2)]
+                local overlaps = levels[1] <= hi and levels[#levels] >= lo
+                if overlaps then
+                    cands[#cands + 1] = { mapID = z.mapID, name = z.name, remaining = remaining, diff = math.abs(med - playerLevel), med = med }
+                end
+            end
+        end
+    end
+    table.sort(cands, function(a, b)
+        if a.diff ~= b.diff then return a.diff < b.diff end
+        if a.remaining ~= b.remaining then return a.remaining > b.remaining end
+        return a.name < b.name
+    end)
+    for _, c in ipairs(cands) do
+        if #out >= maxN then break end
+        c.label = string.format("%s  |cFFAAAAAA(~lvl %d, %d quests left)|r", c.name, c.med, c.remaining)
+        out[#out + 1] = c
+    end
+    return out
+end

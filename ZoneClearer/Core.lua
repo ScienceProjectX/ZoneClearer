@@ -56,12 +56,30 @@ function ZC:LockToCurrentZone()
     end
 end
 
+-- v1.5.0: left-click toggles focus; focusing again unpins and returns to auto #1.
 function ZC:PinStop(stop)
     if not stop then return end
-    self.pinnedStopID = stop.id
-    self.Arrow:SetTarget(stop)
-    if self.UI.tracker then
-        self.UI:UpdateTracker(self.lastScan, self.lastRoute or {}, self.lastDeferred or {})
+    if self.pinnedStopID == stop.id then
+        self.pinnedStopID = nil
+        self.lockedTopID = nil
+    else
+        self.pinnedStopID = stop.id
+    end
+    self.lastRouteSignature = nil
+    self:Refresh()
+end
+
+-- Clear focus if the focused stop is gone (completed, skipped, filtered) .
+function ZC:ValidatePin(scan, route)
+    if not self.pinnedStopID then return end
+    local found = false
+    for _, list in ipairs({ route or {}, (scan and scan.stops) or {}, (scan and scan.outboundStops) or {} }) do
+        for i = 1, #list do
+            if list[i].id == self.pinnedStopID then found = true end
+        end
+    end
+    if not found or (ZoneClearerDB.ignoredStops and ZoneClearerDB.ignoredStops[self.pinnedStopID]) then
+        self.pinnedStopID = nil
     end
 end
 
@@ -124,6 +142,17 @@ function ZC:Refresh()
     local startX = (curMap == targetMapID and px) or 50
     local startY = (curMap == targetMapID and py) or 50
 
+    do
+        local present = false
+        if self.pinnedStopID then
+            for _, list in ipairs({ scan.stops or {}, scan.outboundStops or {} }) do
+                for i = 1, #list do if list[i].id == self.pinnedStopID then present = true end end
+            end
+            if not present or (ZoneClearerDB.ignoredStops and ZoneClearerDB.ignoredStops[self.pinnedStopID]) then
+                self.pinnedStopID = nil
+            end
+        end
+    end
     local followerLock = self.partyPeersInZone and self.partyRouteLeader and self.Sync and self.partyRouteLeader ~= self.Sync.MyName()
     local lockID = self.pinnedStopID or (not followerLock and self.lockedTopID) or nil
     local route, deferred = self.Router:Solve(targetMapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, lockID, scan.slotInfo)
@@ -207,7 +236,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
         if ZC.Sync then ZC.Sync.Register() end
-        ZC:Log("Addon loaded v1.4.3")
+        ZC:Log("Addon loaded v1.5.0")
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         ZC.UI:CreateTracker()
@@ -216,7 +245,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
-        ZC:Print("Loaded v1.4.3. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+        ZC:Print("Loaded v1.5.0. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
         if ZC.UI and ZC.UI.minimapButton then pcall(ZC.UI.PlaceMinimapButton, ZC.UI) end
@@ -577,3 +606,53 @@ syncTicker:SetScript("OnUpdate", function(_, elapsed)
         ZC:SyncTick()
     end
 end)
+
+---------------------------------------------------------------------------
+-- v1.5.0: proximity ping for uncollected Library Books & Secrets
+---------------------------------------------------------------------------
+ZC.pingedSecrets = {}
+ZC.NEARBY_YARDS = 60
+ZC.NEARBY_COOLDOWN = 300
+
+function ZC:PlayNearbyChime()
+    if type(PlaySound) ~= "function" then return end
+    local id = (SOUNDKIT and SOUNDKIT.MAP_PING) or 8959
+    if not pcall(PlaySound, id, "Master") then pcall(PlaySound, 8959) end
+end
+
+function ZC:CheckNearbySecrets()
+    if not ZoneClearerDB then return 0 end
+    if self.Arrow and self.Arrow.IsPlayerInInstance and self.Arrow:IsPlayerInInstance() then return 0 end
+    local mapID = self.QuestData:GetPlayerZoneMap()
+    if not mapID then return 0 end
+    local curMap, px, py = self.QuestData:GetPlayerPosOnMap(mapID)
+    if curMap ~= mapID or not px or not py then return 0 end
+    local ctx = self.QuestData:GetPlayerContext()
+    local entries = self.SecretsData:GetEntriesForZone(mapID, ctx and ctx.faction)
+    local now = GetTime and GetTime() or 0
+    local pinged = 0
+    for _, e in ipairs(entries) do
+        if not self.SecretsData:IsCollected(e) and type(e.x) == "number" then
+            local d = self.Router:DistanceYards(mapID, px, py, e.x, e.y)
+            local last = self.pingedSecrets[e.id]
+            if d <= self.NEARBY_YARDS and (not last or (now - last) >= self.NEARBY_COOLDOWN) then
+                self.pingedSecrets[e.id] = now
+                pinged = pinged + 1
+                local label = (e.kind == "BOOK") and "Book" or "Secret"
+                self:Print(string.format("Nearby %s (~%d yds): %s (%.1f, %.1f)", label, math.floor(d + 0.5), e.name or e.id, e.x, e.y))
+                self:PlayNearbyChime()
+                self.nearbySecretID = "secret_" .. tostring(e.id)
+                self.nearbySecretUntil = now + 10
+            end
+        end
+    end
+    if pinged > 0 then
+        if self.Arrow and self.Arrow.ShowNearby then self.Arrow:ShowNearby(self.nearbySecretID) end
+        ScheduleRefresh(0.1)
+    end
+    return pinged
+end
+
+if C_Timer and C_Timer.NewTicker then
+    C_Timer.NewTicker(2, function() pcall(ZC.CheckNearbySecrets, ZC) end)
+end

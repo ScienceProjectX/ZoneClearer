@@ -14,6 +14,10 @@ ZoneClearer picks a zone and builds a shortest-path route through everything you
 - **Party Sync** (opt-in): party members who enable it share zone progress and follow the route leader's next stops.
 - **Party Quest Sharing**: a `Share (N)` button and `/zc share` share pushable quests your synced party members are missing, and newly accepted quests can be shared automatically.
 - **Draggable custom minimap button**: left-click toggles the tracker, right-click toggles the zone checklist, Shift-click toggles the compass arrow, and dragging moves it around the minimap.
+- **Click-to-focus**: left-click a Next Stops row to pin the arrow to that stop (click again to unpin); right-click still skips.
+- **Nearby book/secret notice**: a chat notice and soft chime when you come within 60 yards of an uncollected library book or secret, with a cooldown so it does not spam.
+- **Zone Cleared suggestions**: when a zone is cleared, the tracker suggests up to 4 next zones for your level; click one to switch.
+- **Collapse to bar**: a `-` / `+` button beside the close button collapses the tracker to its title and progress bars.
 - **Instance-aware waypoint arrow**: the arrow hides automatically inside instances and comes back when you step outside.
 - **Classic-styled UI** with a zone checklist and a `/zc bug` diagnostics snapshot.
 
