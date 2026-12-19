@@ -247,8 +247,72 @@ function SecretsData:NearestFlightNode(mapID, x, y, playerFaction, maxDist)
     return best
 end
 
+-- v1.6.1: bag contents, rebuilt once per refresh.
+SecretsData.bagItemNames = {}
+
+local function NormItemName(n)
+    if type(n) ~= "string" then return nil end
+    n = string.lower(n):gsub("^%s+", ""):gsub("%s+$", "")
+    n = n:gsub("^book:%s*", "")
+    return n
+end
+SecretsData.NormItemName = NormItemName
+
+function SecretsData:ScanBags()
+    local names = {}
+    local numSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
+    local getLink = (C_Container and C_Container.GetContainerItemLink) or GetContainerItemLink
+    if type(numSlots) == "function" and type(getLink) == "function" then
+        for bag = 0, 4 do
+            local okN, n = pcall(numSlots, bag)
+            for slot = 1, (okN and tonumber(n)) or 0 do
+                local okL, link = pcall(getLink, bag, slot)
+                if okL and type(link) == "string" then
+                    local nm = link:match("%[(.-)%]")
+                    local key = NormItemName(nm)
+                    if key then names[key] = true end
+                end
+            end
+        end
+    end
+    self.bagItemNames = names
+    return names
+end
+
+function SecretsData:IsInBags(entry)
+    if not entry then return false end
+    if entry.itemID and type(GetItemCount) == "function" then
+        local ok, c = pcall(GetItemCount, entry.itemID, true)
+        if ok and (tonumber(c) or 0) > 0 then return true end
+    end
+    -- Book quest objective item, resolved from QuestieDB once.
+    if not entry.itemID and entry.questID and _G.QuestDB and _G.QuestDB.Get then
+        local ok, obj = pcall(_G.QuestDB.Get, entry.questID, "objectives")
+        if ok and type(obj) == "table" and type(obj[3]) == "table" and obj[3][1] then
+            local it = obj[3][1]
+            entry.itemID = type(it) == "table" and it[1] or it
+            if entry.itemID and type(GetItemCount) == "function" then
+                local okC, c = pcall(GetItemCount, entry.itemID, true)
+                if okC and (tonumber(c) or 0) > 0 then return true end
+            end
+        end
+    end
+    local names = self.bagItemNames or {}
+    for _, nm in pairs({ entry.itemName or false, entry.name or false }) do
+        if nm == false then nm = nil end
+        local key = NormItemName(nm)
+        if key and names[key] then return true end
+        if key then
+            local stripped = key:gsub("%s*%b()%s*$", "")
+            if names[stripped] then return true end
+        end
+    end
+    return false
+end
+
 function SecretsData:IsCollected(entry)
     if not entry then return false end
+    if self:IsInBags(entry) then return true end
     local db = ZoneClearerDB and ZoneClearerDB.collectedSecrets
     local key = entry.shareId or entry.id
     if db and (db[key] or db[entry.id]) then

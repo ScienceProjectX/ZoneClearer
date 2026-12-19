@@ -1122,6 +1122,7 @@ function QuestData:ScanZone(targetMapID, opts)
     end
 
     -- 3) WoW: Forever Library Books & Zone Secrets (linked to their QuestieDB book quests)
+    pcall(ZC.SecretsData.ScanBags, ZC.SecretsData)
     local secrets = ZC.SecretsData:GetEntriesForZone(targetMapID, ctx.faction)
     local booksInBags = 0
     local carryingBooks = {}
