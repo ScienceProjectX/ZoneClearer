@@ -205,7 +205,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
         if ZC.Sync then ZC.Sync.Register() end
-        ZC:Log("Addon loaded v1.2.5")
+        ZC:Log("Addon loaded v1.3.0")
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         ZC.UI:CreateTracker()
@@ -213,7 +213,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
-        ZC:Print("Loaded v1.2.5. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+        ZC:Print("Loaded v1.3.0. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
         if ZC.Sync then
@@ -265,6 +265,10 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
                 ScheduleRefresh(0.15)
             end
         end
+    elseif event == "QUEST_ACCEPTED" and ZC.Sync and ZC.Sync.OnQuestAccepted then
+        pcall(ZC.Sync.OnQuestAccepted, arg1)
+        ZC.lockedTopID = nil
+        ScheduleRefresh(0.35)
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_MEMBERS_CHANGED" then
         ZC:Log(event)
         ZC:OnRosterUpdate()
@@ -312,6 +316,8 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         for i = 1, #fps do if fps[i].known then known = known + 1 end end
         ZC:Print(string.format("Flight points in %s: %d/%d unlocked.%s", ZC.lastScan and ZC.lastScan.zoneName or "zone", known, #fps,
             (ZC.Flights and not ZC.Flights:HasScanned()) and " Open any flight master once so ZoneClearer can read your unlocked flight paths." or ""))
+    elseif cmd == "share" then
+        if ZC.Sync and ZC.Sync.ShareMissingQuests then ZC.Sync.ShareMissingQuests() end
     elseif cmd == "sync" then
         ZC:SetSyncGroup(not (ZoneClearerDB.syncGroup == true))
     elseif cmd == "bug" or cmd == "diag" or cmd == "diagnostics" then

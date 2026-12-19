@@ -1050,7 +1050,7 @@ function Sync.CanonId(stop)
 end
 
 local function CleanTitle(t)
-    t = tostring(t or ""):gsub("[|,%]", " "):gsub("%s+", " ")
+    t = tostring(t or ""):gsub("[|,]", " "):gsub("%]", " "):gsub("%s+", " ")
     if #t > 60 then t = t:sub(1, 60) end
     return t
 end
@@ -1149,4 +1149,148 @@ function Sync.ApplyLeaderPlan(route, leaderKeys, target, mapID, leaderDisplay)
         end
     end
     return out
+end
+
+---------------------------------------------------------------------------
+-- v1.3.0 Party Quest Sharing
+---------------------------------------------------------------------------
+Sync.shareQueue = Sync.shareQueue or {}
+Sync.shareBusy = false
+
+local function QCall(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b, c, d, e, f, g, h = pcall(fn, ...)
+    if not ok then return nil end
+    return a, b, c, d, e, f, g, h
+end
+
+-- Read quest log: returns array of { index, questID, title, pushable }
+function Sync.ReadQuestLogPushable()
+    local out = {}
+    if type(GetNumQuestLogEntries) ~= "function" or type(GetQuestLogTitle) ~= "function" then return out end
+    local prev = QCall(GetQuestLogSelection)
+    local entries = QCall(GetNumQuestLogEntries) or 0
+    for i = 1, entries do
+        local title, _, _, isHeader, _, _, _, questID = QCall(GetQuestLogTitle, i)
+        if not isHeader and tonumber(questID) then
+            QCall(SelectQuestLogEntry, i)
+            local pushable = QCall(GetQuestLogPushable)
+            out[#out + 1] = { index = i, questID = tonumber(questID), title = title or ("Quest " .. tostring(questID)), pushable = pushable and true or false }
+        end
+    end
+    if prev then QCall(SelectQuestLogEntry, prev) end
+    return out
+end
+
+local function HasQ(set, qid)
+    if type(set) ~= "table" then return false end
+    return set[qid] == true or set[tostring(qid)] == true
+end
+
+function Sync.SyncedPeers()
+    local out = {}
+    if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return out end
+    for name, p in pairs(Sync.peers) do
+        out[#out + 1] = { name = name, active = p.active or {}, completed = p.completed or {} }
+    end
+    return out
+end
+
+-- Quests in my log that are pushable and at least one synced peer lacks (not active, not completed).
+function Sync.GetShareableQuests()
+    local peers = Sync.SyncedPeers()
+    if #peers == 0 then return {} end
+    local res = {}
+    for _, q in ipairs(Sync.ReadQuestLogPushable()) do
+        if q.pushable then
+            local missing = {}
+            for _, p in ipairs(peers) do
+                if not HasQ(p.active, q.questID) and not HasQ(p.completed, q.questID) then
+                    missing[#missing + 1] = p.name
+                end
+            end
+            if #missing > 0 then
+                q.missing = missing
+                res[#res + 1] = q
+            end
+        end
+    end
+    return res
+end
+
+local function After(sec, fn)
+    if C_Timer and C_Timer.After then C_Timer.After(sec, fn) else fn() end
+end
+
+local function PushIndex(idx)
+    QCall(SelectQuestLogEntry, idx)
+    local ok = pcall(QuestLogPushQuest)
+    return ok
+end
+
+function Sync.ProcessShareQueue()
+    local item = table.remove(Sync.shareQueue, 1)
+    if not item then Sync.shareBusy = false; return end
+    if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then
+        Sync.shareQueue = {}
+        Sync.shareBusy = false
+        return
+    end
+    -- re-find index by quest id (log may have shifted)
+    for _, q in ipairs(Sync.ReadQuestLogPushable()) do
+        if q.questID == item.questID and q.pushable then
+            PushIndex(q.index)
+            Log("Shared quest " .. tostring(q.questID) .. " " .. tostring(q.title))
+            break
+        end
+    end
+    After(1.2, function() Sync.ProcessShareQueue() end)
+end
+
+function Sync.ShareMissingQuests()
+    local list = Sync.GetShareableQuests()
+    if #list == 0 then
+        if ZC.Print then ZC:Print("No shareable quests the party is missing.") end
+        return 0
+    end
+    for _, q in ipairs(list) do Sync.shareQueue[#Sync.shareQueue + 1] = { questID = q.questID } end
+    if ZC.Print then ZC:Print(string.format("Sharing %d quest%s with party...", #list, #list == 1 and "" or "s")) end
+    if not Sync.shareBusy then
+        Sync.shareBusy = true
+        Sync.ProcessShareQueue()
+    end
+    return #list
+end
+
+-- QUEST_ACCEPTED: arg1 is the quest log index (classic). Auto-share if appropriate.
+function Sync.OnQuestAccepted(logIndex)
+    if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return false end
+    if #Sync.SyncedPeers() == 0 then return false end
+    local idx = tonumber(logIndex)
+    if not idx or type(GetQuestLogTitle) ~= "function" then return false end
+    local _, _, _, isHeader, _, _, _, questID = QCall(GetQuestLogTitle, idx)
+    questID = tonumber(questID)
+    if not questID then
+        -- fallback: some clients pass the quest id
+        for _, q in ipairs(Sync.ReadQuestLogPushable()) do
+            if q.questID == idx then questID = idx; break end
+        end
+    end
+    if not questID then return false end
+    for _, q in ipairs(Sync.GetShareableQuests()) do
+        if q.questID == questID then
+            After(0.5, function()
+                if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return end
+                for _, qq in ipairs(Sync.GetShareableQuests()) do
+                    if qq.questID == questID then
+                        PushIndex(qq.index)
+                        Log("Auto-shared quest " .. tostring(questID) .. " " .. tostring(qq.title))
+                        return
+                    end
+                end
+            end)
+            return true
+        end
+    end
+    return false
 end

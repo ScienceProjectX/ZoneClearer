@@ -226,6 +226,34 @@ function UI:CreateTracker()
     self.partyStatus = partyStatus
     self.partyStatusShown = false
 
+    -- v1.3.0 Share button on the right edge of the Party Sync status row
+    local shareBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    shareBtn:SetSize(72, 18)
+    shareBtn:SetPoint("RIGHT", f, "RIGHT", -12, 0)
+    shareBtn:SetPoint("TOP", partyStatus, "TOP", 0, 2)
+    shareBtn:SetText("Share (0)")
+    shareBtn:SetScript("OnClick", function()
+        if ZC.Sync and ZC.Sync.ShareMissingQuests then
+            ZC.Sync.ShareMissingQuests()
+            if ZC.Refresh then ZC:Refresh() end
+        end
+    end)
+    shareBtn:SetScript("OnEnter", function(selfBtn)
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+        GameTooltip:AddLine("Share quests with party", 1, 0.82, 0)
+        local list = (ZC.Sync and ZC.Sync.GetShareableQuests and ZC.Sync.GetShareableQuests()) or {}
+        if #list == 0 then
+            GameTooltip:AddLine("No pushable quests that a synced party member is missing.", 0.9, 0.9, 0.9, true)
+        else
+            for _, q in ipairs(list) do GameTooltip:AddLine(q.title, 1, 1, 1) end
+            GameTooltip:AddLine("Shares these about 1.2s apart. Also: /zc share", 0.7, 0.7, 0.7, true)
+        end
+        GameTooltip:Show()
+    end)
+    shareBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    shareBtn:Hide()
+    self.shareBtn = shareBtn
+
     local div1 = f:CreateTexture(nil, "ARTWORK")
     div1:SetColorTexture(0.75, 0.60, 0.22, 0.45)
     div1:SetHeight(1)
@@ -414,8 +442,31 @@ function UI:AnchorDivider()
     self.div1:SetPoint("RIGHT", self.tracker or self.div1:GetParent(), "RIGHT", -14, 0)
 end
 
+function UI:UpdateShareButton(statusText)
+    local b = self.shareBtn
+    if not b then return end
+    local show = false
+    if statusText and statusText ~= "" and ZC.Sync and ZC.Sync.SyncedPeers then
+        local ok, peers = pcall(ZC.Sync.SyncedPeers)
+        show = ok and type(peers) == "table" and #peers > 0
+    end
+    if not show then
+        b:Hide()
+        self.partyStatus:SetPoint("RIGHT", self.tracker, "RIGHT", -14, 0)
+        return
+    end
+    local n = 0
+    local ok, list = pcall(ZC.Sync.GetShareableQuests)
+    if ok and type(list) == "table" then n = #list end
+    b:SetText("Share (" .. n .. ")")
+    if n > 0 then b:Enable() else b:Disable() end
+    b:Show()
+    self.partyStatus:SetPoint("RIGHT", b, "LEFT", -4, 0)
+end
+
 function UI:SetPartyStatus(text)
     if not self.partyStatus then return end
+    self:UpdateShareButton(text)
     if text and text ~= "" then
         self.partyStatus:SetText(text)
         self.partyStatus:Show()
