@@ -6,6 +6,9 @@ ZoneClearer picks a zone and builds a shortest-path route through everything you
 
 ## Features
 
+- **Dungeon/Raid filter** (off by default): dungeon and raid quests are controlled by the `Dungeon/Raid` checkbox, while `Group/Elite` controls only open-world group and elite quests.
+- **In-area pulse**: when you are inside the current objective area, the arrow becomes a pulsing emerald ring labeled `In area`.
+
 - **Shortest-path zone routing** across 54 WoW: Forever zones, covering quests you can pick up, quests in progress, and turn-ins, including gray, group and incoming cross-zone quests based on your filters.
 - **Library Books & Secrets**: 40 library books and 8 secrets are tracked automatically and added to the route (can be toggled).
 - **Flight Master sync & flight-point routing**: open any flight master once so ZoneClearer can read your unlocked flight paths, then it routes you to the ones you're missing.

@@ -732,6 +732,74 @@ function QuestData:GetCandidateQuestIDsForZone(targetMapID)
     return list
 end
 
+-- v1.6.0 dungeon detection. QuestieDB has no questType field; dungeon quests carry
+-- the dungeon area ID (or an alternate area ID) in zoneOrSort. IDs from QuestieDB
+-- support/Forever/Zones/dungeons.lua.
+QuestData.DUNGEON_AREAS = {
+    [206]=true,[10057]=true,[10058]=true, [209]=true,[10014]=true,[10015]=true,[10016]=true,[10017]=true,[10018]=true,[10019]=true,
+    [491]=true,[1717]=true, [717]=true, [718]=true, [719]=true,[10020]=true,[10021]=true, [721]=true,[133]=true,[10030]=true,[10031]=true,[10032]=true,
+    [796]=true,[6109]=true,[6386]=true,[10008]=true,[10009]=true,[10010]=true, [1176]=true,[978]=true, [1196]=true,[10053]=true,
+    [1337]=true,[1517]=true,[10033]=true, [1477]=true,[1417]=true, [1581]=true,[10029]=true, [1583]=true,[10003]=true,[10004]=true,[10005]=true,[10006]=true,[10007]=true,
+    [1584]=true,[1585]=true, [1977]=true, [2017]=true, [2057]=true,[10011]=true,[10012]=true,[10013]=true, [2100]=true,[10000]=true,
+    [2159]=true, [2557]=true, [2677]=true, [2717]=true, [3428]=true,[10040]=true,[10041]=true, [3429]=true, [3456]=true,[10062]=true,[10063]=true,[10064]=true,[10065]=true,[10066]=true,
+    [2437]=true,
+}
+
+function QuestData:IsDungeonQuest(questID)
+    local zos = _G.QuestDB and _G.QuestDB.Get and _G.QuestDB.Get(questID, "zoneOrSort")
+    return type(zos) == "number" and self.DUNGEON_AREAS[zos] == true
+end
+
+local function EliteRank(npcID)
+    if not npcID or not _G.NpcDB or not _G.NpcDB.Get then return false end
+    local ok, rank = pcall(_G.NpcDB.Get, npcID, "rank")
+    rank = ok and tonumber(rank) or nil
+    return rank == 1 or rank == 2 or rank == 3 -- elite, rare elite, boss
+end
+
+-- Raid quest: questFlags RAID bit (64), from QuestieDB enum questFlags.RAID = 64.
+function QuestData:IsRaidQuest(questID)
+    local flags = (_G.QuestDB and _G.QuestDB.Get and _G.QuestDB.Get(questID, "questFlags")) or 0
+    return type(flags) == "number" and (math.floor(flags / 64) % 2) == 1
+end
+
+-- Open-world group/elite: an objective target or drop source with elite/rare-elite/boss rank.
+-- Dungeon and raid quests are classified separately and never reach this check.
+function QuestData:IsGroupEliteQuest(questID)
+    local obj = _G.QuestDB and _G.QuestDB.Get and _G.QuestDB.Get(questID, "objectives")
+    if type(obj) ~= "table" then return false end
+    if type(obj[1]) == "table" then
+        for i = 1, #obj[1] do
+            local e = obj[1][i]
+            if EliteRank(type(e) == "table" and e[1] or e) then return true end
+        end
+    end
+    if type(obj[3]) == "table" and _G.ItemDB and _G.ItemDB.Get then
+        for i = 1, #obj[3] do
+            local e = obj[3][i]
+            local itemID = type(e) == "table" and e[1] or e
+            local drops = itemID and _G.ItemDB.Get(itemID, "npcDrops")
+            if type(drops) == "table" and #drops > 0 then
+                local allElite = true
+                for j = 1, #drops do
+                    local d = drops[j]
+                    if not EliteRank(type(d) == "table" and d[1] or d) then allElite = false; break end
+                end
+                if allElite then return true end
+            end
+        end
+    end
+    if type(obj[5]) == "table" then
+        for i = 1, #obj[5] do
+            local e = obj[5][i]
+            if type(e) == "table" and type(e[1]) == "table" then
+                for j = 1, #e[1] do if EliteRank(e[1][j]) then return true end end
+            end
+        end
+    end
+    return false
+end
+
 function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
     local specialFlags = _G.QuestDB.Get(questID, "specialFlags") or 0
     if (specialFlags % 2) == 1 then return false end
@@ -760,9 +828,11 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
         return false
     end
 
-    if not opts.includeGroup then
-        local isRaidOrGroup = (math.floor(questFlags / 4096) % 2) == 1
-        if isRaidOrGroup then return false end
+    -- v1.6.0: dungeon and raid quests follow Dungeons/Raids; open-world group/elite follow Group/Elite.
+    if self:IsDungeonQuest(questID) or self:IsRaidQuest(questID) then
+        if not opts.includeDungeons then return false end
+    elseif not opts.includeGroup then
+        if self:IsGroupEliteQuest(questID) then return false end
     end
 
     local excl = _G.QuestDB.Get(questID, "exclusiveTo")
@@ -1438,4 +1508,54 @@ function QuestData:ApplyPartySync(scan, peers, opts)
 
     scan.partyCatchUp = catchUp
     return catchUp
+end
+
+---------------------------------------------------------------------------
+-- v1.6.0: attach objective spawn clusters so the arrow can detect "in area".
+---------------------------------------------------------------------------
+function QuestData:CollectSpawnsInMap(spawns, targetMapID, out)
+    if type(spawns) ~= "table" then return out end
+    local areas = self.mapToAreas[targetMapID]
+    for areaID, coords in pairs(spawns) do
+        if (self.areaToMap[areaID] == targetMapID) or (areas and areas[areaID]) then
+            if type(coords) == "table" then
+                for i = 1, #coords do
+                    local c = coords[i]
+                    if type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" and #out < 400 then
+                        out[#out + 1] = { c[1], c[2] }
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+
+function QuestData:ObjectiveAreaPoints(stop)
+    if not stop or stop.kind ~= "OBJECTIVE" or not stop.questID or stop.secretEntry then return nil end
+    local id = tostring(stop.id or "")
+    local pts = {}
+    local mapID = stop.mapID
+    local npcID = tonumber(id:match("_c(%d+)$"))
+    local objID = tonumber(id:match("_o(%d+)$"))
+    local itemID = tonumber(id:match("_i(%d+)$"))
+    if npcID and _G.NpcDB then
+        self:CollectSpawnsInMap(_G.NpcDB.Get(npcID, "spawns"), mapID, pts)
+    elseif objID and _G.ObjectDB then
+        self:CollectSpawnsInMap(_G.ObjectDB.Get(objID, "spawns"), mapID, pts)
+    elseif itemID and _G.ItemDB then
+        for _, key in ipairs({ "npcDrops", "objectDrops" }) do
+            local drops = _G.ItemDB.Get(itemID, key)
+            local db = (key == "npcDrops") and _G.NpcDB or _G.ObjectDB
+            if type(drops) == "table" and db then
+                for i = 1, math.min(#drops, 15) do
+                    local d = drops[i]
+                    local did = type(d) == "table" and d[1] or d
+                    if did then self:CollectSpawnsInMap(db.Get(did, "spawns"), mapID, pts) end
+                end
+            end
+        end
+    end
+    if #pts > 1 then return pts end
+    return nil
 end

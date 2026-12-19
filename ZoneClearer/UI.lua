@@ -194,7 +194,7 @@ function UI:CreateTracker()
     end)
     self.cbGray:SetPoint("LEFT", self.cbSecrets, "LEFT", 118, 0)
 
-    self.cbGroup = CreateCompactCheck(f, "Group/Elite", "Include group, elite, and raid-flagged quests.", function(v)
+    self.cbGroup = CreateCompactCheck(f, "Group/Elite", "Include open-world group and elite quests. Dungeon and raid quests use Dungeon/Raid.", function(v)
         ZoneClearerDB.includeGroup = v; ZC:Refresh()
     end)
     self.cbGroup:SetPoint("TOPLEFT", self.cbSecrets, "BOTTOMLEFT", 0, 2)
@@ -233,6 +233,12 @@ function UI:CreateTracker()
         GameTooltip:Show()
     end)
     self.cbSync:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- v1.6.0 Dungeons checkbox, column 2 of the Sync Group row
+    self.cbDungeons = CreateCompactCheck(f, "Dungeon/Raid", "Include dungeon and raid quests (for example Wailing Caverns) in the route. Off by default.", function(v)
+        ZoneClearerDB.includeDungeons = v; ZC:Refresh()
+    end)
+    self.cbDungeons:SetPoint("LEFT", self.cbSync, "LEFT", 118, 0)
     -- Constrain flight label to the tracker's inner right edge so it can never overflow
     self.flightText:SetPoint("RIGHT", f, "RIGHT", -14, 0)
 
@@ -604,7 +610,7 @@ end
 function UI:CollapsibleWidgets()
     local list = { self.zoneText, self.zoneBtn, self.hereBtn, self.listBtn, self.arrowBtn,
         self.cbSecrets, self.cbGray, self.cbGroup, self.cbNoBread, self.cbFlights, self.flightText,
-        self.cbSync, self.partyStatus, self.shareBtn, self.div1, self.routeHeader, self.flightHintText,
+        self.cbSync, self.cbDungeons, self.partyStatus, self.shareBtn, self.div1, self.routeHeader, self.flightHintText,
         self.outboundDiv, self.outboundHeader, self.footerDiv, self.refreshBtn, self.restoreBtn, self.clearedPanel }
     for i = 1, #(self.stopRows or {}) do list[#list + 1] = self.stopRows[i] end
     for i = 1, #(self.outboundRows or {}) do list[#list + 1] = self.outboundRows[i] end
@@ -698,6 +704,7 @@ function UI:UpdateTracker(scan, route, deferredPickups)
     self.cbSecrets:SetChecked(ZoneClearerDB.includeSecrets)
     self.cbGray:SetChecked(ZoneClearerDB.includeGray)
     self.cbGroup:SetChecked(ZoneClearerDB.includeGroup)
+    if self.cbDungeons then self.cbDungeons:SetChecked(ZoneClearerDB.includeDungeons == true) end
     self.cbNoBread:SetChecked(ZoneClearerDB.noBreadcrumbs)
 
     if not scan.dbReady then

@@ -5,6 +5,7 @@ local DEFAULTS = {
     includeSecrets = true,
     includeGray = true,
     includeGroup = false,
+    includeDungeons = false,
     noBreadcrumbs = true,
     showArrow = true,
     showTracker = true,
@@ -133,6 +134,7 @@ function ZC:Refresh()
         includeSecrets = ZoneClearerDB.includeSecrets,
         includeGray = ZoneClearerDB.includeGray,
         includeGroup = ZoneClearerDB.includeGroup,
+        includeDungeons = ZoneClearerDB.includeDungeons,
         noBreadcrumbs = ZoneClearerDB.noBreadcrumbs,
     }
 
@@ -192,6 +194,10 @@ function ZC:Refresh()
     scan.flightHint = flightHint
     self.Arrow:SetFlightHint(flightHint)
 
+    if arrowTarget and not arrowTarget.areaPoints and self.QuestData.ObjectiveAreaPoints then
+        local okA, pts = pcall(self.QuestData.ObjectiveAreaPoints, self.QuestData, arrowTarget)
+        if okA and pts then arrowTarget.areaPoints = pts end
+    end
     self.lastScan = scan
     self.lastRoute = route
     self.lastDeferred = deferred
@@ -236,7 +242,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
         if ZC.Sync then ZC.Sync.Register() end
-        ZC:Log("Addon loaded v1.5.0")
+        ZC:Log("Addon loaded v1.6.0")
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         ZC.UI:CreateTracker()
@@ -245,7 +251,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
-        ZC:Print("Loaded v1.5.0. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+        ZC:Print("Loaded v1.6.0. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
         if ZC.UI and ZC.UI.minimapButton then pcall(ZC.UI.PlaceMinimapButton, ZC.UI) end

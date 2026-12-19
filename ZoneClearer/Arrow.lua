@@ -115,6 +115,25 @@ function Arrow:Create()
     arrowTex:SetTexture("Interface\\Minimap\\MinimapArrow")
     self.arrowTex = arrowTex
 
+    -- v1.6.0 pulsing emerald ring shown while inside the objective area
+    local ring = socket:CreateTexture(nil, "ARTWORK")
+    ring:SetSize(36, 36)
+    ring:SetPoint("CENTER", socket, "CENTER", 0, 0)
+    ring:SetTexture("Interface\Minimap\Ping\ping2")
+    ring:SetBlendMode("ADD")
+    ring:SetVertexColor(0.15, 0.95, 0.35, 1)
+    ring:Hide()
+    self.ringTex = ring
+    local glow = socket:CreateTexture(nil, "OVERLAY")
+    glow:SetSize(26, 26)
+    glow:SetPoint("CENTER", socket, "CENTER", 0, 0)
+    glow:SetTexture("Interface\Cooldown\ping4")
+    glow:SetBlendMode("ADD")
+    glow:SetVertexColor(0.15, 0.95, 0.35, 0.6)
+    glow:Hide()
+    self.ringGlow = glow
+    self.pulseT = 0
+
     local iconTex = f:CreateTexture(nil, "ARTWORK")
     iconTex:SetSize(16, 16)
     iconTex:SetPoint("TOPLEFT", socket, "TOPRIGHT", 8, -2)
@@ -196,6 +215,44 @@ function Arrow:SetTarget(stop)
     self:UpdateNavigation()
 end
 
+-- v1.6.0: inside the objective area?
+-- Single-point stops: within 35 yds (or stop.areaRadius). Multi-spawn objectives:
+-- within 45 yds of any spawn point in stop.areaPoints.
+function Arrow:IsInsideObjectiveArea(stop, curMap, px, py)
+    if not stop or not px or not py then return false, nil end
+    if stop.mapID and curMap ~= stop.mapID then return false, nil end
+    local dist = ZC.Router:DistanceYards(curMap, px, py, stop.x, stop.y)
+    if type(stop.areaPoints) == "table" and #stop.areaPoints > 1 then
+        for i = 1, #stop.areaPoints do
+            local p = stop.areaPoints[i]
+            if ZC.Router:DistanceYards(curMap, px, py, p[1], p[2]) <= 45 then return true, dist end
+        end
+    end
+    return dist <= (tonumber(stop.areaRadius) or 35), dist
+end
+
+function Arrow:SetAreaPulse(on, elapsed)
+    self.inArea = on and true or false
+    if not self.ringTex or type(self.ringTex.Hide) ~= "function" then return end
+    if not on then
+        self.ringTex:Hide()
+        if self.ringGlow and type(self.ringGlow.Hide) == "function" then self.ringGlow:Hide() end
+        if self.arrowTex and type(self.arrowTex.Show) == "function" then self.arrowTex:Show() end
+        return
+    end
+    if self.arrowTex and type(self.arrowTex.Hide) == "function" then self.arrowTex:Hide() end
+    self.pulseT = (self.pulseT or 0) + (elapsed or 0.05)
+    local w = math.sin(self.pulseT * 4.5)
+    local size = 36 + 4 * w
+    self.ringTex:SetSize(size, size)
+    self.ringTex:SetAlpha(0.7 + 0.3 * w)
+    self.ringTex:Show()
+    if self.ringGlow then
+        self.ringGlow:SetAlpha(0.35 + 0.25 * w)
+        self.ringGlow:Show()
+    end
+end
+
 function Arrow:UpdateNavigation()
     local stop = self.currentStop
     if not stop or not self.frame then return end
@@ -220,6 +277,7 @@ function Arrow:UpdateNavigation()
         self.arrowTex:SetRotation(0)
         self.arrowTex:SetVertexColor(0.85, 0.65, 0.25, 0.85)
         self.distText:SetText(string.format("|cFFFFAA33Travel to %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
+        self:SetAreaPulse(false)
         return
     end
 
@@ -227,6 +285,7 @@ function Arrow:UpdateNavigation()
         self.arrowTex:SetRotation(0)
         self.arrowTex:SetVertexColor(0.7, 0.7, 0.7, 0.7)
         self.distText:SetText(string.format("|cFFFFD100%s|r  (%.1f, %.1f)", badge, stop.x or 0, stop.y or 0))
+        self:SetAreaPulse(false)
         return
     end
 
@@ -235,9 +294,17 @@ function Arrow:UpdateNavigation()
         self.arrowTex:SetRotation(0)
         self.arrowTex:SetVertexColor(0.85, 0.65, 0.25, 0.85)
         self.distText:SetText(string.format("|cFFFFAA33Travel to %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
+        self:SetAreaPulse(false)
         return
     end
 
+    local inside, areaDist = self:IsInsideObjectiveArea(stop, curMap, px, py)
+    if inside then
+        self:SetAreaPulse(true, 0.05)
+        self.distText:SetText(string.format("|cFF33FF66In area (%d yds)|r  |cFFCCCCCC%s|r", math.floor((areaDist or 0) + 0.5), badge))
+        return
+    end
+    self:SetAreaPulse(false)
     local dist = ZC.Router:DistanceYards(curMap, px, py, stop.x, stop.y)
     local facing = GetPlayerFacing and GetPlayerFacing() or 0
     local dx = (stop.x - px)
