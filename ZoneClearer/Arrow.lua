@@ -167,11 +167,19 @@ function Arrow:RestorePosition()
     self.frame:SetPoint(p.point or "TOP", UIParent, p.relPoint or "TOP", p.x or 0, p.y or -110)
 end
 
+-- v1.4.3: hide the arrow while inside an instance, without changing showArrow.
+function Arrow:IsPlayerInInstance()
+    if type(IsInInstance) ~= "function" then return false end
+    local ok, inInst, instType = pcall(IsInInstance)
+    if not ok then return false end
+    return (inInst and instType and instType ~= "none") and true or false
+end
+
 function Arrow:SetTarget(stop)
     self.currentStop = stop
     if not self.frame then self:Create() end
 
-    if not stop or (ZoneClearerDB and ZoneClearerDB.showArrow == false) then
+    if not stop or (ZoneClearerDB and ZoneClearerDB.showArrow == false) or self:IsPlayerInInstance() then
         self.frame:Hide()
         return
     end
@@ -186,7 +194,14 @@ end
 
 function Arrow:UpdateNavigation()
     local stop = self.currentStop
-    if not stop or not self.frame or not self.frame:IsShown() then return end
+    if not stop or not self.frame then return end
+    local wantShow = not (ZoneClearerDB and ZoneClearerDB.showArrow == false) and not self:IsPlayerInInstance()
+    if not wantShow then
+        if self.frame:IsShown() then self.frame:Hide() end
+        return
+    elseif not self.frame:IsShown() then
+        self.frame:Show()
+    end
 
     local curMap, px, py
     if stop.mapID and ZC.QuestData.GetPlayerPosOnMap then

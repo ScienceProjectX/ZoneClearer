@@ -1,53 +1,52 @@
 # ZoneClearer
 
-**Full-zone quest, library book, secret, and flight-path completion router for WoW: Forever.**
+**Zone completion router and waypoint arrow for WoW: Forever (1.60.1).**
 
-ZoneClearer looks at the zone you're in and builds a route through everything you haven't finished there yet:
+ZoneClearer picks a zone and builds a shortest-path route through everything you haven't finished there, with a compact tracker and a built-in compass arrow. It depends on **QuestieDB**.
 
-- **Quests** – quests you can pick up or are working on in the zone, in shortest-path order, with a waypoint arrow pointing to the next stop.
-- **Library books & secrets** – WoW: Forever's discoverable books and secrets (for example *Secrets of the Dreamers*), tracked as stops on the same route.
-- **Flight points** – which flight masters in the zone you haven't unlocked yet. Open any flight master once so the addon can read your unlocked flight paths.
-- **Checklist** – a full list of the zone's remaining stops, with tabs for quests/books and flight points.
-- **Sync Group** (opt-in, off by default, per character) – when you and a party member both turn it on, ZoneClearer shares zone progress over addon chat and adds the stops your partner still needs to your route. It only works in a normal party, never in raids or random groups.
+## Features
+
+- **Shortest-path zone routing** across 54 WoW: Forever zones, covering quests you can pick up, quests in progress, and turn-ins, including gray, group and incoming cross-zone quests based on your filters.
+- **Library Books & Secrets**: 40 library books and 8 secrets are tracked automatically and added to the route (can be toggled).
+- **Flight Master sync & flight-point routing**: open any flight master once so ZoneClearer can read your unlocked flight paths, then it routes you to the ones you're missing.
+- **Outbound / Leaving Zone list**: turn-ins and breadcrumbs that lead out of the zone are kept in their own section with destination tags.
+- **Quest log awareness**: shows `Log: X/Y` and never schedules a pickup when your quest log is full.
+- **Party Sync** (opt-in): party members who enable it share zone progress and follow the route leader's next stops.
+- **Party Quest Sharing**: a `Share (N)` button and `/zc share` share pushable quests your synced party members are missing, and newly accepted quests can be shared automatically.
+- **Draggable custom minimap button**: left-click toggles the tracker, right-click toggles the zone checklist, Shift-click toggles the compass arrow, and dragging moves it around the minimap.
+- **Instance-aware waypoint arrow**: the arrow hides automatically inside instances and comes back when you step outside.
+- **Classic-styled UI** with a zone checklist and a `/zc bug` diagnostics snapshot.
 
 ## Requirements
 
-- **WoW: Forever** (Interface `16001`). Install into `World of Warcraft\_forever_\Interface\AddOns\`.
-- **QuestieDB** (the Questie database addon for WoW: Forever). ZoneClearer lists it as a required dependency, so QuestieDB must be installed and enabled or ZoneClearer will not load.
+- WoW: Forever (Interface `16001`).
+- QuestieDB installed and enabled.
 
-## Install / update with WowUp
+## Install via WowUp
 
-1. Install [WowUp](https://wowup.io/) and, at the top of WowUp, select **WoW: Forever** as the game version.
-2. Go to **Get Addons** and click **Install from URL**.
-3. Paste the repository URL: `https://github.com/ScienceProjectX/ZoneClearer` and click install.
-4. Make sure **QuestieDB** is installed too.
-5. Later, when a new release is published here, WowUp shows ZoneClearer under **My Addons** with an **Update** button.
+1. In [WowUp](https://wowup.io/), select **WoW: Forever** as the game.
+2. Open **Get Addons** and click **Install from URL**.
+3. Enter `https://github.com/ScienceProjectX/ZoneClearer` and install.
+4. Make sure QuestieDB is installed. Future releases appear under **My Addons** with an **Update** button.
 
-WowUp installs from the zip attached to the GitHub release. For WoW: Forever it picks the zip whose name ends in `-forever.zip`, so every release includes `ZoneClearer-vX.Y.Z-forever.zip` (plus an identically named copy `ZoneClearer-vX.Y.Z.zip` for manual installs).
-
-## Manual install
-
-1. Download `ZoneClearer-vX.Y.Z-forever.zip` from the Releases page of this repository.
-2. Extract it so you have `World of Warcraft\_forever_\Interface\AddOns\ZoneClearer\ZoneClearer.toc`.
-3. Install QuestieDB the same way, then restart the game or type `/reload`.
+Alternatively, download `ZoneClearer-vX.Y.Z-forever.zip` from the [Releases](https://github.com/ScienceProjectX/ZoneClearer/releases) page and extract it so you get `Interface\AddOns\ZoneClearer\ZoneClearer.toc`.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `/zc` | Show or hide the tracker |
-| `/zc show` / `/zc hide` | Show / hide the tracker |
 | `/zc zone` | Lock the route to your current zone |
-| `/zc checklist` (or `/zc list`) | Open the zone checklist |
 | `/zc flights` | Open the checklist on the Flight Points tab |
-| `/zc arrow` | Toggle the waypoint arrow |
-| `/zc sync` | Toggle opt-in Sync Group |
+| `/zc checklist` | Open the zone checklist |
+| `/zc arrow` | Toggle the compass arrow |
+| `/zc sync` | Toggle opt-in Party Sync |
+| `/zc share` | Share pushable quests your party is missing |
+| `/zc minimap` | Show or hide the minimap button |
+| `/zc bug` | Open a diagnostics snapshot for bug reports |
 | `/zc refresh` | Rebuild the route |
 | `/zc reset` | Reset window positions |
-| `/zc bug` (or `/zc diag`) | Open a copy-ready diagnostics snapshot for bug reports |
-
-`/zoneclearer` works in place of `/zc`.
 
 ## License
 
-MIT – see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
