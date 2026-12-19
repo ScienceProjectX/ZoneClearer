@@ -1,0 +1,436 @@
+local addonName, ZC = ...
+
+local DEFAULTS = {
+    targetMapID = nil,
+    includeSecrets = true,
+    includeGray = true,
+    includeGroup = false,
+    noBreadcrumbs = true,
+    showArrow = true,
+    showTracker = true,
+    ignoredStops = {},
+    collectedSecrets = {},
+    includeFlights = true,
+    syncGroup = false,
+    flightNodes = { names = {}, npcs = {}, keys = {}, scanned = false },
+}
+
+local function ApplyDefaults(db)
+    for k, v in pairs(DEFAULTS) do
+        if db[k] == nil then
+            if type(v) == "table" then
+                db[k] = {}
+            else
+                db[k] = v
+            end
+        end
+    end
+end
+
+function ZC:Print(msg)
+    DEFAULT_CHAT_FRAME:AddMessage("|cFFFFD100[ZoneClearer]|r " .. tostring(msg))
+end
+
+function ZC:SetTargetZone(uiMapID)
+    if not uiMapID then return end
+    ZoneClearerDB.targetMapID = uiMapID
+    self.pinnedStopID = nil
+    self.lockedTopID = nil
+    self:Print("Locked zone to: |cFFFFE8A3" .. self.QuestData:GetZoneName(uiMapID) .. "|r")
+    self:Refresh()
+end
+
+function ZC:LockToCurrentZone()
+    local curMap = self.QuestData:GetPlayerMapAndPos()
+    if curMap then
+        self:SetTargetZone(curMap)
+    else
+        self:Print("Could not detect current zone map.")
+    end
+end
+
+function ZC:PinStop(stop)
+    if not stop then return end
+    self.pinnedStopID = stop.id
+    self.Arrow:SetTarget(stop)
+    if self.UI.tracker then
+        self.UI:UpdateTracker(self.lastScan, self.lastRoute or {}, self.lastDeferred or {})
+    end
+end
+
+function ZC:SkipStop(stop)
+    if not stop then return end
+    ZoneClearerDB.ignoredStops[stop.id] = true
+    if self.pinnedStopID == stop.id then self.pinnedStopID = nil end
+    if self.lockedTopID == stop.id then self.lockedTopID = nil end
+    self:Print("Skipped: " .. (stop.name or stop.id))
+    self:Refresh()
+end
+
+function ZC:RestoreSkipped()
+    ZoneClearerDB.ignoredStops = {}
+    self:Print("Restored all skipped stops.")
+    self:Refresh()
+end
+
+function ZC:ToggleSecretCollected(entry)
+    if not entry then return end
+    local now = not self.SecretsData:IsCollected(entry)
+    self.SecretsData:SetCollected(entry, now)
+    if self.pinnedStopID == ("secret_" .. entry.id) then self.pinnedStopID = nil end
+    self:Print((now and "Marked Found: " or "Unmarked: ") .. (entry.name or entry.id))
+    self:Refresh()
+end
+
+function ZC:ToggleArrow()
+    ZoneClearerDB.showArrow = not ZoneClearerDB.showArrow
+    if ZoneClearerDB.showArrow then
+        self:Refresh()
+    elseif self.Arrow.frame then
+        self.Arrow.frame:Hide()
+    end
+end
+
+function ZC:Refresh()
+    if not ZoneClearerDB then return end
+    self.QuestData:Init()
+
+    if not ZoneClearerDB.targetMapID then
+        local curMap = self.QuestData:GetPlayerMapAndPos()
+        if curMap then ZoneClearerDB.targetMapID = curMap end
+    end
+
+    local targetMapID = ZoneClearerDB.targetMapID
+    if not targetMapID then return end
+
+    local opts = {
+        includeFlights = ZoneClearerDB.includeFlights,
+        includeSecrets = ZoneClearerDB.includeSecrets,
+        includeGray = ZoneClearerDB.includeGray,
+        includeGroup = ZoneClearerDB.includeGroup,
+        noBreadcrumbs = ZoneClearerDB.noBreadcrumbs,
+    }
+
+    local scan = self.QuestData:ScanZone(targetMapID, opts)
+    self:ApplyPartyAndBroadcast(scan, opts)
+    local curMap, px, py = self.QuestData:GetPlayerMapAndPos()
+    local startX = (curMap == targetMapID and px) or 50
+    local startY = (curMap == targetMapID and py) or 50
+
+    local lockID = self.pinnedStopID or self.lockedTopID
+    local route, deferred = self.Router:Solve(targetMapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, lockID, scan.slotInfo)
+
+    -- If local stops are completely cleared and outbound stops exist, surface outbound stops on the arrow
+    local arrowTarget = route[1]
+    if not arrowTarget and self.pinnedStopID then
+        -- Check if user manually pinned an outbound stop
+        for i = 1, #(scan.outboundStops or {}) do
+            if scan.outboundStops[i].id == self.pinnedStopID then
+                arrowTarget = scan.outboundStops[i]
+                break
+            end
+        end
+    end
+    if not arrowTarget and #(scan.outboundStops or {}) > 0 and #(deferred or {}) == 0 then
+        arrowTarget = scan.outboundStops[1]
+    end
+
+    if route[1] and not self.pinnedStopID then
+        self.lockedTopID = route[1].id
+    elseif not route[1] then
+        self.lockedTopID = nil
+    end
+
+    -- v1.1.0: intra-zone flight suggestion for the arrow's target
+    local flightHint = nil
+    if arrowTarget and curMap and px and py and curMap == targetMapID and ZoneClearerDB.includeFlights ~= false and ZC.Flights then
+        local okS, sug = pcall(ZC.Flights.SuggestIntraZoneFlight, ZC.Flights, curMap, px, py, arrowTarget, scan.flightPoints)
+        if okS and sug then flightHint = sug.text end
+    end
+    scan.flightHint = flightHint
+    self.Arrow:SetFlightHint(flightHint)
+
+    self.lastScan = scan
+    self.lastRoute = route
+    self.lastDeferred = deferred
+
+    self.UI:UpdateTracker(scan, route, deferred)
+    if self.UI.checklist and self.UI.checklist:IsShown() then
+        self.UI:PopulateChecklist(scan)
+    end
+    self.Arrow:SetTarget(arrowTarget)
+end
+
+-- Debounced refresh scheduler
+local refreshPending = false
+local function ScheduleRefresh(delay)
+    if refreshPending then return end
+    refreshPending = true
+    C_Timer.After(delay or 0.35, function()
+        refreshPending = false
+        ZC:Refresh()
+    end)
+end
+
+local eventFrame = CreateFrame("Frame")
+eventFrame:RegisterEvent("ADDON_LOADED")
+eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+eventFrame:RegisterEvent("QUEST_LOG_UPDATE")
+eventFrame:RegisterEvent("QUEST_ACCEPTED")
+eventFrame:RegisterEvent("QUEST_TURNED_IN")
+eventFrame:RegisterEvent("QUEST_REMOVED")
+eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+eventFrame:RegisterEvent("TAXIMAP_OPENED")
+eventFrame:RegisterEvent("TAXIMAP_CLOSED")
+eventFrame:RegisterEvent("UI_INFO_MESSAGE")
+eventFrame:RegisterEvent("CHAT_MSG_ADDON")
+eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
+
+eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
+    UI_INFO_MESSAGE_ARG2 = arg2
+    if event == "ADDON_LOADED" and arg1 == addonName then
+        ZoneClearerDB = ZoneClearerDB or {}
+        ApplyDefaults(ZoneClearerDB)
+        ZC.QuestData:Init()
+        if ZC.Sync then ZC.Sync.Register() end
+        ZC:Log("Addon loaded v1.2.0")
+        ZC.Arrow:Create()
+        ZC.Arrow:RestorePosition()
+        ZC.UI:CreateTracker()
+        ZC.UI:RestorePosition()
+        if not ZoneClearerDB.showTracker then
+            ZC.UI.tracker:Hide()
+        end
+        ZC:Print("Loaded v1.2.0. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        ZC:Log("PLAYER_ENTERING_WORLD")
+        if ZC.Sync then
+            ZC.Sync.Register()
+            if ZoneClearerDB and ZoneClearerDB.syncGroup then
+                ZC.Sync.RequestPing()
+                ZC.syncBroadcastDirty = true
+            end
+        end
+        ScheduleRefresh(1.0)
+    elseif event == "TAXIMAP_OPENED" then
+        if ZC.Flights then pcall(ZC.Flights.ScanTaxiMap, ZC.Flights) end
+        ScheduleRefresh(0.2)
+    elseif event == "TAXIMAP_CLOSED" then
+        ScheduleRefresh(0.2)
+    elseif event == "UI_INFO_MESSAGE" then
+        -- Classic signature: arg1 = errorType, arg2 = message. Handle either being the text.
+        local a2 = UI_INFO_MESSAGE_ARG2
+        local discovered = false
+        for _, text in ipairs({ arg1, a2 }) do
+            if type(text) == "string" then
+                if (ERR_NEWTAXIPATH and text == ERR_NEWTAXIPATH) or string.find(string.lower(text), "flight path", 1, true) then
+                    discovered = true
+                end
+            end
+        end
+        -- Always rescan on info messages while the taxi map is open (cheap, read-only).
+        if not discovered and type(NumTaxiNodes) == "function" then
+            local okN, n = pcall(NumTaxiNodes)
+            if okN and (tonumber(n) or 0) > 0 then discovered = true end
+        end
+        if discovered then
+            if ZC.Flights then pcall(ZC.Flights.ScanTaxiMap, ZC.Flights) end
+            ScheduleRefresh(0.3)
+        end
+    elseif event == "CHAT_MSG_ADDON" then
+        if ZC.Sync then
+            local action = ZC.Sync.OnMessage(arg1, arg2, arg3, arg4)
+            if action == "ping" then
+                ZC.syncBroadcastDirty = true
+                ZC:Log("Sync PING from " .. tostring(arg4))
+                ScheduleRefresh(0.2)
+            elseif action == "refresh" then
+                ZC:Log("Sync update from " .. tostring(arg4))
+                ScheduleRefresh(0.2)
+            end
+        end
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        if ZC.Sync then
+            ZC.Sync.PruneNotInGroup()
+            if ZoneClearerDB and ZoneClearerDB.syncGroup then
+                ZC.Sync.RequestPing()
+                ZC.syncBroadcastDirty = true
+            end
+        end
+        ScheduleRefresh(0.4)
+    elseif event == "ZONE_CHANGED_NEW_AREA" then
+        if ZoneClearerDB and not ZoneClearerDB.targetMapID then
+            ScheduleRefresh(0.5)
+        else
+            ScheduleRefresh(0.6)
+        end
+    else
+        -- Clear anti-jitter lock when quests change so completed/accepted stops advance immediately
+        ZC.lockedTopID = nil
+        ScheduleRefresh(0.35)
+    end
+end)
+
+SLASH_ZONECLEARER1 = "/zc"
+SLASH_ZONECLEARER2 = "/zoneclearer"
+SlashCmdList["ZONECLEARER"] = function(msg)
+    local cmd = string.lower((msg or ""):match("^%s*(.-)%s*$"))
+    if cmd == "show" then
+        ZoneClearerDB.showTracker = true
+        ZC.UI.tracker:Show()
+        ZC:Refresh()
+    elseif cmd == "hide" then
+        ZoneClearerDB.showTracker = false
+        ZC.UI.tracker:Hide()
+    elseif cmd == "refresh" then
+        ZC.lockedTopID = nil
+        ZC:Refresh()
+        ZC:Print("Route refreshed.")
+    elseif cmd == "zone" then
+        ZC:LockToCurrentZone()
+    elseif cmd == "checklist" or cmd == "list" then
+        ZC.UI:ToggleChecklist()
+    elseif cmd == "arrow" then
+        ZC:ToggleArrow()
+    elseif cmd == "flights" or cmd == "flight" then
+        ZC.UI:ToggleChecklist()
+        ZC.UI.clTab = "FLIGHTS"
+        ZC.UI:PopulateChecklist(ZC.lastScan)
+        local fps = ZC.lastScan and ZC.lastScan.flightPoints or {}
+        local known = 0
+        for i = 1, #fps do if fps[i].known then known = known + 1 end end
+        ZC:Print(string.format("Flight points in %s: %d/%d unlocked.%s", ZC.lastScan and ZC.lastScan.zoneName or "zone", known, #fps,
+            (ZC.Flights and not ZC.Flights:HasScanned()) and " Open any flight master once so ZoneClearer can read your unlocked flight paths." or ""))
+    elseif cmd == "sync" then
+        ZC:SetSyncGroup(not (ZoneClearerDB.syncGroup == true))
+    elseif cmd == "bug" or cmd == "diag" or cmd == "diagnostics" then
+        ZC.UI:ShowDiagnostics()
+    elseif cmd == "reset" then
+        ZoneClearerDB.trackerPos = nil
+        ZoneClearerDB.arrowPos = nil
+        ZC.UI.tracker:ClearAllPoints()
+        ZC.UI.tracker:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -36, -150)
+        ZC.Arrow.frame:ClearAllPoints()
+        ZC.Arrow.frame:SetPoint("TOP", UIParent, "TOP", 0, -110)
+        ZC:Print("Window positions reset.")
+    else
+        if ZC.UI.tracker:IsShown() then
+            ZoneClearerDB.showTracker = false
+            ZC.UI.tracker:Hide()
+        else
+            ZoneClearerDB.showTracker = true
+            ZC.UI.tracker:Show()
+            ZC:Refresh()
+        end
+    end
+end
+
+
+--------------------------------------------------------------------------------
+-- v1.2.0 debug ring buffer (last 20 entries)
+--------------------------------------------------------------------------------
+ZC.debugLog = {}
+ZC.DEBUG_MAX = 20
+
+function ZC:Log(msg)
+    local t = (GetTime and GetTime()) or 0
+    local stamp = string.format("%.1f", t)
+    if date then
+        local ok, d = pcall(date, "%H:%M:%S")
+        if ok and d then stamp = d end
+    end
+    local line = stamp .. " " .. tostring(msg)
+    self.debugLog[#self.debugLog + 1] = line
+    while #self.debugLog > self.DEBUG_MAX do
+        table.remove(self.debugLog, 1)
+    end
+end
+
+-- Capture addon errors without replacing other handlers permanently in a way that breaks them.
+do
+    local prev = geterrorhandler and geterrorhandler() or nil
+    if seterrorhandler then
+        seterrorhandler(function(err)
+            pcall(ZC.Log, ZC, "ERROR " .. tostring(err))
+            if prev then return prev(err) end
+        end)
+    end
+end
+
+function ZC:SetSyncGroup(on)
+    if not ZoneClearerDB then return end
+    local want = on and true or false
+    local was = ZoneClearerDB.syncGroup == true
+    ZoneClearerDB.syncGroup = want
+    if want and not was then
+        self:Log("Sync Group ON")
+        if self.Sync then
+            self.Sync.RequestPing()
+            self.syncBroadcastDirty = true
+        end
+        self:Print("Sync Group |cFF77DD77ON|r. Party members who also enable it will share zone progress.")
+    elseif not want and was then
+        self:Log("Sync Group OFF")
+        if self.Sync then self.Sync.BroadcastOff() end
+        if self.Sync then self.Sync.peers = {} end
+        self:Print("Sync Group |cFFFFAA33OFF|r.")
+    end
+    self:Refresh()
+end
+
+local function SyncFingerprint(scan)
+    if not scan then return "" end
+    local a, c = {}, {}
+    for q in pairs(scan.syncActive or {}) do a[#a + 1] = q end
+    for q in pairs(scan.syncCompleted or {}) do c[#c + 1] = q end
+    table.sort(a); table.sort(c)
+    return tostring(scan.mapID) .. "|A:" .. table.concat(a, ",") .. "|C:" .. table.concat(c, ",")
+end
+
+function ZC:ApplyPartyAndBroadcast(scan, opts)
+    local Sync = self.Sync
+    scan.partyStatus = nil
+    if not Sync or not ZoneClearerDB or ZoneClearerDB.syncGroup ~= true then
+        return
+    end
+    Sync.PruneNotInGroup()
+    local peers = Sync.GetPeersInZone(scan.mapID)
+    if #peers > 0 then
+        local ok, catchUp = pcall(self.QuestData.ApplyPartySync, self.QuestData, scan, peers, opts)
+        if not ok then
+            self:Log("ApplyPartySync error: " .. tostring(catchUp))
+            catchUp = 0
+        end
+        local names = {}
+        for i = 1, #peers do names[#names + 1] = peers[i].name end
+        scan.partyStatus = string.format("|cFF7FB4FFParty Sync:|r %s |cFF7FB4FF(+%d catch-up)|r", table.concat(names, ", "), catchUp or 0)
+    else
+        scan.partyStatus = "|cFF7FB4FFParty Sync:|r waiting for group..."
+    end
+
+    -- Broadcast our state, but only when it changed (throttled by the send queue).
+    if Sync.IsEnabled() and Sync.InPartyNotRaid() then
+        local fp = SyncFingerprint(scan)
+        if fp ~= self.lastSyncFingerprint or self.syncBroadcastDirty then
+            self.lastSyncFingerprint = fp
+            self.syncBroadcastDirty = false
+            local active, completed = Sync.BuildMySets(scan)
+            local level = UnitLevel and UnitLevel("player") or 0
+            Sync.BroadcastState(scan.mapID, active, completed, level)
+            self:Log("Queued sync broadcast zone " .. tostring(scan.mapID))
+        end
+    end
+end
+
+
+-- v1.2.0: drain the party-sync send queue on a short timer (each message spaced by the 2s throttle)
+local syncTicker = CreateFrame("Frame")
+local syncAccum = 0
+syncTicker:SetScript("OnUpdate", function(_, elapsed)
+    syncAccum = syncAccum + (elapsed or 0)
+    if syncAccum < 0.25 then return end
+    syncAccum = 0
+    if ZC.Sync and ZC.Sync.Pump then
+        ZC.Sync.Pump()
+    end
+end)

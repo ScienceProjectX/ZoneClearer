@@ -1,0 +1,239 @@
+local addonName, ZC = ...
+
+local Arrow = {}
+ZC.Arrow = Arrow
+
+Arrow.ICONS = {
+    PICKUP    = "Interface\\GossipFrame\\AvailableQuestIcon",
+    TURNIN    = "Interface\\GossipFrame\\ActiveQuestIcon",
+    OBJECTIVE = "Interface\\Icons\\INV_Sword_04",
+    BOOK      = "Interface\\Icons\\INV_Misc_Book_09",
+    SECRET    = "Interface\\Icons\\INV_Misc_Map_01",
+    FLIGHT    = "Interface\\MINIMAP\\TRACKING\\FlightMaster",
+}
+
+Arrow.COLORS = {
+    PICKUP    = { 1.00, 0.82, 0.00 }, -- Classic WoW Quest Gold
+    TURNIN    = { 1.00, 0.86, 0.10 }, -- Bright Quest Gold
+    OBJECTIVE = { 1.00, 0.62, 0.18 }, -- Warm Combat Amber
+    BOOK      = { 0.45, 0.82, 1.00 }, -- Arcane Library Blue
+    SECRET    = { 0.86, 0.62, 1.00 }, -- Mystic Secret Violet
+    FLIGHT    = { 0.40, 0.90, 0.85 }, -- Flight Path Teal
+    CLOSE     = { 0.25, 0.92, 0.35 }, -- Arrived / Close Green
+}
+
+Arrow.BADGES = {
+    PICKUP    = "PICKUP",
+    TURNIN    = "TURN-IN",
+    OBJECTIVE = "OBJECTIVE",
+    BOOK      = "BOOK",
+    SECRET    = "SECRET",
+    FLIGHT    = "FLIGHT",
+}
+
+function Arrow:Create()
+    if self.frame then return self.frame end
+
+    local f = CreateFrame("Frame", "ZoneClearerArrowFrame", UIParent, "BackdropTemplate")
+    f:SetSize(272, 84)
+    f:SetPoint("TOP", UIParent, "TOP", 0, -110)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("MEDIUM")
+
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 14,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    f:SetBackdropColor(0.08, 0.06, 0.04, 0.90)
+    f:SetBackdropBorderColor(0.82, 0.66, 0.24, 0.95)
+
+    f:SetScript("OnDragStart", function(selfFrame) selfFrame:StartMoving() end)
+    f:SetScript("OnDragStop", function(selfFrame)
+        selfFrame:StopMovingOrSizing()
+        local point, _, relPoint, x, y = selfFrame:GetPoint()
+        if ZoneClearerDB then
+            ZoneClearerDB.arrowPos = { point = point, relPoint = relPoint, x = x, y = y }
+        end
+    end)
+
+    f:SetScript("OnMouseUp", function(_, button)
+        if button == "RightButton" and Arrow.currentStop then
+            if Arrow.currentStop.secretEntry then
+                ZC:ToggleSecretCollected(Arrow.currentStop.secretEntry)
+            else
+                ZC:SkipStop(Arrow.currentStop)
+            end
+        end
+    end)
+
+    f:SetScript("OnEnter", function(selfFrame)
+        if not Arrow.currentStop then return end
+        GameTooltip:SetOwner(selfFrame, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(Arrow.currentStop.name or "Waypoint", 1, 0.82, 0)
+        if Arrow.currentStop.sublabel then
+            GameTooltip:AddLine(Arrow.currentStop.sublabel, 0.95, 0.92, 0.82, true)
+        end
+        if Arrow.currentStop.notes then
+            GameTooltip:AddLine(Arrow.currentStop.notes, 0.78, 0.86, 1.0, true)
+        end
+        GameTooltip:AddLine(string.format("Coords: (%.1f, %.1f)", Arrow.currentStop.x or 0, Arrow.currentStop.y or 0), 0.75, 0.75, 0.75)
+        if Arrow.flightHint then
+            GameTooltip:AddLine(Arrow.flightHint, 0.45, 0.9, 0.85, true)
+        end
+        if Arrow.currentStop.secretEntry then
+            GameTooltip:AddLine("Right-click: Mark Book/Secret Found | Drag: Move", 0.55, 0.9, 0.55)
+        elseif Arrow.currentStop.kind == "FLIGHT" then
+            GameTooltip:AddLine("Right-click: Skip this flight point | Drag: Move", 0.7, 0.7, 0.7)
+        else
+            GameTooltip:AddLine("Right-click: Skip this stop | Drag: Move", 0.7, 0.7, 0.7)
+        end
+        GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- Compass medallion socket on left
+    local socket = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    socket:SetSize(52, 52)
+    socket:SetPoint("LEFT", f, "LEFT", 9, 0)
+    socket:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 12, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    socket:SetBackdropColor(0.05, 0.04, 0.03, 0.95)
+    socket:SetBackdropBorderColor(0.76, 0.58, 0.20, 0.90)
+
+    local arrowTex = socket:CreateTexture(nil, "ARTWORK")
+    arrowTex:SetSize(38, 38)
+    arrowTex:SetPoint("CENTER", socket, "CENTER", 0, 0)
+    arrowTex:SetTexture("Interface\\Minimap\\MinimapArrow")
+    self.arrowTex = arrowTex
+
+    local iconTex = f:CreateTexture(nil, "ARTWORK")
+    iconTex:SetSize(16, 16)
+    iconTex:SetPoint("TOPLEFT", socket, "TOPRIGHT", 8, -2)
+    self.iconTex = iconTex
+
+    local titleText = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    titleText:SetPoint("LEFT", iconTex, "RIGHT", 4, 0)
+    titleText:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+    titleText:SetJustifyH("LEFT")
+    titleText:SetWordWrap(false)
+    self.titleText = titleText
+
+    local subText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    subText:SetPoint("TOPLEFT", iconTex, "BOTTOMLEFT", 0, -4)
+    subText:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+    subText:SetJustifyH("LEFT")
+    subText:SetWordWrap(false)
+    self.subText = subText
+
+    local distText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    distText:SetPoint("TOPLEFT", subText, "BOTTOMLEFT", 0, -3)
+    distText:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+    distText:SetJustifyH("LEFT")
+    self.distText = distText
+
+    local hintText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    hintText:SetPoint("TOPLEFT", distText, "BOTTOMLEFT", 0, -3)
+    hintText:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+    hintText:SetJustifyH("LEFT")
+    hintText:SetWordWrap(false)
+    self.hintText = hintText
+
+    local elapsedAcc = 0
+    f:SetScript("OnUpdate", function(_, elapsed)
+        elapsedAcc = elapsedAcc + elapsed
+        if elapsedAcc < 0.05 then return end
+        elapsedAcc = 0
+        Arrow:UpdateNavigation()
+    end)
+
+    self.frame = f
+    f:Hide()
+    return f
+end
+
+function Arrow:RestorePosition()
+    if not self.frame or not ZoneClearerDB or not ZoneClearerDB.arrowPos then return end
+    local p = ZoneClearerDB.arrowPos
+    self.frame:ClearAllPoints()
+    self.frame:SetPoint(p.point or "TOP", UIParent, p.relPoint or "TOP", p.x or 0, p.y or -110)
+end
+
+function Arrow:SetTarget(stop)
+    self.currentStop = stop
+    if not self.frame then self:Create() end
+
+    if not stop or (ZoneClearerDB and ZoneClearerDB.showArrow == false) then
+        self.frame:Hide()
+        return
+    end
+
+    local icon = self.ICONS[stop.kind] or self.ICONS.OBJECTIVE
+    self.iconTex:SetTexture(icon)
+    self.titleText:SetText(stop.name or "Next Stop")
+    self.subText:SetText(stop.sublabel or (self.BADGES[stop.kind] or ""))
+    self.frame:Show()
+    self:UpdateNavigation()
+end
+
+function Arrow:UpdateNavigation()
+    local stop = self.currentStop
+    if not stop or not self.frame or not self.frame:IsShown() then return end
+
+    local curMap, px, py = ZC.QuestData:GetPlayerMapAndPos()
+    local badge = self.BADGES[stop.kind] or stop.kind or "STOP"
+
+    if not curMap or not px or not py then
+        self.arrowTex:SetRotation(0)
+        self.arrowTex:SetVertexColor(0.7, 0.7, 0.7, 0.7)
+        self.distText:SetText(string.format("|cFFFFD100%s|r  (%.1f, %.1f)", badge, stop.x or 0, stop.y or 0))
+        return
+    end
+
+    if stop.mapID and curMap ~= stop.mapID then
+        local zName = ZC.QuestData:GetZoneName(stop.mapID)
+        self.arrowTex:SetRotation(0)
+        self.arrowTex:SetVertexColor(0.85, 0.65, 0.25, 0.85)
+        self.distText:SetText(string.format("|cFFFFAA33Travel to %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
+        return
+    end
+
+    local dist = ZC.Router:DistanceYards(curMap, px, py, stop.x, stop.y)
+    local facing = GetPlayerFacing and GetPlayerFacing() or 0
+    local dx = (stop.x - px)
+    local dy = (stop.y - py)
+    -- WoW facing: 0=North, +pi/2=West, pi=South, -pi/2=East; map x=East, y=South
+    local targetAngle = math.atan2(-dx, -dy)
+    local relAngle = targetAngle - facing
+
+    self.arrowTex:SetRotation(relAngle)
+
+    local col = (dist < 28) and self.COLORS.CLOSE or (self.COLORS[stop.kind] or self.COLORS.PICKUP)
+    self.arrowTex:SetVertexColor(col[1], col[2], col[3], 1.0)
+
+    local distColor = (dist < 28) and "|cFF40EE55" or "|cFFFFE8A3"
+    self.distText:SetText(string.format("%s%d yds|r  |cFFCCCCCC%s|r  (%.1f, %.1f)", distColor, math.floor(dist + 0.5), badge, stop.x, stop.y))
+end
+
+-- v1.1.0: intra-zone flight suggestion line under the distance.
+function Arrow:SetFlightHint(text)
+    self.flightHint = text
+    if not self.frame then self:Create() end
+    if text and text ~= "" then
+        self.hintText:SetText("|cFF73E6D9" .. text .. "|r")
+        self.hintText:Show()
+        self.frame:SetHeight(84)
+    else
+        self.hintText:SetText("")
+        self.hintText:Hide()
+        self.frame:SetHeight(70)
+    end
+end

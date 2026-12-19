@@ -1,0 +1,1085 @@
+local addonName, ZC = ...
+
+local UI = {}
+ZC.UI = UI
+
+local MAX_VISIBLE_STOPS = 7
+local MAX_OUTBOUND_ROWS = 3
+
+-- v1.1.0 tracker layout metrics (used by UI:LayoutTracker so nothing overlaps)
+UI_LAYOUT = {
+    WIDTH = 320,
+    MARGIN = 14,
+    TOP_TO_STOPS = 198,    -- top edge -> first stop row (includes 3rd checkbox row)
+    STOP_ROW = 24,         -- 22px row + 2px gap
+    HINT_ROW = 18,
+    OUTBOUND_HEAD = 22,
+    OUTBOUND_ROW = 19,
+    FOOTER = 40,           -- divider + 20px buttons + padding
+}
+
+local function CreateClassicStatusBar(parent, width, height, r, g, b)
+    local holder = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    holder:SetSize(width, height)
+    holder:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 8, edgeSize = 10,
+        insets = { left = 2, right = 2, top = 2, bottom = 2 },
+    })
+    holder:SetBackdropColor(0.05, 0.04, 0.03, 0.92)
+    holder:SetBackdropBorderColor(0.72, 0.58, 0.24, 0.85)
+
+    local bar = CreateFrame("StatusBar", nil, holder)
+    bar:SetPoint("TOPLEFT", holder, "TOPLEFT", 3, -3)
+    bar:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", -3, 3)
+    bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    bar:SetStatusBarColor(r, g, b, 0.92)
+    bar:SetMinMaxValues(0, 100)
+    bar:SetValue(0)
+
+    local txt = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    txt:SetPoint("CENTER", bar, "CENTER", 0, 0)
+    bar.text = txt
+    bar.holder = holder
+    return bar
+end
+
+local function CreateCompactCheck(parent, label, tooltip, onClick)
+    local cb = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    cb:SetSize(20, 20)
+    local fs = cb:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("LEFT", cb, "RIGHT", 1, 0)
+    fs:SetText(label)
+    cb.label = fs
+    cb:SetScript("OnClick", function(selfBtn)
+        onClick(selfBtn:GetChecked() == true)
+    end)
+    if tooltip then
+        cb:SetScript("OnEnter", function(selfBtn)
+            GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+            GameTooltip:AddLine(label, 1, 0.82, 0)
+            GameTooltip:AddLine(tooltip, 0.9, 0.9, 0.9, true)
+            GameTooltip:Show()
+        end)
+        cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    end
+    return cb
+end
+
+function UI:CreateTracker()
+    if self.tracker then return self.tracker end
+
+    local f = CreateFrame("Frame", "ZoneClearerTrackerFrame", UIParent, "BackdropTemplate")
+    f:SetSize(UI_LAYOUT.WIDTH, 420)
+    f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -36, -150)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("MEDIUM")
+
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 32, edgeSize = 24,
+        insets = { left = 6, right = 6, top = 6, bottom = 6 },
+    })
+    f:SetBackdropColor(0.08, 0.06, 0.04, 0.92)
+
+    f:SetScript("OnDragStart", function(selfFrame) selfFrame:StartMoving() end)
+    f:SetScript("OnDragStop", function(selfFrame)
+        selfFrame:StopMovingOrSizing()
+        local point, _, relPoint, x, y = selfFrame:GetPoint()
+        if ZoneClearerDB then
+            ZoneClearerDB.trackerPos = { point = point, relPoint = relPoint, x = x, y = y }
+        end
+    end)
+
+    -- Close button (native Blizzard UI)
+    local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    closeBtn:SetSize(26, 26)
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+    closeBtn:SetScript("OnClick", function()
+        f:Hide()
+        if ZoneClearerDB then ZoneClearerDB.showTracker = false end
+    end)
+
+    -- Header title + Quest Log slot indicator
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -13)
+    title:SetText("|cFFFFD100ZoneClearer|r")
+    self.titleText = title
+
+    local slotText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    slotText:SetPoint("RIGHT", closeBtn, "LEFT", -2, 0)
+    slotText:SetText("Log: 0/40")
+    self.slotText = slotText
+
+    -- Active Zone label + Zone Picker / Checklist buttons
+    local zoneText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    zoneText:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+    zoneText:SetPoint("RIGHT", f, "RIGHT", -14, 0)
+    zoneText:SetJustifyH("LEFT")
+    zoneText:SetText("Zone: The Barrens")
+    self.zoneText = zoneText
+
+    local contentW = UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN
+    local gap = 4
+    local btnW = math.floor((contentW - 3 * gap) / 4)
+
+    local zoneBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    zoneBtn:SetSize(btnW, 20)
+    zoneBtn:SetPoint("TOPLEFT", zoneText, "BOTTOMLEFT", 0, -6)
+    zoneBtn:SetText("Set Zone")
+    zoneBtn:SetScript("OnClick", function() UI:ToggleZonePicker() end)
+
+    local hereBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    hereBtn:SetSize(btnW, 20)
+    hereBtn:SetPoint("LEFT", zoneBtn, "RIGHT", gap, 0)
+    hereBtn:SetText("Here")
+    hereBtn:SetScript("OnClick", function() ZC:LockToCurrentZone() end)
+
+    local listBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    listBtn:SetSize(btnW, 20)
+    listBtn:SetPoint("LEFT", hereBtn, "RIGHT", gap, 0)
+    listBtn:SetText("Checklist")
+    listBtn:SetScript("OnClick", function() UI:ToggleChecklist() end)
+
+    local arrowBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    arrowBtn:SetSize(contentW - 3 * btnW - 3 * gap, 20)
+    arrowBtn:SetPoint("LEFT", listBtn, "RIGHT", gap, 0)
+    arrowBtn:SetText("Arrow")
+    arrowBtn:SetScript("OnClick", function() ZC:ToggleArrow() end)
+    self.arrowBtn = arrowBtn
+
+    -- Progress bars (Quests + Books & Secrets)
+    self.questBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 17, 0.22, 0.65, 0.26)
+    self.questBar.holder:SetPoint("TOPLEFT", zoneBtn, "BOTTOMLEFT", 0, -7)
+
+    self.secretBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 17, 0.26, 0.50, 0.85)
+    self.secretBar.holder:SetPoint("TOPLEFT", self.questBar.holder, "BOTTOMLEFT", 0, -4)
+
+    -- Filter checkboxes row 1 & 2
+    self.cbSecrets = CreateCompactCheck(f, "Books/Secrets", "Include WoW: Forever library books and zone secrets in the route.", function(v)
+        ZoneClearerDB.includeSecrets = v; ZC:Refresh()
+    end)
+    self.cbSecrets:SetPoint("TOPLEFT", self.secretBar.holder, "BOTTOMLEFT", -2, -5)
+
+    self.cbGray = CreateCompactCheck(f, "Gray Quests", "Include low-level (gray) quests for 100% zone completion.", function(v)
+        ZoneClearerDB.includeGray = v; ZC:Refresh()
+    end)
+    self.cbGray:SetPoint("LEFT", self.cbSecrets, "LEFT", 118, 0)
+
+    self.cbGroup = CreateCompactCheck(f, "Group/Elite", "Include group, elite, and raid-flagged quests.", function(v)
+        ZoneClearerDB.includeGroup = v; ZC:Refresh()
+    end)
+    self.cbGroup:SetPoint("TOPLEFT", self.cbSecrets, "BOTTOMLEFT", 0, 2)
+
+    self.cbNoBread = CreateCompactCheck(f, "Hold Outbound", "Hold cross-zone breadcrumbs in Outbound section until local stops finish.", function(v)
+        ZoneClearerDB.noBreadcrumbs = v; ZC:Refresh()
+    end)
+    self.cbNoBread:SetPoint("LEFT", self.cbGroup, "LEFT", 118, 0)
+
+    self.cbFlights = CreateCompactCheck(f, "Flight Points", "Add undiscovered Flight Masters in this zone as 'Grab Flight Point' stops.", function(v)
+        ZoneClearerDB.includeFlights = v; ZC:Refresh()
+    end)
+    self.cbFlights:SetPoint("TOPLEFT", self.cbGroup, "BOTTOMLEFT", 0, 2)
+
+    self.flightText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    self.flightText:SetPoint("LEFT", self.cbFlights, "LEFT", 118, 0)
+    self.flightText:SetJustifyH("LEFT")
+    self.flightText:SetWordWrap(false)
+    self.flightText:SetText("")
+
+    -- v1.2.0 Sync Group checkbox (opt-in party catch-up, off by default)
+    self.cbSync = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
+    self.cbSync:SetSize(20, 20)
+    self.cbSync:SetPoint("TOPLEFT", self.cbFlights, "BOTTOMLEFT", 0, 2)
+    local syncLbl = self.cbSync:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    syncLbl:SetPoint("LEFT", self.cbSync, "RIGHT", 1, 0)
+    syncLbl:SetText("Sync Group")
+    self.cbSync.label = syncLbl
+    self.cbSync:SetScript("OnClick", function(selfBtn)
+        ZC:SetSyncGroup(selfBtn:GetChecked() == true)
+    end)
+    self.cbSync:SetScript("OnEnter", function(selfBtn)
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+        GameTooltip:AddLine("Sync Group", 1, 0.82, 0)
+        GameTooltip:AddLine("Opt in to party catch-up. Shares your zone progress with party members who also have Sync Group on, and adds catch-up stops for quests they still need. Off by default. Also: /zc sync", 0.9, 0.9, 0.9, true)
+        GameTooltip:Show()
+    end)
+    self.cbSync:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- Constrain flight label to the tracker's inner right edge so it can never overflow
+    self.flightText:SetPoint("RIGHT", f, "RIGHT", -14, 0)
+
+    -- Divider line
+
+    -- v1.2.0 party sync status line (shown only while Sync Group is on)
+    local partyStatus = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    partyStatus:SetPoint("TOPLEFT", self.cbSync, "BOTTOMLEFT", 2, -3)
+    partyStatus:SetPoint("RIGHT", f, "RIGHT", -14, 0)
+    partyStatus:SetJustifyH("LEFT")
+    partyStatus:SetWordWrap(false)
+    partyStatus:SetHeight(14)
+    partyStatus:Hide()
+    self.partyStatus = partyStatus
+    self.partyStatusShown = false
+
+    local div1 = f:CreateTexture(nil, "ARTWORK")
+    div1:SetColorTexture(0.75, 0.60, 0.22, 0.45)
+    div1:SetHeight(1)
+    self.div1 = div1
+    self:AnchorDivider()
+
+    local routeHeader = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    routeHeader:SetPoint("TOPLEFT", div1, "BOTTOMLEFT", 0, -5)
+    routeHeader:SetText("Next Stops (L-Click: Pin | R-Click: Skip/Done)")
+    self.routeHeader = routeHeader
+
+    -- Stop rows
+    self.stopRows = {}
+    for i = 1, MAX_VISIBLE_STOPS do
+        local row = CreateFrame("Button", nil, f)
+        row:SetSize(UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 22)
+        if i == 1 then
+            row:SetPoint("TOPLEFT", routeHeader, "BOTTOMLEFT", 0, -4)
+        else
+            row:SetPoint("TOPLEFT", self.stopRows[i - 1], "BOTTOMLEFT", 0, -2)
+        end
+        row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+
+        local hl = row:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints(row)
+        hl:SetColorTexture(0.85, 0.68, 0.22, 0.18)
+
+        local bg = row:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints(row)
+        bg:SetColorTexture(0.18, 0.14, 0.08, (i == 1) and 0.45 or 0.15)
+        row.bg = bg
+
+        local icon = row:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(16, 16)
+        icon:SetPoint("LEFT", row, "LEFT", 3, 0)
+        row.icon = icon
+
+        local dist = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        dist:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+        dist:SetJustifyH("RIGHT")
+        dist:SetWidth(52)
+        row.dist = dist
+
+        local text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        text:SetPoint("LEFT", icon, "RIGHT", 5, 0)
+        text:SetPoint("RIGHT", dist, "LEFT", -4, 0)
+        text:SetJustifyH("LEFT")
+        text:SetWordWrap(false)
+        row.text = text
+
+        row:SetScript("OnClick", function(selfRow, button)
+            local stop = selfRow.stop
+            if not stop then return end
+            if button == "RightButton" then
+                if stop.secretEntry then
+                    ZC:ToggleSecretCollected(stop.secretEntry)
+                else
+                    ZC:SkipStop(stop)
+                end
+            else
+                ZC:PinStop(stop)
+            end
+        end)
+
+        row:SetScript("OnEnter", function(selfRow)
+            local stop = selfRow.stop
+            if not stop then return end
+            GameTooltip:SetOwner(selfRow, "ANCHOR_LEFT")
+            GameTooltip:AddLine(stop.name or "Stop", 1, 0.82, 0)
+            if stop.questLevel and stop.questLevel > 0 then
+                GameTooltip:AddLine("Quest Level: " .. tostring(stop.questLevel), 0.8, 0.8, 0.8)
+            end
+            if stop.sublabel then
+                GameTooltip:AddLine(stop.sublabel, 0.95, 0.92, 0.82, true)
+            end
+            if stop.notes then
+                GameTooltip:AddLine(stop.notes, 0.78, 0.88, 1.0, true)
+            end
+            GameTooltip:AddLine(string.format("Coords: (%.1f, %.1f)", stop.x or 0, stop.y or 0), 0.7, 0.7, 0.7)
+            if stop.secretEntry then
+                GameTooltip:AddLine("Left-click: Pin Arrow | Right-click: Mark Found", 0.55, 0.9, 0.55)
+            else
+                GameTooltip:AddLine("Left-click: Pin Arrow | Right-click: Skip Stop", 0.7, 0.7, 0.7)
+            end
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+        self.stopRows[i] = row
+    end
+
+    -- v1.1.0 intra-zone flight suggestion line (positioned by LayoutTracker)
+    local hint = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    hint:SetPoint("TOPLEFT", f, "TOPLEFT", UI_LAYOUT.MARGIN, -300)
+    hint:SetPoint("RIGHT", f, "RIGHT", -UI_LAYOUT.MARGIN, 0)
+    hint:SetJustifyH("LEFT")
+    hint:SetWordWrap(false)
+    hint:Hide()
+    self.flightHintText = hint
+
+    -- Outbound / Leaving Zone compact section (positioned by LayoutTracker)
+    local div2 = f:CreateTexture(nil, "ARTWORK")
+    div2:SetColorTexture(0.75, 0.60, 0.22, 0.35)
+    div2:SetHeight(1)
+    div2:SetPoint("TOPLEFT", f, "TOPLEFT", UI_LAYOUT.MARGIN, -320)
+    div2:SetPoint("RIGHT", f, "RIGHT", -UI_LAYOUT.MARGIN, 0)
+    self.outboundDiv = div2
+
+    local obHeader = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    obHeader:SetPoint("TOPLEFT", div2, "BOTTOMLEFT", 0, -4)
+    obHeader:SetText("Outbound / Leaving Zone")
+    self.outboundHeader = obHeader
+
+    self.outboundRows = {}
+    for i = 1, MAX_OUTBOUND_ROWS do
+        local row = CreateFrame("Button", nil, f)
+        row:SetSize(UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 18)
+        if i == 1 then
+            row:SetPoint("TOPLEFT", obHeader, "BOTTOMLEFT", 0, -3)
+        else
+            row:SetPoint("TOPLEFT", self.outboundRows[i - 1], "BOTTOMLEFT", 0, -1)
+        end
+
+        local hl = row:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints(row)
+        hl:SetColorTexture(0.85, 0.68, 0.22, 0.16)
+
+        local text = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        text:SetPoint("LEFT", row, "LEFT", 2, 0)
+        text:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+        text:SetJustifyH("LEFT")
+        text:SetWordWrap(false)
+        row.text = text
+
+        row:SetScript("OnClick", function(selfRow)
+            if selfRow.stop then ZC:PinStop(selfRow.stop) end
+        end)
+        row:SetScript("OnEnter", function(selfRow)
+            if not selfRow.stop then return end
+            GameTooltip:SetOwner(selfRow, "ANCHOR_LEFT")
+            GameTooltip:AddLine(selfRow.stop.name or "Outbound Quest", 1, 0.82, 0)
+            GameTooltip:AddLine(selfRow.stop.sublabel or "", 0.9, 0.9, 0.9, true)
+            GameTooltip:AddLine("Click to pin arrow manually.", 0.65, 0.85, 1.0)
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        self.outboundRows[i] = row
+    end
+
+    -- Dedicated footer bar: divider + Refresh / Restore Skipped, always BELOW content
+    local footDiv = f:CreateTexture(nil, "ARTWORK")
+    footDiv:SetColorTexture(0.75, 0.60, 0.22, 0.45)
+    footDiv:SetHeight(1)
+    footDiv:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI_LAYOUT.MARGIN, 38)
+    footDiv:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -UI_LAYOUT.MARGIN, 38)
+    self.footerDiv = footDiv
+
+    local refreshBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    refreshBtn:SetSize(90, 20)
+    refreshBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI_LAYOUT.MARGIN, 12)
+    refreshBtn:SetText("Refresh")
+    refreshBtn:SetScript("OnClick", function() ZC.lockedTopID = nil; ZC:Refresh() end)
+
+    local restoreBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    restoreBtn:SetSize(140, 20)
+    restoreBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -UI_LAYOUT.MARGIN, 12)
+    restoreBtn:SetText("Restore Skipped (0)")
+    restoreBtn:SetScript("OnClick", function() ZC:RestoreSkipped() end)
+    self.restoreBtn = restoreBtn
+
+    self.tracker = f
+    return f
+end
+
+
+-- v1.2.0: divider sits under the flight row, or under the party status line when Sync Group is on.
+function UI:AnchorDivider()
+    if not self.div1 or not self.cbFlights then return end
+    self.div1:ClearAllPoints()
+    if self.partyStatusShown and self.partyStatus then
+        self.div1:SetPoint("TOPLEFT", self.partyStatus, "BOTTOMLEFT", 0, -3)
+    else
+        self.div1:SetPoint("TOPLEFT", self.cbSync, "BOTTOMLEFT", 2, -4)
+    end
+    self.div1:SetPoint("RIGHT", self.tracker or self.div1:GetParent(), "RIGHT", -14, 0)
+end
+
+function UI:SetPartyStatus(text)
+    if not self.partyStatus then return end
+    if text and text ~= "" then
+        self.partyStatus:SetText(text)
+        self.partyStatus:Show()
+        self.partyStatusShown = true
+    else
+        self.partyStatus:Hide()
+        self.partyStatusShown = false
+    end
+    self:AnchorDivider()
+end
+
+-- v1.1.0: stack content top-down and size the frame so the footer never overlaps.
+-- Returns the computed height (also handy for unit tests).
+function UI.ComputeTrackerHeight(visibleStops, hintShown, outboundShown)
+    local L = UI_LAYOUT
+    local y = L.TOP_TO_STOPS + math.max(visibleStops, 1) * L.STOP_ROW
+    y = y + 20
+    if UI.partyStatusShown then y = y + 18 end
+    if hintShown then y = y + L.HINT_ROW end
+    if outboundShown and outboundShown > 0 then
+        y = y + L.OUTBOUND_HEAD + outboundShown * L.OUTBOUND_ROW
+    end
+    return y + L.FOOTER
+end
+
+function UI:LayoutTracker(visibleStops, hintShown, outboundShown)
+    if not self.tracker then return end
+    local L = UI_LAYOUT
+    local y = L.TOP_TO_STOPS + math.max(visibleStops, 1) * L.STOP_ROW
+    y = y + 20
+    if self.partyStatusShown then y = y + 18 end
+    if hintShown then
+        self.flightHintText:ClearAllPoints()
+        self.flightHintText:SetPoint("TOPLEFT", self.tracker, "TOPLEFT", L.MARGIN, -y - 2)
+        self.flightHintText:SetPoint("RIGHT", self.tracker, "RIGHT", -L.MARGIN, 0)
+        y = y + L.HINT_ROW
+    end
+    if outboundShown and outboundShown > 0 then
+        self.outboundDiv:ClearAllPoints()
+        self.outboundDiv:SetPoint("TOPLEFT", self.tracker, "TOPLEFT", L.MARGIN, -y - 5)
+        self.outboundDiv:SetPoint("RIGHT", self.tracker, "RIGHT", -L.MARGIN, 0)
+        y = y + L.OUTBOUND_HEAD + outboundShown * L.OUTBOUND_ROW
+    end
+    self.tracker:SetHeight(y + L.FOOTER)
+end
+
+function UI:RestorePosition()
+    if not self.tracker or not ZoneClearerDB or not ZoneClearerDB.trackerPos then return end
+    local p = ZoneClearerDB.trackerPos
+    self.tracker:ClearAllPoints()
+    self.tracker:SetPoint(p.point or "TOPRIGHT", UIParent, p.relPoint or "TOPRIGHT", p.x or -36, p.y or -150)
+end
+
+function UI:UpdateTracker(scan, route, deferredPickups)
+    if not self.tracker then self:CreateTracker() end
+    if not scan then return end
+
+    self.zoneText:SetText("|cFFFFE8A3Zone:|r " .. (scan.zoneName or "None"))
+
+    -- Quest Log slot indicator
+    local si = scan.slotInfo or { current = 0, max = 40 }
+    local free = si.max - si.current
+    local slotColor = "|cFFFFFFFF"
+    if free <= 0 then
+        slotColor = "|cFFFF3333"
+    elseif free <= 3 then
+        slotColor = "|cFFFFAA33"
+    end
+    self.slotText:SetText(string.format("%sLog: %d/%d|r", slotColor, si.current, si.max))
+
+    -- Quest progress bar
+    local qDone, qTot = scan.stats.questsDone, scan.stats.questsTotal
+    local qPct = (qTot > 0) and math.floor((qDone / qTot) * 100 + 0.5) or 100
+    self.questBar:SetValue(qPct)
+    self.questBar.text:SetText(string.format("Quests: %d / %d (%d%%)", qDone, qTot, qPct))
+
+    -- Books & Secrets progress bar
+    local sDone, sTot = scan.stats.secretsDone, scan.stats.secretsTotal
+    local sPct = (sTot > 0) and math.floor((sDone / sTot) * 100 + 0.5) or 100
+    self.secretBar:SetValue(sPct)
+    if sTot > 0 then
+        self.secretBar.text:SetText(string.format("Books & Secrets: %d / %d (%d%%)", sDone, sTot, sPct))
+    else
+        self.secretBar.text:SetText("Books & Secrets: None in this zone")
+    end
+
+    -- Sync checkboxes
+    self.cbSecrets:SetChecked(ZoneClearerDB.includeSecrets)
+    self.cbGray:SetChecked(ZoneClearerDB.includeGray)
+    self.cbGroup:SetChecked(ZoneClearerDB.includeGroup)
+    self.cbNoBread:SetChecked(ZoneClearerDB.noBreadcrumbs)
+
+    if not scan.dbReady then
+        self.routeHeader:SetText("|cFFFF4444QuestieDB not loaded! Enable QuestieDB.|r")
+    elseif #route == 0 and deferredPickups and #deferredPickups > 0 then
+        self.routeHeader:SetText("|cFFFFAA33Quest Log Full — Turn in a quest to unlock pickups|r")
+    elseif #route == 0 then
+        self.routeHeader:SetText("|cFF40EE55Zone Local Stops Cleared!|r")
+    else
+        local defTxt = (deferredPickups and #deferredPickups > 0) and (" (" .. #deferredPickups .. " held for log)") or ""
+        self.routeHeader:SetText("Next Stops (" .. #route .. ")" .. defTxt)
+    end
+
+    for i = 1, MAX_VISIBLE_STOPS do
+        local row = self.stopRows[i]
+        local stop = route[i]
+        if stop then
+            row.stop = stop
+            row.icon:SetTexture(ZC.Arrow.ICONS[stop.kind] or ZC.Arrow.ICONS.OBJECTIVE)
+            local pinPrefix = (ZC.pinnedStopID == stop.id) and "|cFFFFD100*|r " or ""
+            local tagPrefix = ""
+            if stop.partyTag then
+                if stop.partyTag == "You" then
+                    tagPrefix = "|cFFB0B0B0[You]|r "
+                else
+                    tagPrefix = "|cFF7FB4FF[" .. stop.partyTag .. "]|r "
+                end
+            end
+            row.text:SetText(tagPrefix .. pinPrefix .. (stop.name or "Stop"))
+            row.dist:SetText(stop.distYards and (tostring(math.floor(stop.distYards + 0.5)) .. "y") or "")
+            row:Show()
+        else
+            row.stop = nil
+            row:Hide()
+        end
+    end
+
+    -- v1.2.0 Sync Group checkbox + party status line
+    if self.cbSync then
+        self.cbSync:SetChecked(ZoneClearerDB.syncGroup == true)
+    end
+    local partyText = nil
+    if ZoneClearerDB.syncGroup == true then
+        partyText = scan.partyStatus or "|cFF7FB4FFParty Sync:|r waiting for group..."
+    end
+    self:SetPartyStatus(partyText)
+
+    -- Flight points summary + checkbox
+    if self.cbFlights then self.cbFlights:SetChecked(ZoneClearerDB.includeFlights ~= false) end
+    if self.flightText then
+        local fTot = scan.stats.flightsTotal or 0
+        local fDone = scan.stats.flightsDone or 0
+        if fTot > 0 then
+            local synced = not (ZC.Flights and not ZC.Flights:HasScanned())
+            if synced then
+                self.flightText:SetText(string.format("Unlocked: %d/%d synced", fDone, fTot))
+            else
+                self.flightText:SetText(string.format("Unlocked: %d/%d |cFFAAAAAA(open FM to sync)|r", fDone, fTot))
+            end
+        else
+            self.flightText:SetText("|cFFAAAAAANone in this zone|r")
+        end
+    end
+
+    -- Flight suggestion line
+    local hintShown = false
+    if self.flightHintText then
+        if scan.flightHint and scan.flightHint ~= "" then
+            self.flightHintText:SetText("|cFF73E6D9" .. scan.flightHint .. "|r  |cFFAAAAAA(saves walking)|r")
+            self.flightHintText:Show()
+            hintShown = true
+        else
+            self.flightHintText:Hide()
+        end
+    end
+
+    -- Outbound / Leaving Zone section
+    local outbound = scan.outboundStops or {}
+    local obShown = math.min(#outbound, MAX_OUTBOUND_ROWS)
+    if #outbound > 0 then
+        self.outboundDiv:Show()
+        self.outboundHeader:Show()
+        self.outboundHeader:SetText("Outbound / Leaving Zone (" .. #outbound .. ")")
+    else
+        self.outboundDiv:Hide()
+        self.outboundHeader:Hide()
+    end
+    for i = 1, MAX_OUTBOUND_ROWS do
+        local row = self.outboundRows[i]
+        local ob = outbound[i]
+        if ob and #outbound > 0 then
+            row.stop = ob
+            local tag = ob.destZoneName and ("|cFFFFAA33[-> " .. ob.destZoneName .. "]|r ") or ""
+            row.text:SetText(tag .. "|cFFCCCCCC" .. (ob.name or "Quest") .. "|r")
+            row:Show()
+        else
+            row.stop = nil
+            row:Hide()
+        end
+    end
+
+    local visibleStops = 0
+    for i = 1, MAX_VISIBLE_STOPS do
+        if self.stopRows[i]:IsShown() then visibleStops = visibleStops + 1 end
+    end
+    self:LayoutTracker(visibleStops, hintShown, obShown)
+
+    -- Restore Skipped count
+    local skippedCount = 0
+    if ZoneClearerDB and ZoneClearerDB.ignoredStops then
+        for _ in pairs(ZoneClearerDB.ignoredStops) do skippedCount = skippedCount + 1 end
+    end
+    self.restoreBtn:SetText("Restore Skipped (" .. skippedCount .. ")")
+end
+
+--------------------------------------------------------------------------------
+-- Zone Selector Modal (Native Classic WoW Gold-Border Dialog)
+--------------------------------------------------------------------------------
+function UI:CreateZonePicker()
+    if self.zonePicker then return self.zonePicker end
+
+    local f = CreateFrame("Frame", "ZoneClearerZonePicker", UIParent, "BackdropTemplate")
+    f:SetSize(280, 400)
+    f:SetPoint("CENTER", UIParent, "CENTER", -180, 0)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("DIALOG")
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
+        tile = true, tileSize = 32, edgeSize = 24,
+        insets = { left = 6, right = 6, top = 6, bottom = 6 },
+    })
+    f:SetBackdropColor(0.08, 0.06, 0.04, 0.96)
+    f:SetScript("OnDragStart", function(sf) sf:StartMoving() end)
+    f:SetScript("OnDragStop", function(sf) sf:StopMovingOrSizing() end)
+
+    local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+
+    local hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    hdr:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -14)
+    hdr:SetText("Select Zone to Clear")
+
+    local lockCur = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    lockCur:SetSize(244, 22)
+    lockCur:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", 0, -8)
+    lockCur:SetText("Lock to Current Zone")
+    lockCur:SetScript("OnClick", function()
+        ZC:LockToCurrentZone()
+        f:Hide()
+    end)
+
+    local scroll = CreateFrame("ScrollFrame", "ZoneClearerZoneScroll", f, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", lockCur, "BOTTOMLEFT", 0, -8)
+    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -32, 42)
+
+    local diagBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    diagBtn:SetSize(110, 20)
+    diagBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 16, 14)
+    diagBtn:SetText("Diagnostics")
+    diagBtn:SetScript("OnClick", function() UI:ShowDiagnostics() end)
+    self.diagBtn = diagBtn
+
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(224, 1)
+    scroll:SetScrollChild(content)
+
+    local y = 0
+    local lastCont = nil
+    for i = 1, #ZC.QuestData.FOREVER_ZONES do
+        local z = ZC.QuestData.FOREVER_ZONES[i]
+        if z.continent ~= lastCont then
+            lastCont = z.continent
+            local ch = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            ch:SetPoint("TOPLEFT", content, "TOPLEFT", 2, -y - 4)
+            ch:SetText(z.continent)
+            y = y + 20
+        end
+        local btn = CreateFrame("Button", nil, content)
+        btn:SetSize(220, 19)
+        btn:SetPoint("TOPLEFT", content, "TOPLEFT", 4, -y)
+        local hl = btn:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints(btn)
+        hl:SetColorTexture(0.85, 0.68, 0.22, 0.22)
+        local fs = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("LEFT", btn, "LEFT", 4, 0)
+        fs:SetText(z.name)
+        btn:SetScript("OnClick", function()
+            ZC:SetTargetZone(z.mapID)
+            f:Hide()
+        end)
+        y = y + 20
+    end
+    content:SetHeight(y + 8)
+
+    f:Hide()
+    self.zonePicker = f
+    return f
+end
+
+function UI:ToggleZonePicker()
+    if not self.zonePicker then self:CreateZonePicker() end
+    if self.zonePicker:IsShown() then self.zonePicker:Hide() else self.zonePicker:Show() end
+end
+
+--------------------------------------------------------------------------------
+-- Zone Checklist Modal (Remaining / Completed / Books & Secrets / Outbound)
+--------------------------------------------------------------------------------
+function UI:CreateChecklist()
+    if self.checklist then return self.checklist end
+
+    local f = CreateFrame("Frame", "ZoneClearerChecklistFrame", UIParent, "BackdropTemplate")
+    f:SetSize(500, 440)
+    f:SetPoint("CENTER", UIParent, "CENTER", 120, 0)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("DIALOG")
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
+        tile = true, tileSize = 32, edgeSize = 24,
+        insets = { left = 6, right = 6, top = 6, bottom = 6 },
+    })
+    f:SetBackdropColor(0.08, 0.06, 0.04, 0.96)
+    f:SetScript("OnDragStart", function(sf) sf:StartMoving() end)
+    f:SetScript("OnDragStop", function(sf) sf:StopMovingOrSizing() end)
+
+    local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+
+    local hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    hdr:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -14)
+    hdr:SetText("Zone Checklist")
+    self.clHeader = hdr
+
+    self.clTab = "REMAINING"
+    local tabs = {
+        { key = "REMAINING", label = "Remaining", w = 92 },
+        { key = "COMPLETED", label = "Completed", w = 92 },
+        { key = "SECRETS",   label = "Books & Secrets", w = 114 },
+        { key = "FLIGHTS",   label = "Flight Points", w = 96 },
+        { key = "OUTBOUND",  label = "Outbound", w = 84 },
+    }
+    self.clTabBtns = {}
+    local prevBtn = nil
+    for i = 1, #tabs do
+        local t = tabs[i]
+        local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        b:SetSize(t.w, 22)
+        if not prevBtn then
+            b:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", 0, -8)
+        else
+            b:SetPoint("LEFT", prevBtn, "RIGHT", 4, 0)
+        end
+        b:SetText(t.label)
+        b:SetScript("OnClick", function()
+            UI.clTab = t.key
+            UI:PopulateChecklist(ZC.lastScan)
+        end)
+        self.clTabBtns[t.key] = b
+        prevBtn = b
+    end
+
+    local scroll = CreateFrame("ScrollFrame", "ZoneClearerChecklistScroll", f, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", self.clTabBtns["REMAINING"], "BOTTOMLEFT", 0, -8)
+    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -32, 14)
+
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(440, 1)
+    scroll:SetScrollChild(content)
+    self.clContent = content
+    self.clRows = {}
+
+    f:Hide()
+    self.checklist = f
+    return f
+end
+
+function UI:ToggleChecklist()
+    if not self.checklist then self:CreateChecklist() end
+    if self.checklist:IsShown() then
+        self.checklist:Hide()
+    else
+        self:PopulateChecklist(ZC.lastScan)
+        self.checklist:Show()
+    end
+end
+
+function UI:PopulateChecklist(scan)
+    if not self.checklist or not scan then return end
+    self.clHeader:SetText("Zone Checklist - " .. (scan.zoneName or ""))
+
+    for i = 1, #self.clRows do self.clRows[i]:Hide() end
+
+    local items = {}
+    if self.clTab == "REMAINING" then
+        for i = 1, #scan.questsRemaining do
+            local q = scan.questsRemaining[i]
+            items[#items + 1] = {
+                icon = (q.status == "TURNIN" and ZC.Arrow.ICONS.TURNIN)
+                    or (q.status == "ACTIVE" and ZC.Arrow.ICONS.OBJECTIVE)
+                    or ZC.Arrow.ICONS.PICKUP,
+                text = string.format("[%d] %s", q.level or 0, q.name or "Quest"),
+                right = q.status or "",
+            }
+        end
+    elseif self.clTab == "COMPLETED" then
+        for i = 1, #scan.questsCompleted do
+            local q = scan.questsCompleted[i]
+            items[#items + 1] = {
+                icon = ZC.Arrow.ICONS.TURNIN,
+                text = string.format("|cFF77DD77[%d] %s|r", q.level or 0, q.name or "Quest"),
+                right = "|cFF77DD77Done|r",
+            }
+        end
+    elseif self.clTab == "SECRETS" then
+        for i = 1, #scan.secretsList do
+            local s = scan.secretsList[i]
+            local e = s.entry
+            items[#items + 1] = {
+                icon = (e.kind == "BOOK") and ZC.Arrow.ICONS.BOOK or ZC.Arrow.ICONS.SECRET,
+                text = string.format("%s%s|r  |cFFAAAAAA(%.1f, %.1f)|r%s", s.collected and "|cFF77DD77" or (s.carrying and "|cFF73E6D9" or "|cFFFFE8A3"), e.name, e.x, e.y,
+                    s.carrying and "  |cFF73E6D9(in bags)|r" or ""),
+                secretEntry = e,
+                collected = s.collected,
+                notes = e.notes,
+            }
+        end
+    elseif self.clTab == "FLIGHTS" then
+        local fps = scan.flightPoints or {}
+        if #fps > 0 and ZC.Flights and not ZC.Flights:HasScanned() then
+            items[#items + 1] = { text = "|cFFAAAAAAOpen any Flight Master once so ZoneClearer can read your unlocked flight paths.|r", right = "" }
+        end
+        for i = 1, #fps do
+            local fp = fps[i]
+            items[#items + 1] = {
+                icon = ZC.Arrow.ICONS.FLIGHT,
+                text = string.format("%s%s|r  |cFFAAAAAA(%s, %.1f, %.1f)|r", fp.known and "|cFF77DD77" or "|cFFFFE8A3",
+                    fp.hubName or fp.npcName or "Flight Master", fp.npcName or "Flight Master", fp.x or 0, fp.y or 0),
+                right = fp.known and "|cFF77DD77Unlocked|r" or "|cFFFFAA33Not yet|r",
+            }
+        end
+    elseif self.clTab == "OUTBOUND" then
+        for i = 1, #(scan.outboundStops or {}) do
+            local ob = scan.outboundStops[i]
+            items[#items + 1] = {
+                icon = ZC.Arrow.ICONS[ob.kind] or ZC.Arrow.ICONS.PICKUP,
+                text = (ob.name or "Quest"),
+                right = ob.destZoneName and ("|cFFFFAA33-> " .. ob.destZoneName .. "|r") or "",
+                outboundStop = ob,
+            }
+        end
+    end
+
+    if #items == 0 then
+        items[1] = { text = "|cFFAAAAAA(No entries in this tab for " .. (scan.zoneName or "this zone") .. ")|r", right = "" }
+    end
+
+    local y = 0
+    for i = 1, #items do
+        local it = items[i]
+        local row = self.clRows[i]
+        if not row then
+            row = CreateFrame("Frame", nil, self.clContent)
+            row:SetSize(436, 22)
+            local icon = row:CreateTexture(nil, "ARTWORK")
+            icon:SetSize(16, 16)
+            icon:SetPoint("LEFT", row, "LEFT", 2, 0)
+            row.icon = icon
+
+            local btn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+            btn:SetSize(74, 18)
+            btn:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+            row.actionBtn = btn
+
+            local right = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            right:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+            right:SetJustifyH("RIGHT")
+            row.right = right
+
+            local text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            text:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+            text:SetPoint("RIGHT", btn, "LEFT", -6, 0)
+            text:SetJustifyH("LEFT")
+            text:SetWordWrap(false)
+            row.text = text
+
+            self.clRows[i] = row
+        end
+
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", self.clContent, "TOPLEFT", 0, -y)
+        if it.icon then
+            row.icon:SetTexture(it.icon)
+            row.icon:Show()
+        else
+            row.icon:Hide()
+        end
+        row.text:SetText(it.text or "")
+
+        if it.secretEntry then
+            row.right:Hide()
+            row.actionBtn:Show()
+            row.actionBtn:SetText(it.collected and "Found" or "Mark Found")
+            row.actionBtn:SetScript("OnClick", function()
+                ZC:ToggleSecretCollected(it.secretEntry)
+            end)
+        elseif it.outboundStop then
+            row.right:Hide()
+            row.actionBtn:Show()
+            row.actionBtn:SetText("Pin Arrow")
+            row.actionBtn:SetScript("OnClick", function()
+                ZC:PinStop(it.outboundStop)
+            end)
+        else
+            row.actionBtn:Hide()
+            row.right:Show()
+            row.right:SetText(it.right or "")
+        end
+
+        row:Show()
+        y = y + 23
+    end
+    self.clContent:SetHeight(math.max(y + 10, 100))
+end
+
+
+--------------------------------------------------------------------------------
+-- v1.2.0 Diagnostics / Bug Report (also /zc bug)
+--------------------------------------------------------------------------------
+function UI:BuildDiagnosticsText()
+    local lines = {}
+    local function add(s) lines[#lines + 1] = s end
+    local ver = "1.2.0"
+    if C_AddOns and C_AddOns.GetAddOnMetadata then
+        ver = C_AddOns.GetAddOnMetadata(addonName, "Version") or ver
+    elseif GetAddOnMetadata then
+        ver = GetAddOnMetadata(addonName, "Version") or ver
+    end
+    add("ZoneClearer v" .. tostring(ver))
+    local wowVer, wowBuild = "?", "?"
+    if GetBuildInfo then
+        local v, _, _, b = GetBuildInfo()
+        wowVer, wowBuild = tostring(v or "?"), tostring(b or "?")
+    end
+    add("WoW: " .. wowVer .. " (build " .. wowBuild .. ")")
+    local race = UnitRace and UnitRace("player") or "?"
+    local class = UnitClass and UnitClass("player") or "?"
+    local level = UnitLevel and UnitLevel("player") or "?"
+    local faction = UnitFactionGroup and UnitFactionGroup("player") or "?"
+    add(string.format("Player: %s %s %s, level %s, %s", tostring(race), tostring(UnitName and UnitName("player") or ""), tostring(class), tostring(level), tostring(faction)))
+
+    local QD = ZC.QuestData
+    local mapID, px, py = QD:GetPlayerMapAndPos()
+    local zoneName = mapID and QD:GetZoneName(mapID) or (GetZoneText and GetZoneText()) or "?"
+    local coord = (px and py) and string.format("%.1f, %.1f", px, py) or "n/a"
+    add(string.format("Zone: %s  mapID %s  coords %s", tostring(zoneName), tostring(mapID), coord))
+    local target = ZoneClearerDB and ZoneClearerDB.targetMapID
+    add(string.format("Target zone: %s (mapID %s)", target and QD:GetZoneName(target) or "none", tostring(target)))
+
+    local scan = ZC.lastScan
+    local si = scan and scan.slotInfo
+    if si then
+        add(string.format("Quest log: %d/%d", si.current or 0, si.max or 0))
+    else
+        add("Quest log: n/a")
+    end
+    if scan and scan.stats then
+        add(string.format("Quests completed/total: %d/%d", scan.stats.questsDone or 0, scan.stats.questsTotal or 0))
+        add(string.format("Books & Secrets: %d/%d", scan.stats.secretsDone or 0, scan.stats.secretsTotal or 0))
+        add(string.format("Flight points: %d/%d unlocked", scan.stats.flightsDone or 0, scan.stats.flightsTotal or 0))
+    end
+    local skipped = 0
+    if ZoneClearerDB and ZoneClearerDB.ignoredStops then
+        for _ in pairs(ZoneClearerDB.ignoredStops) do skipped = skipped + 1 end
+    end
+    add("Skipped stops: " .. skipped)
+    local scanned = ZC.Flights and ZC.Flights:HasScanned()
+    add("Flight master sync: " .. (scanned and "scanned" or "not scanned (open a flight master)"))
+    add("Flight Points routing: " .. ((ZoneClearerDB and ZoneClearerDB.includeFlights ~= false) and "on" or "off"))
+
+    local syncOn = ZoneClearerDB and ZoneClearerDB.syncGroup == true
+    add("Sync Group: " .. (syncOn and "ON" or "OFF"))
+    if ZC.Sync then
+        local peers = {}
+        for name, p in pairs(ZC.Sync.peers or {}) do
+            peers[#peers + 1] = string.format("%s(zone %s, lvl %s)", name, tostring(p.zone), tostring(p.level))
+        end
+        table.sort(peers)
+        add("Sync peers: " .. (#peers > 0 and table.concat(peers, ", ") or "none"))
+        add("In party (not raid): " .. (ZC.Sync.InPartyNotRaid() and "yes" or "no"))
+    end
+    if scan and scan.partyStatus then
+        add("Party status: " .. tostring(scan.partyStatus):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    end
+    add("QuestieDB: " .. (QD:IsQuestieDBReady() and "ready" or "NOT ready"))
+    add("")
+    add("Recent log:")
+    local log = ZC.debugLog or {}
+    if #log == 0 then
+        add("  (empty)")
+    else
+        for i = 1, #log do add("  " .. log[i]) end
+    end
+    return table.concat(lines, "\n")
+end
+
+function UI:CreateDiagnostics()
+    if self.diagnostics then return self.diagnostics end
+    local f = CreateFrame("Frame", "ZoneClearerDiagnosticsFrame", UIParent, "BackdropTemplate")
+    f:SetSize(460, 420)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("DIALOG")
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
+        tile = true, tileSize = 32, edgeSize = 24,
+        insets = { left = 6, right = 6, top = 6, bottom = 6 },
+    })
+    f:SetBackdropColor(0.08, 0.06, 0.04, 0.96)
+    f:SetScript("OnDragStart", function(sf) sf:StartMoving() end)
+    f:SetScript("OnDragStop", function(sf) sf:StopMovingOrSizing() end)
+    if UISpecialFrames then
+        table.insert(UISpecialFrames, "ZoneClearerDiagnosticsFrame")
+    end
+
+    local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+
+    local hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    hdr:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -14)
+    hdr:SetText("ZoneClearer Diagnostics")
+
+    local hint = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    hint:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", 0, -4)
+    hint:SetText("|cFFAAAAAAPress Ctrl+A then Ctrl+C to copy this report.|r")
+
+    local scroll = CreateFrame("ScrollFrame", "ZoneClearerDiagnosticsScroll", f, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -58)
+    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -36, 44)
+
+    local edit = CreateFrame("EditBox", nil, scroll)
+    edit:SetMultiLine(true)
+    edit:SetAutoFocus(false)
+    edit:SetFontObject("GameFontHighlightSmall")
+    edit:SetWidth(390)
+    edit:SetScript("OnEscapePressed", function(selfEdit) selfEdit:ClearFocus(); f:Hide() end)
+    scroll:SetScrollChild(edit)
+    self.diagEdit = edit
+
+    local close = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    close:SetSize(90, 22)
+    close:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 14)
+    close:SetText("Close")
+    close:SetScript("OnClick", function() f:Hide() end)
+
+    f:Hide()
+    self.diagnostics = f
+    return f
+end
+
+function UI:ShowDiagnostics()
+    self:CreateDiagnostics()
+    local text = self:BuildDiagnosticsText()
+    self.diagEdit:SetText(text)
+    self.diagnostics:Show()
+    self.diagEdit:SetFocus()
+    self.diagEdit:HighlightText()
+end

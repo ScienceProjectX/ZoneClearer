@@ -1,0 +1,1353 @@
+local addonName, ZC = ...
+
+local QuestData = {}
+ZC.QuestData = QuestData
+
+-- Canonical WoW: Forever zones (uiMapID -> { areaID, name, continent })
+QuestData.FOREVER_ZONES = {
+    -- Kalimdor
+    { mapID = 1411, areaID = 14,    name = "Durotar",                continent = "Kalimdor" },
+    { mapID = 1412, areaID = 215,   name = "Mulgore",                continent = "Kalimdor" },
+    { mapID = 1413, areaID = 17,    name = "The Barrens",            continent = "Kalimdor" },
+    { mapID = 1438, areaID = 141,   name = "Teldrassil",             continent = "Kalimdor" },
+    { mapID = 1439, areaID = 148,   name = "Darkshore",              continent = "Kalimdor" },
+    { mapID = 1440, areaID = 331,   name = "Ashenvale",              continent = "Kalimdor" },
+    { mapID = 1441, areaID = 400,   name = "Thousand Needles",       continent = "Kalimdor" },
+    { mapID = 1442, areaID = 406,   name = "Stonetalon Mountains",   continent = "Kalimdor" },
+    { mapID = 1443, areaID = 405,   name = "Desolace",               continent = "Kalimdor" },
+    { mapID = 1444, areaID = 357,   name = "Feralas",                continent = "Kalimdor" },
+    { mapID = 1445, areaID = 15,    name = "Dustwallow Marsh",       continent = "Kalimdor" },
+    { mapID = 1446, areaID = 440,   name = "Tanaris",                continent = "Kalimdor" },
+    { mapID = 1447, areaID = 16,    name = "Azshara",                continent = "Kalimdor" },
+    { mapID = 1448, areaID = 361,   name = "Felwood",                continent = "Kalimdor" },
+    { mapID = 1449, areaID = 490,   name = "Un'Goro Crater",         continent = "Kalimdor" },
+    { mapID = 1450, areaID = 493,   name = "Moonglade",              continent = "Kalimdor" },
+    { mapID = 1451, areaID = 1377,  name = "Silithus",               continent = "Kalimdor" },
+    { mapID = 1452, areaID = 618,   name = "Winterspring",           continent = "Kalimdor" },
+    { mapID = 1454, areaID = 1637,  name = "Orgrimmar",              continent = "Kalimdor" },
+    { mapID = 1456, areaID = 1638,  name = "Thunder Bluff",          continent = "Kalimdor" },
+    { mapID = 1457, areaID = 1657,  name = "Darnassus",              continent = "Kalimdor" },
+    -- Eastern Kingdoms
+    { mapID = 1416, areaID = 36,    name = "Alterac Mountains",      continent = "Eastern Kingdoms" },
+    { mapID = 1417, areaID = 45,    name = "Arathi Highlands",       continent = "Eastern Kingdoms" },
+    { mapID = 1418, areaID = 3,     name = "Badlands",               continent = "Eastern Kingdoms" },
+    { mapID = 1419, areaID = 4,     name = "Blasted Lands",          continent = "Eastern Kingdoms" },
+    { mapID = 1420, areaID = 85,    name = "Tirisfal Glades",        continent = "Eastern Kingdoms" },
+    { mapID = 1421, areaID = 130,   name = "Silverpine Forest",      continent = "Eastern Kingdoms" },
+    { mapID = 1422, areaID = 28,    name = "Western Plaguelands",    continent = "Eastern Kingdoms" },
+    { mapID = 1423, areaID = 139,   name = "Eastern Plaguelands",    continent = "Eastern Kingdoms" },
+    { mapID = 1424, areaID = 267,   name = "Hillsbrad Foothills",    continent = "Eastern Kingdoms" },
+    { mapID = 1425, areaID = 47,    name = "The Hinterlands",        continent = "Eastern Kingdoms" },
+    { mapID = 1426, areaID = 1,     name = "Dun Morogh",             continent = "Eastern Kingdoms" },
+    { mapID = 1427, areaID = 51,    name = "Searing Gorge",          continent = "Eastern Kingdoms" },
+    { mapID = 1428, areaID = 46,    name = "Burning Steppes",        continent = "Eastern Kingdoms" },
+    { mapID = 1429, areaID = 12,    name = "Elwynn Forest",          continent = "Eastern Kingdoms" },
+    { mapID = 1430, areaID = 41,    name = "Deadwind Pass",          continent = "Eastern Kingdoms" },
+    { mapID = 1431, areaID = 10,    name = "Duskwood",               continent = "Eastern Kingdoms" },
+    { mapID = 1432, areaID = 38,    name = "Loch Modan",             continent = "Eastern Kingdoms" },
+    { mapID = 1433, areaID = 44,    name = "Redridge Mountains",     continent = "Eastern Kingdoms" },
+    { mapID = 1434, areaID = 33,    name = "Stranglethorn Vale",     continent = "Eastern Kingdoms" },
+    { mapID = 1435, areaID = 8,     name = "Swamp of Sorrows",       continent = "Eastern Kingdoms" },
+    { mapID = 1436, areaID = 40,    name = "Westfall",               continent = "Eastern Kingdoms" },
+    { mapID = 1437, areaID = 11,    name = "Wetlands",               continent = "Eastern Kingdoms" },
+    { mapID = 1453, areaID = 1519,  name = "Stormwind City",         continent = "Eastern Kingdoms" },
+    { mapID = 1455, areaID = 1537,  name = "Ironforge",              continent = "Eastern Kingdoms" },
+    { mapID = 1458, areaID = 1497,  name = "Undercity",              continent = "Eastern Kingdoms" },
+    -- WoW: Forever Zones
+    { mapID = 2521, areaID = 16593, name = "Zephras Isle",           continent = "WoW: Forever" },
+    { mapID = 2524, areaID = 16606, name = "Darkspear Islands",      continent = "WoW: Forever" },
+    { mapID = 2548, areaID = 16591, name = "Riverglades",            continent = "WoW: Forever" },
+    { mapID = 2652, areaID = 16651, name = "Shen'dralas",            continent = "WoW: Forever" },
+    { mapID = 2482, areaID = 616,   name = "Mount Hyjal",            continent = "WoW: Forever" },
+}
+
+local FALLBACK_RACE_MASKS = {
+    [1] = 1, [2] = 2, [3] = 4, [4] = 8, [5] = 16, [6] = 32,
+    [7] = 64, [8] = 128, [9] = 256, [10] = 512, [11] = 1024,
+    [22] = 2097152, [24] = 8388608, [25] = 16777216, [26] = 33554432,
+    [95] = 4294967296, [96] = 8589934592,
+}
+
+local FALLBACK_CLASS_MASKS = {
+    WARRIOR = 1, PALADIN = 2, HUNTER = 4, ROGUE = 8, PRIEST = 16,
+    DEATHKNIGHT = 32, SHAMAN = 64, MAGE = 128, WARLOCK = 256,
+    MONK = 512, DRUID = 1024,
+}
+
+QuestData.areaToMap = {}
+QuestData.mapToAreas = {}
+QuestData.zoneNames = {}
+QuestData.zoneIndexCache = {}
+QuestData.initialized = false
+
+local function EvalLuaTable(v)
+    if type(v) == "table" then return v end
+    if type(v) == "string" then
+        local fn = loadstring or load
+        if fn then
+            local ok, chunk = pcall(fn, v)
+            if ok and type(chunk) == "function" then
+                local ok2, tbl = pcall(chunk)
+                if ok2 and type(tbl) == "table" then
+                    return tbl
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function HasBit64(mask, bitVal)
+    if not mask or mask == 0 then return true end
+    if not bitVal or bitVal == 0 then return false end
+    return (math.floor(mask / bitVal) % 2) == 1
+end
+
+function QuestData:IsQuestieDBReady()
+    return (_G.QuestDB ~= nil and _G.NpcDB ~= nil and _G.ObjectDB ~= nil and _G.ItemDB ~= nil)
+end
+
+function QuestData:Init()
+    if self.initialized then return end
+    self.initialized = true
+
+    for i = 1, #self.FOREVER_ZONES do
+        local z = self.FOREVER_ZONES[i]
+        self.areaToMap[z.areaID] = z.mapID
+        self.mapToAreas[z.mapID] = self.mapToAreas[z.mapID] or {}
+        self.mapToAreas[z.mapID][z.areaID] = true
+        self.zoneNames[z.mapID] = z.name
+    end
+
+    if _G.LibQuestieDB and _G.LibQuestieDB.Support and _G.LibQuestieDB.Support.Get then
+        local ok, zdb = pcall(_G.LibQuestieDB.Support.Get, "ZoneDB")
+        if ok and type(zdb) == "table" and type(zdb.private) == "table" then
+            local a2m = EvalLuaTable(zdb.private.areaIdToUiMapId)
+            if a2m then
+                for areaID, mapID in pairs(a2m) do
+                    if type(areaID) == "number" and type(mapID) == "number" then
+                        self.areaToMap[areaID] = mapID
+                        self.mapToAreas[mapID] = self.mapToAreas[mapID] or {}
+                        self.mapToAreas[mapID][areaID] = true
+                    end
+                end
+            end
+            local m2a = EvalLuaTable(zdb.private.uiMapIdToAreaId)
+            if m2a then
+                for mapID, areaID in pairs(m2a) do
+                    if type(mapID) == "number" and type(areaID) == "number" then
+                        if not self.areaToMap[areaID] then
+                            self.areaToMap[areaID] = mapID
+                        end
+                        self.mapToAreas[mapID] = self.mapToAreas[mapID] or {}
+                        self.mapToAreas[mapID][areaID] = true
+                    end
+                end
+            end
+        end
+    end
+end
+
+function QuestData:GetZoneName(uiMapID)
+    if not uiMapID then return "Unknown Zone" end
+    if self.zoneNames[uiMapID] then return self.zoneNames[uiMapID] end
+    if C_Map and C_Map.GetMapInfo then
+        local ok, info = pcall(C_Map.GetMapInfo, uiMapID)
+        if ok and info and info.name then
+            self.zoneNames[uiMapID] = info.name
+            return info.name
+        end
+    end
+    return "Zone " .. tostring(uiMapID)
+end
+
+function QuestData:GetPlayerMapAndPos()
+    local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") or nil
+    if not mapID then return nil, nil, nil end
+    local pos = C_Map.GetPlayerMapPosition and C_Map.GetPlayerMapPosition(mapID, "player") or nil
+    if pos and pos.GetXY then
+        local x, y = pos:GetXY()
+        if x and y and (x > 0 or y > 0) then
+            return mapID, x * 100, y * 100
+        end
+    end
+    return mapID, nil, nil
+end
+
+function QuestData:GetQuestLogSlotInfo(activeLog)
+    local current = 0
+    if type(GetNumQuestLogEntries) == "function" then
+        local ok, _, numQuests = pcall(GetNumQuestLogEntries)
+        if ok and type(numQuests) == "number" then
+            current = numQuests
+        end
+    elseif C_QuestLog and type(C_QuestLog.GetNumQuestLogEntries) == "function" then
+        local ok, _, numQuests = pcall(C_QuestLog.GetNumQuestLogEntries)
+        if ok and type(numQuests) == "number" then
+            current = numQuests
+        end
+    elseif type(activeLog) == "table" then
+        for _ in pairs(activeLog) do current = current + 1 end
+    end
+
+    local maxSlots = nil
+    if C_QuestLog and type(C_QuestLog.GetMaxNumQuestsCanAccept) == "function" then
+        local ok, m = pcall(C_QuestLog.GetMaxNumQuestsCanAccept)
+        if ok and type(m) == "number" and m > 0 then
+            maxSlots = m
+        end
+    end
+    if not maxSlots and type(_G.MAX_QUESTLOG_QUESTS) == "number" and _G.MAX_QUESTLOG_QUESTS > 0 then
+        maxSlots = _G.MAX_QUESTLOG_QUESTS
+    end
+    maxSlots = maxSlots or 40
+
+    return { current = current, max = maxSlots }
+end
+
+-- WoW: Forever library book quests (QuestieDB zoneOrSort -284). These are handled as
+-- BOOK stops from SecretsData (linked by questID), never as normal quest pickups.
+QuestData.LIBRARY_REWARD_QUESTS = { [78150] = true, [79536] = true, [82208] = true, [84394] = true }
+
+function QuestData:BuildLibraryQuestSet()
+    if self.libraryQuestSet then return self.libraryQuestSet end
+    local set = {}
+    for qid in pairs(self.LIBRARY_REWARD_QUESTS) do set[qid] = true end
+    if ZC.SecretsData and ZC.SecretsData.ENTRIES then
+        for i = 1, #ZC.SecretsData.ENTRIES do
+            local e = ZC.SecretsData.ENTRIES[i]
+            if e.kind == "BOOK" and e.questID then set[e.questID] = true end
+        end
+    end
+    self.libraryQuestSet = set
+    return set
+end
+
+function QuestData:IsLibraryQuest(questID)
+    if not questID then return false end
+    return self:BuildLibraryQuestSet()[questID] == true
+end
+
+-- Prefer the live QuestieDB spawn of the book object for BOOK stops.
+function QuestData:GetBookQuestCoords(questID, targetMapID, nearX, nearY)
+    if not questID or not self:IsQuestieDBReady() then return nil, nil end
+    local ok, startedBy = pcall(_G.QuestDB.Get, questID, "startedBy")
+    if not ok or type(startedBy) ~= "table" or type(startedBy[2]) ~= "table" then return nil, nil end
+    for i = 1, #startedBy[2] do
+        local x, y = self:GetEntityCoordInMap("object", startedBy[2][i], targetMapID, nearX, nearY)
+        if x and y then return x, y end
+    end
+    return nil, nil
+end
+
+function QuestData:IsQuestCompleted(questID)
+    if not questID then return false end
+    if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+        local ok, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, questID)
+        if ok and done then return true end
+    elseif _G.IsQuestFlaggedCompleted then
+        local ok, done = pcall(_G.IsQuestFlaggedCompleted, questID)
+        if ok and done then return true end
+    end
+    return false
+end
+
+function QuestData:GetPlayerContext()
+    local _, _, raceID = UnitRace("player")
+    local _, classFile = UnitClass("player")
+    local faction = UnitFactionGroup("player")
+    local level = UnitLevel("player") or 1
+
+    local raceMaskTable = (_G.LibQuestieDB and _G.LibQuestieDB.Enum and _G.LibQuestieDB.Enum.raceMaskById) or FALLBACK_RACE_MASKS
+    local classMaskTable = (_G.LibQuestieDB and _G.LibQuestieDB.Enum and _G.LibQuestieDB.Enum.classKeys) or FALLBACK_CLASS_MASKS
+
+    return {
+        raceID = raceID,
+        raceBit = raceMaskTable[raceID] or 0,
+        classFile = classFile,
+        classBit = classMaskTable[classFile] or 0,
+        faction = faction,
+        level = level,
+    }
+end
+
+function QuestData:FindCoordsInMap(spawns, targetMapID, refX, refY)
+    if type(spawns) ~= "table" or not targetMapID then return nil, nil end
+    local areas = self.mapToAreas[targetMapID]
+    local bestX, bestY, bestD2 = nil, nil, math.huge
+
+    for areaID, coords in pairs(spawns) do
+        local mapped = self.areaToMap[areaID]
+        if (mapped == targetMapID) or (areas and areas[areaID]) then
+            if type(coords) == "table" then
+                for i = 1, #coords do
+                    local c = coords[i]
+                    if type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" then
+                        local cx, cy = c[1], c[2]
+                        if cx >= 0 and cx <= 100 and cy >= 0 and cy <= 100 and (cx > 0 or cy > 0) then
+                            if refX and refY then
+                                local dx, dy = cx - refX, cy - refY
+                                local d2 = dx * dx + dy * dy
+                                if d2 < bestD2 then
+                                    bestD2 = d2
+                                    bestX, bestY = cx, cy
+                                end
+                            else
+                                return cx, cy
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return bestX, bestY
+end
+
+-- Find the first mapID + coords where a spawns table exists (for outbound destination tagging)
+function QuestData:FindAnyMapAndCoord(spawns, excludeMapID)
+    if type(spawns) ~= "table" then return nil, nil, nil end
+    for areaID, coords in pairs(spawns) do
+        local mapped = self.areaToMap[areaID]
+        if mapped and mapped ~= excludeMapID and type(coords) == "table" and #coords > 0 then
+            local c = coords[1]
+            if type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" then
+                return mapped, c[1], c[2]
+            end
+        end
+    end
+    return nil, nil, nil
+end
+
+function QuestData:GetDestinationZone(questID, excludeMapID)
+    local finishedBy = _G.QuestDB.Get(questID, "finishedBy")
+    if type(finishedBy) == "table" then
+        if type(finishedBy[1]) == "table" then
+            for i = 1, #finishedBy[1] do
+                local m, x, y = self:FindAnyMapAndCoord(_G.NpcDB.Get(finishedBy[1][i], "spawns"), excludeMapID)
+                if m then return m, self:GetZoneName(m), x, y, _G.NpcDB.Get(finishedBy[1][i], "name") end
+            end
+        end
+        if type(finishedBy[2]) == "table" then
+            for i = 1, #finishedBy[2] do
+                local m, x, y = self:FindAnyMapAndCoord(_G.ObjectDB.Get(finishedBy[2][i], "spawns"), excludeMapID)
+                if m then return m, self:GetZoneName(m), x, y, _G.ObjectDB.Get(finishedBy[2][i], "name") end
+            end
+        end
+    end
+    local zos = _G.QuestDB.Get(questID, "zoneOrSort")
+    if type(zos) == "number" and zos > 0 then
+        local m = self.areaToMap[zos]
+        if m and m ~= excludeMapID then
+            return m, self:GetZoneName(m), nil, nil, nil
+        end
+    end
+    return nil, "Another Zone", nil, nil, nil
+end
+
+function QuestData:GetEntityCoordInMap(entityType, entityID, targetMapID, refX, refY)
+    if not entityID then return nil, nil, nil end
+    if entityType == "npc" then
+        local spawns = _G.NpcDB.Get(entityID, "spawns")
+        local x, y = self:FindCoordsInMap(spawns, targetMapID, refX, refY)
+        if x and y then return x, y, _G.NpcDB.Get(entityID, "name") end
+    elseif entityType == "object" then
+        local spawns = _G.ObjectDB.Get(entityID, "spawns")
+        local x, y = self:FindCoordsInMap(spawns, targetMapID, refX, refY)
+        if x and y then return x, y, _G.ObjectDB.Get(entityID, "name") end
+    elseif entityType == "item" then
+        local npcDrops = _G.ItemDB.Get(entityID, "npcDrops")
+        if type(npcDrops) == "table" then
+            for i = 1, math.min(#npcDrops, 10) do
+                local x, y, n = self:GetEntityCoordInMap("npc", npcDrops[i], targetMapID, refX, refY)
+                if x and y then return x, y, n end
+            end
+        end
+        local objDrops = _G.ItemDB.Get(entityID, "objectDrops")
+        if type(objDrops) == "table" then
+            for i = 1, math.min(#objDrops, 10) do
+                local x, y, n = self:GetEntityCoordInMap("object", objDrops[i], targetMapID, refX, refY)
+                if x and y then return x, y, n end
+            end
+        end
+    end
+    return nil, nil, nil
+end
+
+function QuestData:GetStarterInMap(questID, targetMapID, refX, refY)
+    local startedBy = _G.QuestDB.Get(questID, "startedBy")
+    if type(startedBy) ~= "table" then return nil, nil, nil end
+    if type(startedBy[1]) == "table" then
+        for i = 1, #startedBy[1] do
+            local x, y, name = self:GetEntityCoordInMap("npc", startedBy[1][i], targetMapID, refX, refY)
+            if x and y then return x, y, name, "npc" end
+        end
+    end
+    if type(startedBy[2]) == "table" then
+        for i = 1, #startedBy[2] do
+            local x, y, name = self:GetEntityCoordInMap("object", startedBy[2][i], targetMapID, refX, refY)
+            if x and y then return x, y, name, "object" end
+        end
+    end
+    if type(startedBy[3]) == "table" then
+        for i = 1, #startedBy[3] do
+            local itemID = startedBy[3][i]
+            local x, y, name = self:GetEntityCoordInMap("item", itemID, targetMapID, refX, refY)
+            if x and y then
+                local itemName = _G.ItemDB.Get(itemID, "name") or name
+                return x, y, itemName, "item"
+            end
+        end
+    end
+    return nil, nil, nil
+end
+
+function QuestData:GetFinisherInMap(questID, targetMapID, refX, refY)
+    local finishedBy = _G.QuestDB.Get(questID, "finishedBy")
+    if type(finishedBy) ~= "table" then return nil, nil, nil end
+    if type(finishedBy[1]) == "table" then
+        for i = 1, #finishedBy[1] do
+            local x, y, name = self:GetEntityCoordInMap("npc", finishedBy[1][i], targetMapID, refX, refY)
+            if x and y then return x, y, name end
+        end
+    end
+    if type(finishedBy[2]) == "table" then
+        for i = 1, #finishedBy[2] do
+            local x, y, name = self:GetEntityCoordInMap("object", finishedBy[2][i], targetMapID, refX, refY)
+            if x and y then return x, y, name end
+        end
+    end
+    return nil, nil, nil
+end
+
+function QuestData:GetObjectiveStopsInMap(questID, targetMapID, logObjectives, refX, refY)
+    local stops = {}
+    local obj = _G.QuestDB.Get(questID, "objectives")
+    local triggerEnd = _G.QuestDB.Get(questID, "triggerEnd")
+    local qName = _G.QuestDB.Get(questID, "name") or ("Quest #" .. tostring(questID))
+    local qLevel = _G.QuestDB.Get(questID, "questLevel") or 0
+
+    local function IsLabelDone(label)
+        if not logObjectives or #logObjectives == 0 then return false end
+        if not label or label == "" then return false end
+        local low = string.lower(label)
+        for i = 1, #logObjectives do
+            local lo = logObjectives[i]
+            if lo.text and string.find(string.lower(lo.text), low, 1, true) then
+                return lo.finished == true
+            end
+        end
+        return false
+    end
+
+    if type(obj) == "table" then
+        if type(obj[1]) == "table" then
+            for i = 1, #obj[1] do
+                local entry = obj[1][i]
+                local npcID = type(entry) == "table" and entry[1] or entry
+                local label = type(entry) == "table" and entry[2] or nil
+                local x, y, npcName = self:GetEntityCoordInMap("npc", npcID, targetMapID, refX, refY)
+                if x and y and not IsLabelDone(label or npcName) then
+                    stops[#stops + 1] = {
+                        id = "obj_q" .. questID .. "_c" .. tostring(npcID),
+                        kind = "OBJECTIVE",
+                        questID = questID,
+                        questLevel = qLevel,
+                        name = qName,
+                        sublabel = label or ("Slay " .. (npcName or "Target")),
+                        x = x, y = y,
+                        mapID = targetMapID,
+                    }
+                end
+            end
+        end
+        if type(obj[2]) == "table" then
+            for i = 1, #obj[2] do
+                local entry = obj[2][i]
+                local objID = type(entry) == "table" and entry[1] or entry
+                local label = type(entry) == "table" and entry[2] or nil
+                local x, y, objName = self:GetEntityCoordInMap("object", objID, targetMapID, refX, refY)
+                if x and y and not IsLabelDone(label or objName) then
+                    stops[#stops + 1] = {
+                        id = "obj_q" .. questID .. "_o" .. tostring(objID),
+                        kind = "OBJECTIVE",
+                        questID = questID,
+                        questLevel = qLevel,
+                        name = qName,
+                        sublabel = label or (objName or "Interact"),
+                        x = x, y = y,
+                        mapID = targetMapID,
+                    }
+                end
+            end
+        end
+        if type(obj[3]) == "table" then
+            for i = 1, #obj[3] do
+                local entry = obj[3][i]
+                local itemID = type(entry) == "table" and entry[1] or entry
+                local label = type(entry) == "table" and entry[2] or nil
+                local itemName = _G.ItemDB.Get(itemID, "name")
+                if not IsLabelDone(label or itemName) then
+                    local x, y, srcName = self:GetEntityCoordInMap("item", itemID, targetMapID, refX, refY)
+                    if x and y then
+                        stops[#stops + 1] = {
+                            id = "obj_q" .. questID .. "_i" .. tostring(itemID),
+                            kind = "OBJECTIVE",
+                            questID = questID,
+                            questLevel = qLevel,
+                            name = qName,
+                            sublabel = label or (itemName and ("Collect " .. itemName) or (srcName or "Collect Item")),
+                            x = x, y = y,
+                            mapID = targetMapID,
+                        }
+                    end
+                end
+            end
+        end
+        if type(obj[5]) == "table" then
+            for i = 1, #obj[5] do
+                local entry = obj[5][i]
+                if type(entry) == "table" and type(entry[1]) == "table" then
+                    local label = entry[3]
+                    if not IsLabelDone(label) then
+                        for j = 1, #entry[1] do
+                            local x, y, npcName = self:GetEntityCoordInMap("npc", entry[1][j], targetMapID, refX, refY)
+                            if x and y then
+                                stops[#stops + 1] = {
+                                    id = "obj_q" .. questID .. "_k" .. tostring(i),
+                                    kind = "OBJECTIVE",
+                                    questID = questID,
+                                    questLevel = qLevel,
+                                    name = qName,
+                                    sublabel = label or (npcName or "Objective"),
+                                    x = x, y = y,
+                                    mapID = targetMapID,
+                                }
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if #stops == 0 and type(triggerEnd) == "table" and type(triggerEnd[2]) == "table" then
+        local x, y = self:FindCoordsInMap(triggerEnd[2], targetMapID, refX, refY)
+        if x and y then
+            stops[#stops + 1] = {
+                id = "obj_q" .. questID .. "_trig",
+                kind = "OBJECTIVE",
+                questID = questID,
+                questLevel = qLevel,
+                name = qName,
+                sublabel = triggerEnd[1] or "Complete Objective",
+                x = x, y = y,
+                mapID = targetMapID,
+            }
+        end
+    end
+
+    return stops
+end
+
+function QuestData:GetActiveQuestLog()
+    local active = {}
+    if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
+        local okN, num = pcall(C_QuestLog.GetNumQuestLogEntries)
+        if okN and type(num) == "number" then
+            for i = 1, num do
+                local okI, info = pcall(C_QuestLog.GetInfo, i)
+                if okI and type(info) == "table" and not info.isHeader and info.questID and info.questID > 0 then
+                    local qid = info.questID
+                    local isComplete = (C_QuestLog.IsComplete and C_QuestLog.IsComplete(qid)) or info.isComplete or false
+                    local objs = {}
+                    if C_QuestLog.GetQuestObjectives then
+                        local okO, rawObjs = pcall(C_QuestLog.GetQuestObjectives, qid)
+                        if okO and type(rawObjs) == "table" then
+                            local allDone = (#rawObjs > 0)
+                            for j = 1, #rawObjs do
+                                local ro = rawObjs[j]
+                                objs[#objs + 1] = { text = ro.text, finished = ro.finished == true }
+                                if not ro.finished then allDone = false end
+                            end
+                            if allDone and #rawObjs > 0 then isComplete = true end
+                        end
+                    end
+                    active[qid] = {
+                        questID = qid,
+                        title = info.title or ("Quest #" .. qid),
+                        isComplete = isComplete == true or isComplete == 1,
+                        objectives = objs,
+                    }
+                end
+            end
+            return active
+        end
+    end
+
+    if GetNumQuestLogEntries and GetQuestLogTitle then
+        local num = GetNumQuestLogEntries() or 0
+        for i = 1, num do
+            local title, _, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
+            if not isHeader and questID and questID > 0 then
+                local objs = {}
+                local numObj = GetNumQuestLeaderBoards and GetNumQuestLeaderBoards(i) or 0
+                local allDone = (numObj > 0)
+                for j = 1, numObj do
+                    local text, _, finished = GetQuestLogLeaderBoard(j, i)
+                    objs[#objs + 1] = { text = text, finished = finished == true }
+                    if not finished then allDone = false end
+                end
+                active[questID] = {
+                    questID = questID,
+                    title = title or ("Quest #" .. questID),
+                    isComplete = (isComplete == 1 or isComplete == true or allDone),
+                    objectives = objs,
+                }
+            end
+        end
+    end
+    return active
+end
+
+function QuestData:GetCandidateQuestIDsForZone(targetMapID)
+    if self.zoneIndexCache[targetMapID] then
+        return self.zoneIndexCache[targetMapID]
+    end
+    local list = {}
+    if not self:IsQuestieDBReady() then return list end
+
+    local areas = self.mapToAreas[targetMapID] or {}
+    local allIDs = _G.QuestDB.GetAllIds()
+    if type(allIDs) ~= "table" then return list end
+
+    for i = 1, #allIDs do
+        local qid = allIDs[i]
+        local zos = _G.QuestDB.Get(qid, "zoneOrSort")
+        local matchesZone = false
+        if type(zos) == "number" and zos > 0 then
+            if areas[zos] or self.areaToMap[zos] == targetMapID then
+                matchesZone = true
+            end
+        end
+        if not matchesZone then
+            local sx = self:GetStarterInMap(qid, targetMapID)
+            if sx then matchesZone = true end
+        end
+        if matchesZone then
+            list[#list + 1] = qid
+        end
+    end
+
+    self.zoneIndexCache[targetMapID] = list
+    return list
+end
+
+function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
+    local specialFlags = _G.QuestDB.Get(questID, "specialFlags") or 0
+    if (specialFlags % 2) == 1 then return false end
+
+    local questFlags = _G.QuestDB.Get(questID, "questFlags") or 0
+    local zos = _G.QuestDB.Get(questID, "zoneOrSort") or 0
+    if zos < 0 and (zos <= -364 or zos == -22) then
+        return false
+    end
+
+    local reqRaces = _G.QuestDB.Get(questID, "requiredRaces")
+    if type(reqRaces) == "number" and reqRaces > 0 then
+        if not HasBit64(reqRaces, ctx.raceBit) then return false end
+    end
+
+    local reqClasses = _G.QuestDB.Get(questID, "requiredClasses")
+    if type(reqClasses) == "number" and reqClasses > 0 then
+        if not HasBit64(reqClasses, ctx.classBit) then return false end
+    end
+
+    local reqLevel = _G.QuestDB.Get(questID, "requiredLevel") or 0
+    if reqLevel > ctx.level then return false end
+
+    local qLevel = _G.QuestDB.Get(questID, "questLevel") or reqLevel
+    if not opts.includeGray and qLevel > 0 and (ctx.level - qLevel) >= 8 then
+        return false
+    end
+
+    if not opts.includeGroup then
+        local isRaidOrGroup = (math.floor(questFlags / 4096) % 2) == 1
+        if isRaidOrGroup then return false end
+    end
+
+    local excl = _G.QuestDB.Get(questID, "exclusiveTo")
+    if type(excl) == "table" then
+        for i = 1, #excl do
+            local eid = excl[i]
+            if self:IsQuestCompleted(eid) or activeLog[eid] then return false end
+        end
+    end
+
+    local nextQ = _G.QuestDB.Get(questID, "nextQuestInChain")
+    if type(nextQ) == "number" and nextQ > 0 then
+        if self:IsQuestCompleted(nextQ) or activeLog[nextQ] then return false end
+    end
+
+    local parentQ = _G.QuestDB.Get(questID, "parentQuest")
+    if type(parentQ) == "number" and parentQ > 0 then
+        if not activeLog[parentQ] then return false end
+    end
+
+    local preGroup = _G.QuestDB.Get(questID, "preQuestGroup")
+    if type(preGroup) == "table" and #preGroup > 0 then
+        for i = 1, #preGroup do
+            if not self:IsQuestCompleted(preGroup[i]) then return false end
+        end
+    end
+
+    local preSingle = _G.QuestDB.Get(questID, "preQuestSingle")
+    if type(preSingle) == "table" and #preSingle > 0 then
+        local anyDone = false
+        for i = 1, #preSingle do
+            if self:IsQuestCompleted(preSingle[i]) then
+                anyDone = true
+                break
+            end
+        end
+        if not anyDone then return false end
+    end
+
+    return true
+end
+
+function QuestData:IsOutOfZoneBreadcrumb(questID, targetMapID)
+    local fx = self:GetFinisherInMap(questID, targetMapID)
+    if fx then return false end
+    local objs = self:GetObjectiveStopsInMap(questID, targetMapID, nil, nil, nil)
+    if #objs > 0 then return false end
+    return true
+end
+
+function QuestData:ScanZone(targetMapID, opts)
+    self:Init()
+    opts = opts or {}
+
+    local activeLog = self:GetActiveQuestLog()
+    local slotInfo = self:GetQuestLogSlotInfo(activeLog)
+
+    local result = {
+        mapID = targetMapID,
+        zoneName = self:GetZoneName(targetMapID),
+        stops = {},
+        outboundStops = {},
+        questsRemaining = {},
+        questsCompleted = {},
+        secretsList = {},
+        slotInfo = slotInfo,
+        stats = {
+            questsDone = 0,
+            questsTotal = 0,
+            secretsDone = 0,
+            secretsTotal = 0,
+            flightsDone = 0,
+            flightsTotal = 0,
+        },
+        flightPoints = {},
+        dbReady = self:IsQuestieDBReady(),
+        -- v1.2.0 party sync sets (quest IDs tied to this zone)
+        syncActive = {},
+        syncCompleted = {},
+        syncNeeded = {},
+    }
+
+    if not targetMapID then return result end
+
+    local ctx = self:GetPlayerContext()
+    local activeLogForBooks = self:IsQuestieDBReady() and self:GetActiveQuestLog() or {}
+    local curMap, px, py = self:GetPlayerMapAndPos()
+    local refX, refY = (curMap == targetMapID) and px or 50, (curMap == targetMapID) and py or 50
+
+    if result.dbReady then
+        local candidateIDs = self:GetCandidateQuestIDsForZone(targetMapID)
+        local candidateSet = {}
+        for i = 1, #candidateIDs do candidateSet[candidateIDs[i]] = true end
+        local seenQuest = {}
+
+        -- 1) Process ALL active quests in log (including incoming quests picked up in other zones!)
+        for qid, qInfo in pairs(activeLog) do
+          if not self:IsLibraryQuest(qid) then
+            seenQuest[qid] = true
+            local qName = _G.QuestDB.Get(qid, "name") or qInfo.title
+            local qLevel = _G.QuestDB.Get(qid, "questLevel") or 0
+            local hasLocalWork = false
+
+            if qInfo.isComplete then
+                local fx, fy, fName = self:GetFinisherInMap(qid, targetMapID, refX, refY)
+                if fx and fy then
+                    hasLocalWork = true
+                    result.stops[#result.stops + 1] = {
+                        id = "turnin_q" .. qid,
+                        kind = "TURNIN",
+                        questID = qid,
+                        questLevel = qLevel,
+                        name = qName,
+                        sublabel = "Turn in to " .. (fName or "Quest Giver"),
+                        x = fx, y = fy,
+                        mapID = targetMapID,
+                    }
+                elseif candidateSet[qid] then
+                    -- Active quest started in / tied to this zone, ready to turn in in another zone!
+                    local destMapID, destName, dx, dy, fName = self:GetDestinationZone(qid, targetMapID)
+                    result.outboundStops[#result.outboundStops + 1] = {
+                        id = "outbound_turnin_q" .. qid,
+                        kind = "TURNIN",
+                        isOutbound = true,
+                        questID = qid,
+                        questLevel = qLevel,
+                        name = qName,
+                        destMapID = destMapID,
+                        destZoneName = destName,
+                        sublabel = "Turn in to " .. (fName or "Quest Giver") .. " [-> " .. destName .. "]",
+                        x = dx or 50, y = dy or 50,
+                        mapID = destMapID or targetMapID,
+                    }
+                end
+            else
+                local objStops = self:GetObjectiveStopsInMap(qid, targetMapID, qInfo.objectives, refX, refY)
+                if #objStops > 0 then
+                    hasLocalWork = true
+                    for i = 1, #objStops do
+                        result.stops[#result.stops + 1] = objStops[i]
+                    end
+                else
+                    local fx, fy, fName = self:GetFinisherInMap(qid, targetMapID, refX, refY)
+                    if fx and fy then
+                        hasLocalWork = true
+                        result.stops[#result.stops + 1] = {
+                            id = "turnin_q" .. qid,
+                            kind = "TURNIN",
+                            questID = qid,
+                            questLevel = qLevel,
+                            name = qName,
+                            sublabel = "Speak with " .. (fName or "Quest Giver"),
+                            x = fx, y = fy,
+                            mapID = targetMapID,
+                        }
+                    elseif candidateSet[qid] then
+                        -- Active quest from this zone whose remaining work is in another zone
+                        local destMapID, destName, dx, dy = self:GetDestinationZone(qid, targetMapID)
+                        result.outboundStops[#result.outboundStops + 1] = {
+                            id = "outbound_obj_q" .. qid,
+                            kind = "OBJECTIVE",
+                            isOutbound = true,
+                            questID = qid,
+                            questLevel = qLevel,
+                            name = qName,
+                            destMapID = destMapID,
+                            destZoneName = destName,
+                            sublabel = "Continue in [-> " .. destName .. "]",
+                            x = dx or 50, y = dy or 50,
+                            mapID = destMapID or targetMapID,
+                        }
+                    end
+                end
+            end
+
+            if hasLocalWork then
+                result.stats.questsTotal = result.stats.questsTotal + 1
+                result.questsRemaining[#result.questsRemaining + 1] = {
+                    questID = qid,
+                    name = qName,
+                    level = qLevel,
+                    status = qInfo.isComplete and "TURNIN" or "ACTIVE",
+                }
+            end
+          end
+        end
+
+        -- 2) Process all zone candidate quests from QuestieDB
+        for i = 1, #candidateIDs do
+            local qid = candidateIDs[i]
+            if not seenQuest[qid] and not self:IsLibraryQuest(qid) then
+                seenQuest[qid] = true
+                local qName = _G.QuestDB.Get(qid, "name") or ("Quest #" .. qid)
+                local qLevel = _G.QuestDB.Get(qid, "questLevel") or 0
+
+                if self:IsQuestCompleted(qid) then
+                    local reqRaces = _G.QuestDB.Get(qid, "requiredRaces")
+                    local reqClasses = _G.QuestDB.Get(qid, "requiredClasses")
+                    local raceOk = (type(reqRaces) ~= "number" or reqRaces == 0 or HasBit64(reqRaces, ctx.raceBit))
+                    local classOk = (type(reqClasses) ~= "number" or reqClasses == 0 or HasBit64(reqClasses, ctx.classBit))
+                    if raceOk and classOk then
+                        result.stats.questsDone = result.stats.questsDone + 1
+                        result.stats.questsTotal = result.stats.questsTotal + 1
+                        result.questsCompleted[#result.questsCompleted + 1] = {
+                            questID = qid,
+                            name = qName,
+                            level = qLevel,
+                        }
+                    end
+                elseif self:IsQuestEligibleForPlayer(qid, ctx, opts, activeLog) then
+                    local sx, sy, sName, sType = self:GetStarterInMap(qid, targetMapID, refX, refY)
+                    if sx and sy then
+                        local isBreadcrumb = self:IsOutOfZoneBreadcrumb(qid, targetMapID)
+                        if isBreadcrumb then
+                            local destMapID, destName = self:GetDestinationZone(qid, targetMapID)
+                            local obStop = {
+                                id = "pickup_q" .. qid,
+                                kind = "PICKUP",
+                                isOutbound = true,
+                                isOutboundBreadcrumb = true,
+                                questID = qid,
+                                questLevel = qLevel,
+                                name = qName,
+                                destMapID = destMapID,
+                                destZoneName = destName,
+                                sublabel = "Breadcrumb from " .. (sName or "NPC") .. " [-> " .. destName .. "]",
+                                x = sx, y = sy,
+                                mapID = targetMapID,
+                            }
+                            result.outboundStops[#result.outboundStops + 1] = obStop
+                            -- If No Breadcrumbs is OFF, also allow opportunistic hub pickup in local route
+                            if not opts.noBreadcrumbs then
+                                result.stops[#result.stops + 1] = obStop
+                            end
+                        else
+                            result.stats.questsTotal = result.stats.questsTotal + 1
+                            result.questsRemaining[#result.questsRemaining + 1] = {
+                                questID = qid,
+                                name = qName,
+                                level = qLevel,
+                                status = "PICKUP",
+                                x = sx, y = sy,
+                                starter = sName,
+                            }
+                            result.stops[#result.stops + 1] = {
+                                id = "pickup_q" .. qid,
+                                kind = "PICKUP",
+                                questID = qid,
+                                questLevel = qLevel,
+                                name = qName,
+                                sublabel = (sType == "item" and "Drop: " or "Accept from ") .. (sName or "Quest Giver"),
+                                x = sx, y = sy,
+                                mapID = targetMapID,
+                            }
+                        end
+                    end
+                end
+            end
+        end
+
+        -- v1.2.0: build sync sets for Party Sync
+        for qid in pairs(activeLog) do
+            if candidateSet[qid] and not self:IsLibraryQuest(qid) then
+                result.syncActive[qid] = true
+                result.syncNeeded[qid] = true
+            end
+        end
+        for i = 1, #result.stops do
+            local st = result.stops[i]
+            if st.questID and activeLog[st.questID] and not self:IsLibraryQuest(st.questID) then
+                result.syncActive[st.questID] = true
+                result.syncNeeded[st.questID] = true
+            end
+        end
+        for i = 1, #result.outboundStops do
+            local st = result.outboundStops[i]
+            if st.questID and activeLog[st.questID] and not self:IsLibraryQuest(st.questID) then
+                result.syncActive[st.questID] = true
+            end
+        end
+        for i = 1, #result.questsCompleted do
+            result.syncCompleted[result.questsCompleted[i].questID] = true
+        end
+        for i = 1, #result.questsRemaining do
+            result.syncNeeded[result.questsRemaining[i].questID] = true
+        end
+    end
+
+    -- 3) WoW: Forever Library Books & Zone Secrets (linked to their QuestieDB book quests)
+    local secrets = ZC.SecretsData:GetEntriesForZone(targetMapID, ctx.faction)
+    local booksInBags = 0
+    local carryingBooks = {}
+    for i = 1, #secrets do
+        local e = secrets[i]
+        local collected = ZC.SecretsData:IsCollected(e)
+        local carrying = (not collected) and e.kind == "BOOK" and ZC.SecretsData:IsCarrying(e, activeLogForBooks)
+        if carrying then
+            booksInBags = booksInBags + 1
+            carryingBooks[#carryingBooks + 1] = e
+        end
+        result.stats.secretsTotal = result.stats.secretsTotal + 1
+        if collected then
+            result.stats.secretsDone = result.stats.secretsDone + 1
+        end
+        result.secretsList[#result.secretsList + 1] = {
+            entry = e,
+            collected = collected,
+            carrying = carrying and true or false,
+        }
+        if opts.includeSecrets and not collected and not carrying then
+            local bx, by = e.x, e.y
+            if e.kind == "BOOK" and e.questID then
+                local qx, qy = self:GetBookQuestCoords(e.questID, targetMapID, e.x, e.y)
+                if qx and qy then bx, by = qx, qy end
+            end
+            result.stops[#result.stops + 1] = {
+                id = "secret_" .. e.id,
+                kind = e.kind,
+                secretEntry = e,
+                questID = e.questID,
+                name = e.name,
+                sublabel = e.subzone or (e.kind == "BOOK" and "Library Book" or "Zone Secret"),
+                notes = e.notes,
+                x = bx, y = by,
+                mapID = targetMapID,
+            }
+        end
+    end
+    result.booksInBags = booksInBags
+
+    -- Books already picked up but not handed in -> remind via Outbound (faction librarian)
+    if booksInBags > 0 and opts.includeSecrets then
+        local libMap, libX, libY, libName
+        if ctx.faction == "Horde" then
+            libMap, libX, libY, libName = 1458, 74.0, 32.4, "Owen Thadd"
+        else
+            libMap, libX, libY, libName = 1453, 49.0, 86.4, "Garion Wendell"
+        end
+        local libZone = self:GetZoneName(libMap)
+        for i = 1, #carryingBooks do
+            local e = carryingBooks[i]
+            result.outboundStops[#result.outboundStops + 1] = {
+                id = "bookturnin_" .. e.id,
+                kind = "BOOK",
+                isOutbound = true,
+                secretEntry = e,
+                questID = e.questID,
+                name = "Book in bags: " .. (e.name or "Library Book"),
+                destMapID = libMap,
+                destZoneName = libZone,
+                sublabel = "Hand in to " .. libName .. " [-> " .. libZone .. "]",
+                x = libX, y = libY,
+                mapID = libMap,
+            }
+        end
+    end
+
+    -- 4) Flight Masters in the selected zone (Grab Flight Point stops + checklist)
+    result.flightPoints = {}
+    result.stats.flightsDone = 0
+    result.stats.flightsTotal = 0
+    if self:IsQuestieDBReady() then
+        local fps = self:GetFlightMastersForZone(targetMapID, ctx.faction)
+        for i = 1, #fps do
+            local fp = fps[i]
+            local known = ZC.Flights and ZC.Flights:IsKnown(fp) or false
+            fp.known = known
+            result.flightPoints[#result.flightPoints + 1] = fp
+            result.stats.flightsTotal = result.stats.flightsTotal + 1
+            if known then result.stats.flightsDone = result.stats.flightsDone + 1 end
+            if opts.includeFlights ~= false and not known then
+                result.stops[#result.stops + 1] = {
+                    id = "flight_" .. fp.key,
+                    kind = "FLIGHT",
+                    flightPoint = fp,
+                    name = "Grab Flight Point: " .. (fp.hubName or fp.npcName or "Flight Master"),
+                    sublabel = (fp.npcName or "Flight Master") .. (fp.subName and (" <" .. fp.subName .. ">") or ""),
+                    x = fp.x, y = fp.y,
+                    mapID = targetMapID,
+                }
+            end
+        end
+    end
+
+    table.sort(result.questsRemaining, function(a, b)
+        if a.status ~= b.status then
+            local ord = { TURNIN = 1, ACTIVE = 2, PICKUP = 3 }
+            return (ord[a.status] or 9) < (ord[b.status] or 9)
+        end
+        if a.level ~= b.level then return a.level < b.level end
+        return (a.name or "") < (b.name or "")
+    end)
+
+    table.sort(result.questsCompleted, function(a, b)
+        return (a.name or "") < (b.name or "")
+    end)
+
+    return result
+end
+
+--------------------------------------------------------------------------------
+-- v1.1.0 Flight Masters (from QuestieDB NpcDB)
+--------------------------------------------------------------------------------
+QuestData.flightMasterCache = nil
+
+function QuestData:GetFlightMasterFlag()
+    local lib = _G.LibQuestieDB
+    if lib and lib.Enum and type(lib.Enum.npcFlags) == "table" and type(lib.Enum.npcFlags.FLIGHT_MASTER) == "number" then
+        return lib.Enum.npcFlags.FLIGHT_MASTER
+    end
+    return 8 -- WoW: Forever value in QuestieDB enum/expansions.lua (Forever.npcFlags.FLIGHT_MASTER = 8)
+end
+
+local function FriendlyForFaction(friendly, faction)
+    if not faction then return true end
+    if friendly == "AH" then return true end
+    if faction == "Alliance" then return friendly == "A" end
+    if faction == "Horde" then return friendly == "H" end
+    return true
+end
+
+-- Build list of all flight masters: { npcID, npcName, subName, friendly, spawns = { [mapID] = {x, y} } }
+function QuestData:BuildFlightMasterCache()
+    if self.flightMasterCache then return self.flightMasterCache end
+    self:Init()
+    local cache = {}
+    if not self:IsQuestieDBReady() or type(_G.NpcDB.GetAllIds) ~= "function" then return cache end
+    local flag = self:GetFlightMasterFlag()
+    local excluded = (ZC.SecretsData and ZC.SecretsData.EXCLUDED_FLIGHT_NPCS) or {}
+    local ids = _G.NpcDB.GetAllIds()
+    if type(ids) ~= "table" then return cache end
+    local seenNpc = {}
+    for i = 1, #ids do
+        local npcID = ids[i]
+        if not excluded[npcID] then
+            local flags = _G.NpcDB.Get(npcID, "npcFlags")
+            if type(flags) == "number" and flags > 0 and (math.floor(flags / flag) % 2) == 1 then
+                local name = _G.NpcDB.Get(npcID, "name") or ""
+                local sub = _G.NpcDB.Get(npcID, "subName")
+                local spawns = _G.NpcDB.Get(npcID, "spawns")
+                if type(name) == "string" and string.sub(name, 1, 5) ~= "[DND]" and not string.find(sub or "", "NYI", 1, true) and type(spawns) == "table" then
+                    local byMap = {}
+                    for areaID, coords in pairs(spawns) do
+                        local mapID = self.areaToMap[areaID]
+                        if mapID and type(coords) == "table" and type(coords[1]) == "table" then
+                            local c = coords[1]
+                            if type(c[1]) == "number" and type(c[2]) == "number" and not byMap[mapID] then
+                                byMap[mapID] = { c[1], c[2] }
+                            end
+                        end
+                    end
+                    if next(byMap) then
+                        seenNpc[npcID] = true
+                        cache[#cache + 1] = {
+                            npcID = npcID,
+                            npcName = name,
+                            subName = sub,
+                            friendly = _G.NpcDB.Get(npcID, "friendlyToFaction"),
+                            byMap = byMap,
+                        }
+                    end
+                end
+            end
+        end
+    end
+    self.flightMasterCache = cache
+    return cache
+end
+
+-- Faction-eligible flight points in a zone. Returns array of
+-- { key, npcID, npcName, subName, hubName, mapID, x, y, faction }
+function QuestData:GetFlightMastersForZone(targetMapID, faction)
+    local out = {}
+    if not targetMapID then return out end
+    local cache = self:BuildFlightMasterCache()
+    local SD = ZC.SecretsData
+    local usedCatalog = {}
+    for i = 1, #cache do
+        local fm = cache[i]
+        local pos = fm.byMap[targetMapID]
+        if pos and FriendlyForFaction(fm.friendly, faction) then
+            local node = SD and SD.FLIGHT_BY_NPC and SD.FLIGHT_BY_NPC[fm.npcID] or nil
+            if not node and SD and SD.NearestFlightNode then
+                node = SD:NearestFlightNode(targetMapID, pos[1], pos[2], faction, 3.0)
+            end
+            if node then usedCatalog[node.key] = true end
+            local hub = node and node.name or nil
+            if not hub and fm.subName then
+                hub = string.gsub(fm.subName, "%s*Master$", "")
+                hub = string.gsub(hub, "%s*Mistress$", "")
+            end
+            out[#out + 1] = {
+                key = node and node.key or ("npc:" .. tostring(fm.npcID)),
+                npcID = fm.npcID,
+                npcName = fm.npcName,
+                subName = fm.subName,
+                hubName = hub or fm.npcName,
+                node = node,
+                mapID = targetMapID,
+                x = pos[1], y = pos[2],
+            }
+        end
+    end
+    -- Catalog nodes in this zone whose QuestieDB NPC is missing/unflagged (e.g. Bluebell, Mount Hyjal)
+    if SD and SD.FLIGHT_NODES then
+        for i = 1, #SD.FLIGHT_NODES do
+            local n = SD.FLIGHT_NODES[i]
+            if n.mapID == targetMapID and not usedCatalog[n.key] and (n.faction == "ALL" or not faction or n.faction == faction) then
+                local nearExisting = false
+                for j = 1, #out do
+                    local dx, dy = out[j].x - n.x, out[j].y - n.y
+                    if (dx * dx + dy * dy) < 9 then nearExisting = true break end
+                end
+                if not nearExisting then
+                    out[#out + 1] = {
+                        key = n.key,
+                        npcID = n.npcID,
+                        npcName = "Flight Master",
+                        hubName = n.name,
+                        node = n,
+                        mapID = targetMapID,
+                        x = n.x, y = n.y,
+                    }
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b) return (a.hubName or "") < (b.hubName or "") end)
+    return out
+end
+
+-- All faction-eligible flight points across zones (for proximity marking).
+function QuestData:GetAllFlightMasters(faction)
+    if self.allFlightCache and self.allFlightCacheFaction == faction then return self.allFlightCache end
+    local out = {}
+    local maps = {}
+    for i = 1, #self.FOREVER_ZONES do maps[self.FOREVER_ZONES[i].mapID] = true end
+    for mapID in pairs(maps) do
+        local list = self:GetFlightMastersForZone(mapID, faction)
+        for j = 1, #list do out[#out + 1] = list[j] end
+    end
+    self.allFlightCache = out
+    self.allFlightCacheFaction = faction
+    return out
+end
+
+--------------------------------------------------------------------------------
+-- v1.2.0 Party Sync: merge synced party members' missing zone quests
+--------------------------------------------------------------------------------
+-- peers: array of { name = shortName, active = {[qid]=true}, completed = {[qid]=true} }
+-- Mutates scan.stops in place. Returns catchUpCount.
+function QuestData:ApplyPartySync(scan, peers, opts)
+    if not scan or not scan.dbReady or type(peers) ~= "table" or #peers == 0 then
+        if scan then scan.partyStatus = nil end
+        return 0
+    end
+    opts = opts or {}
+    local targetMapID = scan.mapID
+    local ctx = self:GetPlayerContext()
+    local curMap, px, py = self:GetPlayerMapAndPos()
+    local refX, refY = (curMap == targetMapID) and px or 50, (curMap == targetMapID) and py or 50
+    local activeLog = self:GetActiveQuestLog()
+    local candidates = self:GetCandidateQuestIDsForZone(targetMapID)
+
+    local myCompleted = scan.syncCompleted or {}
+    local myNeeded = scan.syncNeeded or {}
+
+    local stopsByQuest = {}
+    for i = 1, #scan.stops do
+        local st = scan.stops[i]
+        if st.questID then
+            stopsByQuest[st.questID] = stopsByQuest[st.questID] or {}
+            table.insert(stopsByQuest[st.questID], st)
+        end
+    end
+
+    local catchUp = 0
+    local countedCatchUp = {}
+    local partyNeedsQuest = {}
+
+    local function TagStop(st, tag)
+        if not st.partyTag then
+            st.partyTag = tag
+        elseif not string.find(st.partyTag, tag, 1, true) then
+            st.partyTag = st.partyTag .. "," .. tag
+        end
+    end
+
+    for p = 1, #peers do
+        local peer = peers[p]
+        local pActive = peer.active or {}
+        local pCompleted = peer.completed or {}
+        for i = 1, #candidates do
+            local qid = candidates[i]
+            if not self:IsLibraryQuest(qid) then
+                local peerNeeds = (not pCompleted[qid]) and (pActive[qid] or self:IsQuestEligibleForPlayer(qid, ctx, opts, {}))
+                -- A quest the peer already has active is needed even if eligibility checks differ.
+                if pActive[qid] and not pCompleted[qid] then peerNeeds = true end
+                if peerNeeds then
+                    partyNeedsQuest[qid] = true
+                    local mine = myNeeded[qid] or activeLog[qid] ~= nil
+                    if not mine then
+                        -- Catch-up: party member needs it, I don't (completed or not needed)
+                        local added = 0
+                        if stopsByQuest[qid] then
+                            for _, st in ipairs(stopsByQuest[qid]) do TagStop(st, peer.name) end
+                            added = 1
+                        elseif pActive[qid] then
+                            -- Peer has it active: route to its objectives / turn-in in this zone
+                            local fx, fy, fName = self:GetFinisherInMap(qid, targetMapID, refX, refY)
+                            local objStops = self:GetObjectiveStopsInMap(qid, targetMapID, nil, refX, refY)
+                            local qName = _G.QuestDB.Get(qid, "name") or ("Quest #" .. qid)
+                            if #objStops > 0 then
+                                for k = 1, #objStops do
+                                    local st = objStops[k]
+                                    st.id = "party_" .. st.id
+                                    st.partyCatchUp = true
+                                    TagStop(st, peer.name)
+                                    scan.stops[#scan.stops + 1] = st
+                                    stopsByQuest[qid] = stopsByQuest[qid] or {}
+                                    table.insert(stopsByQuest[qid], st)
+                                end
+                                added = 1
+                            elseif fx and fy then
+                                local st = {
+                                    id = "party_turnin_q" .. qid, kind = "TURNIN", questID = qid,
+                                    questLevel = _G.QuestDB.Get(qid, "questLevel") or 0,
+                                    name = qName, sublabel = "Turn in to " .. (fName or "Quest Giver"),
+                                    x = fx, y = fy, mapID = targetMapID, partyCatchUp = true,
+                                }
+                                TagStop(st, peer.name)
+                                scan.stops[#scan.stops + 1] = st
+                                stopsByQuest[qid] = { st }
+                                added = 1
+                            end
+                        else
+                            -- Peer hasn't picked it up: route to its pickup in this zone
+                            local sx, sy, sName, sType = self:GetStarterInMap(qid, targetMapID, refX, refY)
+                            if sx and sy and not (opts.noBreadcrumbs and self:IsOutOfZoneBreadcrumb(qid, targetMapID)) then
+                                local st = {
+                                    id = "party_pickup_q" .. qid, kind = "PICKUP", questID = qid,
+                                    questLevel = _G.QuestDB.Get(qid, "questLevel") or 0,
+                                    name = _G.QuestDB.Get(qid, "name") or ("Quest #" .. qid),
+                                    sublabel = (sType == "item" and "Drop: " or "Accept from ") .. (sName or "Quest Giver"),
+                                    x = sx, y = sy, mapID = targetMapID, partyCatchUp = true,
+                                }
+                                TagStop(st, peer.name)
+                                scan.stops[#scan.stops + 1] = st
+                                stopsByQuest[qid] = { st }
+                                added = 1
+                            end
+                        end
+                        if added == 1 and not countedCatchUp[qid] then
+                            countedCatchUp[qid] = true
+                            catchUp = catchUp + 1
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Tag stops only I need with [You]
+    for qid, list in pairs(stopsByQuest) do
+        if myNeeded[qid] and not partyNeedsQuest[qid] then
+            -- Only tag [You] if every peer has completed it or can't use it; if a peer simply
+            -- didn't report, still fine: they don't need it.
+            for _, st in ipairs(list) do
+                if not st.partyTag then st.partyTag = "You" end
+            end
+        end
+    end
+
+    scan.partyCatchUp = catchUp
+    return catchUp
+end

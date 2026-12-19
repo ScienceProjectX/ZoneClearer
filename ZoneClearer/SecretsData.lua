@@ -1,0 +1,704 @@
+local addonName, ZC = ...
+
+local SecretsData = {}
+ZC.SecretsData = SecretsData
+
+-- Verified WoW: Forever (1.60.1) Library Books (all 40 locations + 2nd copy + faction librarians)
+-- and verified Zone Secrets (Cozy Sleeping Bag, The Dawn Waker, Black Market Vendor).
+-- Sources: Wowhead Forever, foreverspec.com, warcraftmaps.com (verified Dec 2026).
+--
+-- Fields:
+--   id        : unique string key (saved in ZoneClearerDB.collectedSecrets when marked found)
+--   kind      : "BOOK" | "SECRET" | "LIBRARIAN"
+--   mapID     : WoW uiMapID (e.g. 1413 = The Barrens)
+--   x, y      : 0..100 zone map coordinates
+--   name      : display title
+--   subzone   : location / landmark hint
+--   faction   : "ALL" | "Alliance" | "Horde"
+--   minLevel  : suggested level bracket start (informational)
+--   questID   : optional quest ID for automatic completion detection via IsQuestFlaggedCompleted
+--   notes     : extra hint shown in tooltip / checklist
+
+SecretsData.ENTRIES = {
+    -------------------------------------------------------------------------
+    -- ALL 40 WO: FOREVER LIBRARY BOOKS
+    -------------------------------------------------------------------------
+    -- Level 1-10
+    { id = "book_01", questID = 79092, kind = "BOOK", mapID = 1429, x = 65.4, y = 70.1, name = "Archmage Theocritus' Research Journal", subzone = "Tower of Azora", faction = "ALL", minLevel = 1, notes = "Library Book #1 (Elwynn Forest). Hand in to your faction Librarian." },
+    { id = "book_02", questID = 79091, kind = "BOOK", mapID = 1455, x = 76.1, y = 10.2, name = "Archmage Antonidas: The Unabridged Autobiography", subzone = "Hall of Explorers", faction = "ALL", minLevel = 1, notes = "Library Book #2 (Ironforge). Also reported near 76.3, 10.8." },
+    { id = "book_03", questID = 79094, kind = "BOOK", mapID = 1454, x = 38.5, y = 78.2, name = "The Lessons of Ta'zo", subzone = "Valley of Spirits", faction = "Horde", minLevel = 1, notes = "Library Book #3 (Orgrimmar, Horde only)." },
+    { id = "book_04", questID = 79095, kind = "BOOK", mapID = 1420, x = 59.5, y = 52.3, name = "The Apothecary's Metaphysical Primer", subzone = "Brill", faction = "ALL", minLevel = 1, notes = "Library Book #4 (Tirisfal Glades)." },
+
+    -- Level 10-20
+    { id = "book_05", questID = 79096, kind = "BOOK", mapID = 1421, x = 43.4, y = 41.2, name = "Ataeric: On Arcane Curiosities", subzone = "The Sepulcher", faction = "Horde", minLevel = 10, notes = "Library Book #5 (Silverpine Forest, Horde only)." },
+    { id = "book_06", questID = 78127, kind = "BOOK", mapID = 1421, x = 63.5, y = 63.1, name = "The Dalaran Digest, Vol. 23", subzone = "Ambermill", faction = "ALL", minLevel = 10, notes = "Library Book #6 (Silverpine Forest)." },
+    { id = "book_07", questID = 78124, kind = "BOOK", mapID = 1439, x = 59.6, y = 22.2, name = "Nar'thalas Almanac, Vol. 74", subzone = "Ruins of Mathystra", faction = "ALL", minLevel = 10, notes = "Library Book #7 (Darkshore)." },
+    { id = "book_08", questID = 79093, kind = "BOOK", mapID = 1436, x = 52.7, y = 53.7, name = "Rumi of Gnomeregan: The Collected Works", subzone = "Sentinel Hill", faction = "ALL", minLevel = 10, notes = "Library Book #8 (Westfall). Second copy also exists in Loch Modan (Thelsamar 35.6, 48.9)." },
+    { id = "book_08_alt", questID = 79093, kind = "BOOK", mapID = 1432, x = 35.6, y = 48.9, name = "Rumi of Gnomeregan: The Collected Works (2nd Copy)", subzone = "Thelsamar", faction = "ALL", minLevel = 10, shareId = "book_08", notes = "Library Book #8 alternate copy (Loch Modan). Shares credit with Westfall copy." },
+    { id = "book_09", questID = 78148, kind = "BOOK", mapID = 1432, x = 77.5, y = 14.1, name = "Runes of the Sorcerer-Kings", subzone = "Mo'grosh Stronghold", faction = "ALL", minLevel = 10, notes = "Library Book #9 (Loch Modan, inside cave/crypt)." },
+    { id = "book_10", questID = 78142, kind = "BOOK", mapID = 1436, x = 45.4, y = 70.4, name = "Bewitchments and Glamours", subzone = "Moonbrook", faction = "ALL", minLevel = 10, notes = "Library Book #10 (Westfall)." },
+    { id = "book_11", questID = 78145, kind = "BOOK", mapID = 1413, x = 56.3, y = 8.8,  name = "Arcanic Systems Manual", subzone = "The Sludge Fen", faction = "ALL", minLevel = 10, notes = "Library Book #11 (The Barrens)." },
+    { id = "book_12", questID = 79097, kind = "BOOK", mapID = 1413, x = 62.7, y = 36.3, name = "Baxtan: On Destructive Magics", subzone = "Ratchet", faction = "ALL", minLevel = 10, notes = "Library Book #12 (The Barrens)." },
+    { id = "book_13", questID = 78143, kind = "BOOK", mapID = 1413, x = 46.0, y = 36.0, name = "Secrets of the Dreamers", subzone = "Lushwater Oasis (Cave)", faction = "ALL", minLevel = 10, notes = "Library Book #13 (The Barrens, inside cave/crypt, approximate pin)." },
+    { id = "book_14", questID = 78149, kind = "BOOK", mapID = 1442, x = 74.4, y = 85.7, name = "Fury of the Land", subzone = "Grimtotem Post", faction = "ALL", minLevel = 15, notes = "Library Book #14 (Stonetalon Mountains)." },
+
+    -- Level 20-40
+    { id = "book_15", questID = 78147, kind = "BOOK", mapID = 1431, x = 6.7,  y = 28.5, name = "Crimes Against Anatomy", subzone = "The Hushed Bank (Crypt)", faction = "ALL", minLevel = 20, notes = "Library Book #15 (Duskwood, inside crypt; also reported at 16.7, 28.5)." },
+    { id = "book_16", questID = 78146, kind = "BOOK", mapID = 1437, x = 33.6, y = 47.9, name = "Goaz Scrolls", subzone = "Whelgar's Excavation Site", faction = "ALL", minLevel = 20, notes = "Library Book #16 (Wetlands)." },
+    { id = "book_17", questID = 79947, kind = "BOOK", mapID = 1441, x = 34.0, y = 40.0, name = "Geomancy: The Stone-Cold Truth", subzone = "Darkcloud Pinnacle", faction = "ALL", minLevel = 25, notes = "Library Book #17 (Thousand Needles)." },
+    { id = "book_18", questID = 79948, kind = "BOOK", mapID = 1416, x = 48.5, y = 57.6, name = "Defensive Magics 101", subzone = "Gallows' Corner", faction = "ALL", minLevel = 30, notes = "Library Book #18 (Alterac Mountains)." },
+    { id = "book_19", questID = 79949, kind = "BOOK", mapID = 1417, x = 73.0, y = 65.0, name = "A Web of Lies: Debunking Myths and Legends", subzone = "Witherbark Village", faction = "ALL", minLevel = 30, notes = "Library Book #19 (Arathi Highlands)." },
+    { id = "book_20", questID = 79950, kind = "BOOK", mapID = 1443, x = 55.0, y = 28.0, name = "Demons and You", subzone = "Thunder Axe Fortress", faction = "ALL", minLevel = 30, notes = "Library Book #20 (Desolace)." },
+    { id = "book_21", questID = 79535, kind = "BOOK", mapID = 1434, x = 41.5, y = 50.8, name = "Basilisks: Should Petrification be Feared?", subzone = "Crystalvein Mine", faction = "ALL", minLevel = 30, notes = "Library Book #21 (Stranglethorn Vale)." },
+
+    -- Level 35-50
+    { id = "book_22", questID = 79951, kind = "BOOK", mapID = 1418, x = 57.0, y = 39.0, name = "Mummies: A Guide to the Unsavory Undead", subzone = "Badlands", faction = "ALL", minLevel = 35, notes = "Library Book #22 (Badlands)." },
+    { id = "book_23", questID = 79952, kind = "BOOK", mapID = 1445, x = 57.0, y = 21.0, name = "RwlRwlRwlRwl!", subzone = "Witch Hill", faction = "ALL", minLevel = 35, notes = "Library Book #23 (Dustwallow Marsh)." },
+    { id = "book_24", questID = 79953, kind = "BOOK", mapID = 1435, x = 61.0, y = 22.0, name = "A Luddite's Guide to Caring for Your Demonic Pet", subzone = "Fallow Sanctuary", faction = "ALL", minLevel = 35, notes = "Library Book #24 (Swamp of Sorrows)." },
+    { id = "book_25", questID = 81947, kind = "BOOK", mapID = 1435, x = 70.0, y = 51.0, name = "Sanguine Sorcery", subzone = "Pool of Tears", faction = "ALL", minLevel = 35, notes = "Library Book #25 (Swamp of Sorrows)." },
+    { id = "book_26", questID = 81951, kind = "BOOK", mapID = 1444, x = 50.6, y = 15.7, name = "The Liminal and the Arcane", subzone = "Feralas", faction = "ALL", minLevel = 40, notes = "Library Book #26 (Feralas; community pin, verify on live)." },
+    { id = "book_27", questID = 81949, kind = "BOOK", mapID = 1446, x = 72.7, y = 47.8, name = "Legends of the Tidesages", subzone = "Lost Rigger Cove", faction = "ALL", minLevel = 40, notes = "Library Book #27 (Tanaris)." },
+    { id = "book_28", questID = 81954, kind = "BOOK", mapID = 1425, x = 36.0, y = 72.7, name = "Venomous Journeys", subzone = "Shadra'Alor", faction = "ALL", minLevel = 40, notes = "Library Book #28 (The Hinterlands)." },
+    { id = "book_29", questID = 81955, kind = "BOOK", mapID = 1427, x = 37.0, y = 49.0, name = "A Mind of Metal", subzone = "The Cauldron", faction = "ALL", minLevel = 45, notes = "Library Book #29 (Searing Gorge)." },
+
+    -- Level 47-60
+    { id = "book_30", questID = 81956, kind = "BOOK", mapID = 1419, x = 55.3, y = 32.2, name = "Conjurer's Codex", subzone = "Blasted Lands", faction = "ALL", minLevel = 47, notes = "Library Book #30 (Blasted Lands)." },
+    { id = "book_31", questID = 81952, kind = "BOOK", mapID = 1447, x = 20.0, y = 61.0, name = "Everyday Etiquette", subzone = "Haldarr Encampment", faction = "ALL", minLevel = 47, notes = "Library Book #31 (Azshara)." },
+    { id = "book_32", questID = 84397, kind = "BOOK", mapID = 1448, x = 65.2, y = 3.2,  name = "Northern Kalimdor - A Comprehensive Guide", subzone = "Timbermaw Hold", faction = "ALL", minLevel = 48, notes = "Library Book #32 (Felwood)." },
+    { id = "book_33", questID = 84396, kind = "BOOK", mapID = 1428, x = 29.0, y = 37.5, name = "Magma or Lava?", subzone = "Blackrock Mountain", faction = "ALL", minLevel = 50, notes = "Library Book #33 (Burning Steppes / Blackrock Mountain, approximate pin)." },
+    { id = "book_34", questID = 84402, kind = "BOOK", mapID = 1422, x = 69.4, y = 72.8, name = "Necromancy 101", subzone = "Caer Darrow", faction = "ALL", minLevel = 50, notes = "Library Book #34 (Western Plaguelands)." },
+    { id = "book_35", questID = 84395, kind = "BOOK", mapID = 1422, x = 38.0, y = 54.0, name = "Undead Potatoes", subzone = "Felstone Field", faction = "ALL", minLevel = 50, notes = "Library Book #35 (Western Plaguelands)." },
+    { id = "book_36", questID = 81953, kind = "BOOK", mapID = 1428, x = 29.0, y = 37.5, name = "Stonewrought Design", subzone = "Inside Blackrock Depths", faction = "ALL", minLevel = 52, notes = "Library Book #36 (Inside Blackrock Depths; pin marks Blackrock Mountain entrance)." },
+    { id = "book_37", questID = 84398, kind = "BOOK", mapID = 1423, x = 71.8, y = 48.2, name = "A Study of the Light", subzone = "Light's Hope Chapel", faction = "ALL", minLevel = 53, notes = "Library Book #37 (Eastern Plaguelands)." },
+    { id = "book_38", questID = 84401, kind = "BOOK", mapID = 1423, x = 26.5, y = 15.0, name = "Scourge: Undead Menace or Misunderstood?", subzone = "Stratholme", faction = "ALL", minLevel = 55, notes = "Library Book #38 (Eastern Plaguelands / Stratholme)." },
+    { id = "book_39", questID = 84400, kind = "BOOK", mapID = 1423, x = 47.3, y = 42.3, name = "The Knight and the Lady", subzone = "Blackwood Lake", faction = "ALL", minLevel = 53, notes = "Library Book #39 (Eastern Plaguelands)." },
+    { id = "book_40", questID = 84399, kind = "BOOK", mapID = 1452, x = 61.0, y = 38.0, name = "Ka-Boom!", subzone = "Everlook", faction = "ALL", minLevel = 55, notes = "Library Book #40 (Winterspring)." },
+
+    -- Faction Librarians (Book Turn-In NPCs)
+    { id = "librarian_alliance", kind = "SECRET", mapID = 1453, x = 49.0, y = 86.4, name = "Librarian: Garion Wendell (Book Turn-In)", subzone = "Mage Quarter, Wizard's Sanctum", faction = "Alliance", minLevel = 1, notes = "Turn in collected Library Books here (rewards at 10, 20, 25, 35 books)." },
+    { id = "librarian_horde", kind = "SECRET", mapID = 1458, x = 74.0, y = 32.4, name = "Librarian: Owen Thadd (Book Turn-In)", subzone = "The Magic Quarter", faction = "Horde", minLevel = 1, notes = "Turn in collected Library Books here (rewards at 10, 20, 25, 35 books)." },
+
+    -------------------------------------------------------------------------
+    -- VERIFIED WOW: FOREVER ZONE SECRETS
+    -------------------------------------------------------------------------
+    -- Cozy Sleeping Bag Secret Chain (+3% XP buff + 12-slot bag + Student Fodder)
+    { id = "secret_csb_barrens", kind = "SECRET", mapID = 1413, x = 46.0, y = 74.0, name = "Cozy Sleeping Bag: Burned-Out Remains", subzone = "South of Camp Taurajo", faction = "ALL", minLevel = 14, notes = "Secret chain step (Horde start / Alliance step 2). Click the Burned-Out Remains by the burnt tower." },
+    { id = "secret_csb_westfall", kind = "SECRET", mapID = 1436, x = 37.0, y = 50.0, name = "Cozy Sleeping Bag: Nailed Plank", subzone = "Alexston Farmstead", faction = "ALL", minLevel = 14, notes = "Secret chain step (Alliance start / Horde step 2). Click the Nailed Plank." },
+    { id = "secret_csb_lochmodan", kind = "SECRET", mapID = 1432, x = 49.0, y = 12.0, name = "Cozy Sleeping Bag: Carved Figurine", subzone = "Stonewrought Dam", faction = "ALL", minLevel = 14, notes = "Secret chain step 4 (Wet Job). Click the Carved Figurine on Stonewrought Dam." },
+
+    -- The Dawn Waker Secret Chain (Zephras Isle / Darkshore / Ashenvale)
+    { id = "secret_dw_ring", kind = "SECRET", mapID = 2521, x = 41.7, y = 23.4, name = "Dawn Waker: Ancient Heirloom Ring", subzone = "Zephras Isle (Top Floor)", faction = "ALL", minLevel = 10, notes = "Part 1 of the Dawn Waker secret chain on Zephras Isle." },
+    { id = "secret_dw_hilt", kind = "SECRET", mapID = 2521, x = 58.1, y = 24.1, name = "Dawn Waker: Ancient Hilt", subzone = "Zephras Isle", faction = "ALL", minLevel = 10, notes = "Part 1 of the Dawn Waker secret chain on Zephras Isle." },
+    { id = "secret_dw_ealaane", kind = "SECRET", mapID = 2521, x = 65.9, y = 74.4, name = "Dawn Waker: Ealaane (Trade Hilt)", subzone = "Zephras Isle", faction = "ALL", minLevel = 10, notes = "Take the Ancient Hilt to Ealaane." },
+    { id = "secret_dw_darkshore_water", kind = "SECRET", mapID = 1439, x = 58.9, y = 22.6, name = "Dawn Waker: Water Structure", subzone = "Ruins of Mathystra", faction = "Alliance", minLevel = 22, notes = "Part 2 (Alliance): Baron Marinous / Befouled Water Globe." },
+    { id = "secret_dw_ashenvale_spirit", kind = "SECRET", mapID = 1440, x = 15.7, y = 19.3, name = "Dawn Waker: Highborne Spirit", subzone = "Zoram Strand", faction = "ALL", minLevel = 22, notes = "Part 3: Equip Ancient Heirloom with Befouled Water Globe in bags." },
+}
+
+---------------------------------------------------------------------------
+-- v1.1.0: Flight point catalog (verified WoW: Forever 1.60.1 flight nodes,
+-- NPC IDs and coordinates cross-checked against QuestieDB_Forever).
+-- Used only to give Flight Masters friendly hub names and to match taxi-map
+-- node names ("Crossroads, The Barrens") to QuestieDB Flight Master NPCs.
+-- Flight Masters themselves are discovered live from QuestieDB NpcDB.
+---------------------------------------------------------------------------
+SecretsData.FLIGHT_NODES = {
+    { key = "fp:stormwind", npcID = 352, name = "Stormwind", mapID = 1453, x = 71.3, y = 72.2, faction = "Alliance", aliases = { "stormwind" } },
+    { key = "fp:ironforge", npcID = 1573, name = "Ironforge", mapID = 1455, x = 55.5, y = 47.7, faction = "Alliance", aliases = { "ironforge" } },
+    { key = "fp:sentinel_hill", npcID = 523, name = "Sentinel Hill", mapID = 1436, x = 56.6, y = 52.6, faction = "Alliance", aliases = { "sentinel hill" } },
+    { key = "fp:lakeshire", npcID = 931, name = "Lakeshire", mapID = 1433, x = 25.5, y = 59.4, faction = "Alliance", aliases = { "lakeshire" } },
+    { key = "fp:darkshire", npcID = 2409, name = "Darkshire", mapID = 1431, x = 77.5, y = 44.3, faction = "Alliance", aliases = { "darkshire" } },
+    { key = "fp:thelsamar", npcID = 1572, name = "Thelsamar", mapID = 1432, x = 33.9, y = 51.0, faction = "Alliance", aliases = { "thelsamar" } },
+    { key = "fp:menethil", npcID = 1571, name = "Menethil Harbor", mapID = 1437, x = 9.5, y = 59.7, faction = "Alliance", aliases = { "menethil" } },
+    { key = "fp:southshore", npcID = 2432, name = "Southshore", mapID = 1424, x = 49.3, y = 52.3, faction = "Alliance", aliases = { "southshore" } },
+    { key = "fp:refuge_pointe", npcID = 2835, name = "Refuge Pointe", mapID = 1417, x = 45.7, y = 46.1, faction = "Alliance", aliases = { "refuge pointe" } },
+    { key = "fp:aerie_peak", npcID = 8018, name = "Aerie Peak", mapID = 1425, x = 11.1, y = 46.2, faction = "Alliance", aliases = { "aerie peak" } },
+    { key = "fp:chillwind", npcID = 12596, name = "Chillwind Camp", mapID = 1422, x = 42.9, y = 85.1, faction = "Alliance", aliases = { "chillwind" } },
+    { key = "fp:lhc_a", npcID = 12617, name = "Light's Hope Chapel", mapID = 1423, x = 71.8, y = 49.6, faction = "Alliance", aliases = { "light's hope" } },
+    { key = "fp:thorium_a", npcID = 2941, name = "Thorium Point", mapID = 1427, x = 37.9, y = 30.9, faction = "Alliance", aliases = { "thorium point" } },
+    { key = "fp:morgans_vigil", npcID = 2299, name = "Morgan's Vigil", mapID = 1428, x = 84.3, y = 68.3, faction = "Alliance", aliases = { "morgan's vigil" } },
+    { key = "fp:nethergarde", npcID = 8609, name = "Nethergarde Keep", mapID = 1419, x = 65.5, y = 24.3, faction = "Alliance", aliases = { "nethergarde" } },
+    { key = "fp:booty_bay_a", npcID = 2859, name = "Booty Bay", mapID = 1434, x = 27.5, y = 77.8, faction = "Alliance", aliases = { "booty bay" } },
+    { key = "fp:farholde", npcID = 257087, name = "Farholde Keep", mapID = 2548, x = 60.6, y = 81.5, faction = "Alliance", aliases = { "farholde" } },
+    { key = "fp:undercity", npcID = 4551, name = "Undercity", mapID = 1458, x = 63.3, y = 48.6, faction = "Horde", aliases = { "undercity" } },
+    { key = "fp:sepulcher", npcID = 2226, name = "The Sepulcher", mapID = 1421, x = 45.6, y = 42.6, faction = "Horde", aliases = { "sepulcher" } },
+    { key = "fp:tarren_mill", npcID = 2389, name = "Tarren Mill", mapID = 1424, x = 60.1, y = 18.6, faction = "Horde", aliases = { "tarren mill" } },
+    { key = "fp:hammerfall", npcID = 2851, name = "Hammerfall", mapID = 1417, x = 73.0, y = 32.7, faction = "Horde", aliases = { "hammerfall" } },
+    { key = "fp:revantusk", npcID = 4314, name = "Revantusk Village", mapID = 1425, x = 81.7, y = 81.8, faction = "Horde", aliases = { "revantusk" } },
+    { key = "fp:lhc_h", npcID = 12636, name = "Light's Hope Chapel", mapID = 1423, x = 70.5, y = 47.6, faction = "Horde", aliases = { "light's hope" } },
+    { key = "fp:kargath", npcID = 2861, name = "Kargath", mapID = 1418, x = 4.0, y = 44.8, faction = "Horde", aliases = { "kargath" } },
+    { key = "fp:thorium_h", npcID = 3305, name = "Thorium Point", mapID = 1427, x = 34.8, y = 30.9, faction = "Horde", aliases = { "thorium point" } },
+    { key = "fp:flame_crest", npcID = 13177, name = "Flame Crest", mapID = 1428, x = 65.7, y = 24.2, faction = "Horde", aliases = { "flame crest" } },
+    { key = "fp:stonard", npcID = 6026, name = "Stonard", mapID = 1435, x = 46.1, y = 54.8, faction = "Horde", aliases = { "stonard" } },
+    { key = "fp:gromgol", npcID = 1387, name = "Grom'gol", mapID = 1434, x = 32.5, y = 29.4, faction = "Horde", aliases = { "grom'gol" } },
+    { key = "fp:booty_bay_h", npcID = 2858, name = "Booty Bay", mapID = 1434, x = 26.9, y = 77.1, faction = "Horde", aliases = { "booty bay" } },
+    { key = "fp:rogmar", npcID = 255993, name = "Rog'mar", mapID = 2548, x = 59.6, y = 45.1, faction = "Horde", aliases = { "rog'mar", "rogmar" } },
+    { key = "fp:ruttheran", npcID = 3838, name = "Rut'theran Village", mapID = 1438, x = 58.4, y = 94.0, faction = "Alliance", aliases = { "rut'theran", "darnassus" } },
+    { key = "fp:auberdine", npcID = 3841, name = "Auberdine", mapID = 1439, x = 36.3, y = 45.6, faction = "Alliance", aliases = { "auberdine" } },
+    { key = "fp:astranaar", npcID = 4267, name = "Astranaar", mapID = 1440, x = 34.4, y = 48.0, faction = "Alliance", aliases = { "astranaar" } },
+    { key = "fp:stonetalon_peak", npcID = 4407, name = "Stonetalon Peak", mapID = 1442, x = 36.4, y = 7.2, faction = "Alliance", aliases = { "stonetalon peak" } },
+    { key = "fp:nijels_point", npcID = 6706, name = "Nijel's Point", mapID = 1443, x = 64.7, y = 10.5, faction = "Alliance", aliases = { "nijel's point" } },
+    { key = "fp:feathermoon", npcID = 8019, name = "Feathermoon", mapID = 1444, x = 30.2, y = 43.3, faction = "Alliance", aliases = { "feathermoon" } },
+    { key = "fp:thalanaar", npcID = 4319, name = "Thalanaar", mapID = 1444, x = 89.5, y = 45.9, faction = "Alliance", aliases = { "thalanaar" } },
+    { key = "fp:theramore", npcID = 4321, name = "Theramore", mapID = 1445, x = 67.5, y = 51.3, faction = "Alliance", aliases = { "theramore" } },
+    { key = "fp:gadgetzan_a", npcID = 7823, name = "Gadgetzan", mapID = 1446, x = 51.0, y = 29.3, faction = "Alliance", aliases = { "gadgetzan" } },
+    { key = "fp:talrendis", npcID = 12577, name = "Talrendis Point", mapID = 1447, x = 11.9, y = 77.6, faction = "Alliance", aliases = { "talrendis" } },
+    { key = "fp:talonbranch", npcID = 12578, name = "Talonbranch Glade", mapID = 1448, x = 62.5, y = 24.2, faction = "Alliance", aliases = { "talonbranch" } },
+    { key = "fp:moonglade_a", npcID = 10897, name = "Moonglade", mapID = 1450, x = 48.1, y = 67.3, faction = "Alliance", aliases = { "moonglade", "nighthaven" } },
+    { key = "fp:cenarion_a", npcID = 15177, name = "Cenarion Hold", mapID = 1451, x = 50.6, y = 34.5, faction = "Alliance", aliases = { "cenarion hold" } },
+    { key = "fp:everlook_a", npcID = 11138, name = "Everlook", mapID = 1452, x = 62.3, y = 36.6, faction = "Alliance", aliases = { "everlook" } },
+    { key = "fp:orgrimmar", npcID = 3310, name = "Orgrimmar", mapID = 1454, x = 45.1, y = 63.9, faction = "Horde", aliases = { "orgrimmar" } },
+    { key = "fp:thunder_bluff", npcID = 2995, name = "Thunder Bluff", mapID = 1456, x = 47.0, y = 49.8, faction = "Horde", aliases = { "thunder bluff" } },
+    { key = "fp:crossroads", npcID = 3615, name = "Crossroads", mapID = 1413, x = 51.5, y = 30.3, faction = "Horde", aliases = { "crossroads" } },
+    { key = "fp:camp_taurajo", npcID = 10378, name = "Camp Taurajo", mapID = 1413, x = 44.5, y = 59.2, faction = "Horde", aliases = { "taurajo" } },
+    { key = "fp:splintertree", npcID = 12616, name = "Splintertree Post", mapID = 1440, x = 73.2, y = 61.6, faction = "Horde", aliases = { "splintertree" } },
+    { key = "fp:zoramgar", npcID = 11901, name = "Zoram'gar Outpost", mapID = 1440, x = 12.2, y = 33.8, faction = "Horde", aliases = { "zoram'gar" } },
+    { key = "fp:sun_rock", npcID = 4312, name = "Sun Rock Retreat", mapID = 1442, x = 45.1, y = 59.8, faction = "Horde", aliases = { "sun rock" } },
+    { key = "fp:freewind", npcID = 4317, name = "Freewind Post", mapID = 1441, x = 45.1, y = 49.1, faction = "Horde", aliases = { "freewind" } },
+    { key = "fp:shadowprey", npcID = 6726, name = "Shadowprey Village", mapID = 1443, x = 21.6, y = 74.1, faction = "Horde", aliases = { "shadowprey" } },
+    { key = "fp:camp_mojache", npcID = 8020, name = "Camp Mojache", mapID = 1444, x = 75.5, y = 44.4, faction = "Horde", aliases = { "mojache" } },
+    { key = "fp:brackenwall", npcID = 11899, name = "Brackenwall Village", mapID = 1445, x = 35.6, y = 31.9, faction = "Horde", aliases = { "brackenwall" } },
+    { key = "fp:gadgetzan_h", npcID = 7824, name = "Gadgetzan", mapID = 1446, x = 51.6, y = 25.4, faction = "Horde", aliases = { "gadgetzan" } },
+    { key = "fp:valormok", npcID = 8610, name = "Valormok", mapID = 1447, x = 22.0, y = 49.6, faction = "Horde", aliases = { "valormok" } },
+    { key = "fp:bloodvenom", npcID = 11900, name = "Bloodvenom Post", mapID = 1448, x = 34.4, y = 54.0, faction = "Horde", aliases = { "bloodvenom" } },
+    { key = "fp:moonglade_h", npcID = 12740, name = "Moonglade", mapID = 1450, x = 32.1, y = 66.6, faction = "Horde", aliases = { "moonglade", "nighthaven" } },
+    { key = "fp:cenarion_h", npcID = 15178, name = "Cenarion Hold", mapID = 1451, x = 48.7, y = 36.7, faction = "Horde", aliases = { "cenarion hold" } },
+    { key = "fp:everlook_h", npcID = 11139, name = "Everlook", mapID = 1452, x = 60.5, y = 36.3, faction = "Horde", aliases = { "everlook" } },
+    { key = "fp:ratchet", npcID = 16227, name = "Ratchet", mapID = 1413, x = 63.1, y = 37.2, faction = "ALL", aliases = { "ratchet" } },
+    { key = "fp:marshals_refuge", npcID = 10583, name = "Marshal's Refuge", mapID = 1449, x = 45.2, y = 5.8, faction = "ALL", aliases = { "marshal's refuge" } },
+    { key = "fp:hyjal_foothills", npcID = nil, name = "Tainted Foothills", mapID = 2482, x = 55.1, y = 82.5, faction = "ALL", aliases = { "tainted foothills", "hyjal" } },
+    { key = "fp:hyjal_summit", npcID = 41861, name = "Summit of Eternity", mapID = 2482, x = 68.7, y = 46.8, faction = "ALL", aliases = { "summit of eternity" } },
+}
+
+-- Druid-only gossip flyers in Moonglade: flagged FLIGHT_MASTER but no taxi map.
+SecretsData.EXCLUDED_FLIGHT_NPCS = {
+    [11798] = true, -- Bunthen Plainswind
+    [11800] = true, -- Silva Fil'naveth
+}
+
+SecretsData.FLIGHT_BY_NPC = {}
+for i = 1, #SecretsData.FLIGHT_NODES do
+    local n = SecretsData.FLIGHT_NODES[i]
+    if n.npcID then SecretsData.FLIGHT_BY_NPC[n.npcID] = n end
+end
+
+function SecretsData.NormalizeTaxiName(name)
+    if type(name) ~= "string" then return "" end
+    local s = string.lower(name)
+    s = string.gsub(s, "|c%x%x%x%x%x%x%x%x", "")
+    s = string.gsub(s, "|r", "")
+    s = string.gsub(s, "^%s+", "")
+    s = string.gsub(s, "%s+$", "")
+    return s
+end
+
+function SecretsData.ShortTaxiName(name)
+    local s = SecretsData.NormalizeTaxiName(name)
+    local short = string.match(s, "^([^,]+)") or s
+    short = string.gsub(short, "%s+$", "")
+    return short
+end
+
+local function FactionOK(nodeFaction, playerFaction)
+    return nodeFaction == "ALL" or not playerFaction or nodeFaction == playerFaction
+end
+
+-- Match a taxi node name to a catalog node (exact short name, alias, or containment).
+function SecretsData:MatchFlightNodeByName(rawName, playerFaction, hintMapID)
+    local full = self.NormalizeTaxiName(rawName)
+    if full == "" then return nil end
+    local short = self.ShortTaxiName(rawName)
+    local best, bestScore = nil, -1
+    for i = 1, #self.FLIGHT_NODES do
+        local n = self.FLIGHT_NODES[i]
+        if FactionOK(n.faction, playerFaction) then
+            local score = -1
+            local nl = string.lower(n.name)
+            if short == nl or full == nl then
+                score = 100
+            else
+                for j = 1, #(n.aliases or {}) do
+                    local a = string.lower(n.aliases[j])
+                    if short == a then score = 90 break end
+                end
+                if score < 0 and #nl >= 5 and string.find(full, nl, 1, true) then
+                    score = 50 + #nl
+                end
+            end
+            if score >= 0 then
+                if hintMapID and n.mapID == hintMapID then score = score + 20 end
+                if score > bestScore then bestScore, best = score, n end
+            end
+        end
+    end
+    return best
+end
+
+-- Nearest catalog node on a map (used for catalog-only nodes without an NPC ID).
+function SecretsData:NearestFlightNode(mapID, x, y, playerFaction, maxDist)
+    local best, bestD = nil, maxDist or 4.0
+    for i = 1, #self.FLIGHT_NODES do
+        local n = self.FLIGHT_NODES[i]
+        if n.mapID == mapID and FactionOK(n.faction, playerFaction) then
+            local dx, dy = (n.x - x), (n.y - y)
+            local d = math.sqrt(dx * dx + dy * dy)
+            if d < bestD then bestD, best = d, n end
+        end
+    end
+    return best
+end
+
+function SecretsData:IsCollected(entry)
+    if not entry then return false end
+    local db = ZoneClearerDB and ZoneClearerDB.collectedSecrets
+    local key = entry.shareId or entry.id
+    if db and (db[key] or db[entry.id]) then
+        return true
+    end
+    if entry.questID and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+        local ok, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, entry.questID)
+        if ok and done then return true end
+    end
+    return false
+end
+
+-- "carrying": the book quest is in the quest log (book picked up, not yet handed in).
+function SecretsData:IsCarrying(entry, activeLog)
+    if not entry or not entry.questID or type(activeLog) ~= "table" then return false end
+    return activeLog[entry.questID] ~= nil
+end
+
+function SecretsData:SetCollected(entry, val)
+    if not entry or not ZoneClearerDB then return end
+    ZoneClearerDB.collectedSecrets = ZoneClearerDB.collectedSecrets or {}
+    local key = entry.shareId or entry.id
+    ZoneClearerDB.collectedSecrets[key] = val and true or nil
+    ZoneClearerDB.collectedSecrets[entry.id] = val and true or nil
+end
+
+function SecretsData:GetEntriesForZone(uiMapID, playerFaction)
+    local out = {}
+    if not uiMapID then return out end
+    for i = 1, #self.ENTRIES do
+        local e = self.ENTRIES[i]
+        if e.mapID == uiMapID then
+            if e.faction == "ALL" or not playerFaction or e.faction == playerFaction then
+                out[#out + 1] = e
+            end
+        end
+    end
+    return out
+end
+
+---------------------------------------------------------------------------
+-- v1.1.0 Flights: per-character cache of unlocked flight points
+---------------------------------------------------------------------------
+local Flights = {}
+ZC.Flights = Flights
+
+local function DB()
+    if not ZoneClearerDB then return nil end
+    ZoneClearerDB.flightNodes = ZoneClearerDB.flightNodes or { names = {}, npcs = {}, keys = {}, scanned = false }
+    local f = ZoneClearerDB.flightNodes
+    f.names = f.names or {}
+    f.npcs = f.npcs or {}
+    f.keys = f.keys or {}
+    return f
+end
+Flights.DB = DB
+
+function Flights:MarkKnownNodeName(rawName, faction)
+    local f = DB()
+    if not f or type(rawName) ~= "string" or rawName == "" then return false end
+    local SD = ZC.SecretsData
+    local full = SD.NormalizeTaxiName(rawName)
+    local short = SD.ShortTaxiName(rawName)
+    local changed = not f.names[full]
+    f.names[full] = true
+    if short ~= "" then f.names[short] = true end
+    local node = SD:MatchFlightNodeByName(rawName, faction)
+    if node then
+        if not f.keys[node.key] then changed = true end
+        f.keys[node.key] = true
+        if node.npcID then f.npcs[node.npcID] = true end
+    end
+    return changed
+end
+
+function Flights:MarkKnownFlightPoint(fp)
+    local f = DB()
+    if not f or not fp then return end
+    if fp.key then f.keys[fp.key] = true end
+    if fp.npcID then f.npcs[fp.npcID] = true end
+end
+
+function Flights:IsKnown(fp)
+    local f = DB()
+    if not f or not fp then return false end
+    if fp.key and f.keys[fp.key] then return true end
+    if fp.npcID and f.npcs[fp.npcID] then return true end
+    local SD = ZC.SecretsData
+    if fp.node then
+        local nl = string.lower(fp.node.name or "")
+        if nl ~= "" and f.names[nl] then return true end
+        for i = 1, #(fp.node.aliases or {}) do
+            if f.names[string.lower(fp.node.aliases[i])] then return true end
+        end
+    end
+    if fp.hubName and f.names[SD.NormalizeTaxiName(fp.hubName)] then return true end
+    return false
+end
+
+function Flights:HasScanned()
+    local f = DB()
+    return f and f.scanned == true or false
+end
+
+-- Read the open taxi map. Returns changed(boolean), currentNode record or nil.
+function Flights:ScanTaxiMap()
+    local f = DB()
+    if not f then return false, nil end
+    if type(NumTaxiNodes) ~= "function" or type(TaxiNodeGetType) ~= "function" then return false, nil end
+    local faction = UnitFactionGroup and UnitFactionGroup("player") or nil
+    local changed = false
+    local current = nil
+    local okCount, count = pcall(NumTaxiNodes)
+    count = (okCount and tonumber(count)) or 0
+    for i = 1, count do
+        local okT, nodeType = pcall(TaxiNodeGetType, i)
+        -- CURRENT = standing here; REACHABLE = discovered & connected; DISTANT? treat discovered too.
+        if okT and (nodeType == "CURRENT" or nodeType == "REACHABLE" or nodeType == "DISTANT") then
+            local rawName = nil
+            if type(TaxiNodeName) == "function" then
+                local okN, n = pcall(TaxiNodeName, i)
+                if okN then rawName = n end
+            end
+            if type(rawName) == "string" and rawName ~= "" then
+                if self:MarkKnownNodeName(rawName, faction) then changed = true end
+                if nodeType == "CURRENT" then
+                    current = { name = rawName, index = i }
+                end
+            end
+        end
+    end
+    if count > 0 and not f.scanned then
+        f.scanned = true
+        changed = true
+    end
+    if current then
+        -- The flight master we are talking to is unlocked: mark nearest FP on the player's map.
+        local mapID, px, py = ZC.QuestData:GetPlayerMapAndPos()
+        local matched = false
+        local node = ZC.SecretsData:MatchFlightNodeByName(current.name, faction, mapID)
+        if node then
+            local list = ZC.QuestData:GetFlightMastersForZone(node.mapID, faction)
+            for i = 1, #list do
+                if list[i].key == node.key or (node.npcID and list[i].npcID == node.npcID) then
+                    self:MarkKnownFlightPoint(list[i])
+                    matched = true
+                end
+            end
+            f.keys[node.key] = true
+        end
+        if not matched and mapID and px and py then
+            local list = ZC.QuestData:GetFlightMastersForZone(mapID, faction)
+            local best, bestD = nil, 150 -- yards
+            for i = 1, #list do
+                local d = ZC.Router:DistanceYards(mapID, px, py, list[i].x, list[i].y)
+                if d < bestD then bestD, best = d, list[i] end
+            end
+            if best then self:MarkKnownFlightPoint(best) end
+        end
+        changed = true
+    end
+    f.lastScan = time and time() or nil
+    return changed, current
+end
+
+-- Intra-zone flight suggestion for the next stop.
+-- Rules: next stop > 900 yds away; an unlocked FP within 350 yds of the player; another
+-- unlocked FP in the same zone much closer to the stop, saving > 600 yds of overland travel.
+function Flights:SuggestIntraZoneFlight(mapID, px, py, stop, flightPoints)
+    if not mapID or not px or not py or not stop or type(flightPoints) ~= "table" then return nil end
+    if stop.mapID and stop.mapID ~= mapID then return nil end
+    local R = ZC.Router
+    local direct = R:DistanceYards(mapID, px, py, stop.x, stop.y)
+    if direct <= 900 then return nil end
+    local unlocked = {}
+    for i = 1, #flightPoints do
+        if flightPoints[i].known then unlocked[#unlocked + 1] = flightPoints[i] end
+    end
+    if #unlocked < 2 then return nil end
+
+    local near, nearD = nil, 350
+    for i = 1, #unlocked do
+        local d = R:DistanceYards(mapID, px, py, unlocked[i].x, unlocked[i].y)
+        if d < nearD then nearD, near = d, unlocked[i] end
+    end
+    if not near then return nil end
+
+    local bestDest, bestSave, bestDestD = nil, 600, nil
+    for i = 1, #unlocked do
+        local fp = unlocked[i]
+        if fp ~= near then
+            local dDest = R:DistanceYards(mapID, fp.x, fp.y, stop.x, stop.y)
+            local saving = direct - (nearD + dDest)
+            if saving > bestSave and dDest < direct then
+                bestSave, bestDest, bestDestD = saving, fp, dDest
+            end
+        end
+    end
+    if not bestDest then return nil end
+    return {
+        from = near,
+        to = bestDest,
+        saving = bestSave,
+        direct = direct,
+        text = "Fly via " .. (near.hubName or near.npcName or "Flight Master") .. " -> " .. (bestDest.hubName or bestDest.npcName or "Flight Master"),
+    }
+end
+
+
+---------------------------------------------------------------------------
+-- v1.2.0 Party Sync (opt-in, off by default). Logic lives here so no new
+-- files are needed; Core.lua drives it.
+---------------------------------------------------------------------------
+local Sync = {}
+ZC.Sync = Sync
+
+Sync.PREFIX = "ZCLEAR"
+Sync.peers = {}          -- [shortName] = { active = {}, completed = {}, zone = n, level = n, lastSeen = t, off = bool }
+Sync.queue = {}
+Sync.lastSend = 0
+Sync.MIN_INTERVAL = 0.30
+Sync.BROADCAST_GAP = 2.0
+Sync.lastBroadcastAt = -100
+Sync.seq = 0
+
+local function Now()
+    return (GetTime and GetTime()) or os.time()
+end
+Sync.Now = Now
+
+function Sync.ShortName(name)
+    if type(name) ~= "string" then return nil end
+    local s = name:match("^([^%-]+)") or name
+    return s
+end
+
+function Sync.IsEnabled()
+    return ZoneClearerDB and ZoneClearerDB.syncGroup == true
+end
+
+function Sync.InPartyNotRaid()
+    local raid = false
+    if IsInRaid then raid = IsInRaid() and true or false end
+    if raid then return false end
+    if IsInGroup then return IsInGroup() and true or false end
+    return false
+end
+
+function Sync.Register()
+    if Sync.registered then return end
+    local reg = (C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix) or RegisterAddonMessagePrefix
+    if reg then
+        pcall(reg, Sync.PREFIX)
+        Sync.registered = true
+    end
+end
+
+local function RawSend(msg)
+    local send = (C_ChatInfo and C_ChatInfo.SendAddonMessage) or SendAddonMessage
+    if not send then return false end
+    local ok = pcall(send, Sync.PREFIX, msg, "PARTY")
+    return ok
+end
+
+function Sync.Enqueue(msg)
+    if type(msg) ~= "string" then return end
+    if #msg > 250 then return end
+    Sync.queue[#Sync.queue + 1] = msg
+end
+
+-- Send queued messages, respecting the ~2s throttle. Returns true if more remain.
+function Sync.Pump()
+    if Sync.deferredBroadcast and (Now() - Sync.lastBroadcastAt) >= Sync.BROADCAST_GAP then
+        local d = Sync.deferredBroadcast
+        Sync.deferredBroadcast = nil
+        Sync.BroadcastState(d.zoneId, d.active, d.completed, d.level)
+    end
+    if #Sync.queue == 0 then return false end
+    if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then
+        Sync.queue = {}
+        return false
+    end
+    local t = Now()
+    if t - Sync.lastSend < Sync.MIN_INTERVAL then return true end
+    local msg = table.remove(Sync.queue, 1)
+    RawSend(msg)
+    Sync.lastSend = t
+    return #Sync.queue > 0
+end
+
+local function SortedKeys(set)
+    local out = {}
+    for k in pairs(set or {}) do out[#out + 1] = k end
+    table.sort(out)
+    return out
+end
+
+local function ChunkIds(kind, seq, ids)
+    local msgs = {}
+    local cur = ""
+    for _, id in ipairs(ids) do
+        local piece = tostring(id)
+        local candidate = (cur == "") and piece or (cur .. "," .. piece)
+        if #("1|" .. kind .. "|" .. seq .. "|" .. candidate) > 240 then
+            if cur ~= "" then msgs[#msgs + 1] = "1|" .. kind .. "|" .. seq .. "|" .. cur end
+            cur = piece
+        else
+            cur = candidate
+        end
+    end
+    msgs[#msgs + 1] = "1|" .. kind .. "|" .. seq .. "|" .. cur
+    return msgs
+end
+
+-- Broadcast my state for the target zone.
+function Sync.BroadcastState(zoneId, activeSet, completedSet, level)
+    if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return end
+    local t = Now()
+    if t - Sync.lastBroadcastAt < Sync.BROADCAST_GAP then
+        Sync.deferredBroadcast = { zoneId = zoneId, active = activeSet, completed = completedSet, level = level }
+        return
+    end
+    Sync.lastBroadcastAt = t
+    Sync.deferredBroadcast = nil
+    Sync.queue = {}
+    Sync.seq = Sync.seq + 1
+    local seq = Sync.seq
+    Sync.Enqueue("1|H|" .. tostring(zoneId or 0) .. "|" .. tostring(level or 0) .. "|" .. tostring(seq))
+    for _, m in ipairs(ChunkIds("A", seq, SortedKeys(activeSet))) do Sync.Enqueue(m) end
+    for _, m in ipairs(ChunkIds("C", seq, SortedKeys(completedSet))) do Sync.Enqueue(m) end
+    Sync.Enqueue("1|E|" .. tostring(seq))
+end
+
+function Sync.BroadcastOff()
+    if Sync.InPartyNotRaid() then
+        RawSend("1|O")
+    end
+    Sync.queue = {}
+end
+
+function Sync.RequestPing()
+    if Sync.IsEnabled() and Sync.InPartyNotRaid() then
+        Sync.Enqueue("1|P")
+    end
+end
+
+-- Build my active/completed sets for a zone from the last scan.
+function Sync.BuildMySets(scan)
+    local active, completed = {}, {}
+    if not scan then return active, completed end
+    for _, st in ipairs(scan.stops or {}) do
+        -- nothing
+    end
+    if scan.syncActive then for q in pairs(scan.syncActive) do active[q] = true end end
+    if scan.syncCompleted then for q in pairs(scan.syncCompleted) do completed[q] = true end end
+    return active, completed
+end
+
+local function ParseIds(s, into)
+    if type(s) ~= "string" then return end
+    for id in string.gmatch(s, "([^,]+)") do
+        local n = tonumber(id)
+        if n then into[n] = true end
+    end
+end
+
+-- Handle an incoming addon message. Returns "refresh" if peer state changed.
+function Sync.OnMessage(prefix, msg, channel, sender)
+    if prefix ~= Sync.PREFIX or type(msg) ~= "string" then return nil end
+    if channel and channel ~= "PARTY" then return nil end
+    local me = Sync.ShortName(UnitName and UnitName("player") or "")
+    local from = Sync.ShortName(sender)
+    if not from or from == me then return nil end
+    local parts = {}
+    for p in string.gmatch(msg .. "|", "(.-)|") do parts[#parts + 1] = p end
+    if parts[1] ~= "1" then return nil end
+    local kind = parts[2]
+    local peer = Sync.peers[from]
+
+    if kind == "O" then
+        if peer then Sync.peers[from] = nil end
+        return "refresh"
+    end
+    if not Sync.IsEnabled() then return nil end
+    if kind == "P" then
+        return "ping"
+    end
+    if kind == "H" then
+        Sync.peers[from] = Sync.peers[from] or {}
+        peer = Sync.peers[from]
+        peer.pendingZone = tonumber(parts[3])
+        peer.level = tonumber(parts[4])
+        peer.pendingSeq = parts[5]
+        peer.pendingActive = {}
+        peer.pendingCompleted = {}
+        peer.lastSeen = Now()
+        return nil
+    end
+    if not peer then return nil end
+    if kind == "A" and parts[4] and parts[3] == peer.pendingSeq then
+        ParseIds(parts[4], peer.pendingActive or {})
+        return nil
+    end
+    if kind == "C" and parts[4] and parts[3] == peer.pendingSeq then
+        ParseIds(parts[4], peer.pendingCompleted or {})
+        return nil
+    end
+    if kind == "E" and parts[3] == peer.pendingSeq then
+        peer.zone = peer.pendingZone
+        peer.active = peer.pendingActive or {}
+        peer.completed = peer.pendingCompleted or {}
+        peer.lastSeen = Now()
+        peer.pendingActive, peer.pendingCompleted, peer.pendingSeq = nil, nil, nil
+        return "refresh"
+    end
+    return nil
+end
+
+-- Drop peers that are no longer in the party.
+function Sync.PruneNotInGroup()
+    if not Sync.InPartyNotRaid() then
+        Sync.peers = {}
+        return
+    end
+    local present = {}
+    local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
+    for i = 1, n do
+        local nm = UnitName and UnitName("party" .. i)
+        if nm then present[Sync.ShortName(nm)] = true end
+    end
+    for name in pairs(Sync.peers) do
+        if not present[name] then Sync.peers[name] = nil end
+    end
+end
+
+-- Peers synced in the given zone.
+function Sync.GetPeersInZone(zoneId)
+    local out = {}
+    if not Sync.IsEnabled() then return out end
+    for name, p in pairs(Sync.peers) do
+        if p.zone and zoneId and p.zone == zoneId then
+            out[#out + 1] = { name = name, active = p.active or {}, completed = p.completed or {} }
+        end
+    end
+    table.sort(out, function(a, b) return a.name < b.name end)
+    return out
+end
+
+function Sync.PeerCount()
+    local n = 0
+    for _ in pairs(Sync.peers) do n = n + 1 end
+    return n
+end

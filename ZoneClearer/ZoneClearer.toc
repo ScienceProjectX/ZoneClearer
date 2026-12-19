@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: |cFFFFD100ZoneClearer|r
+## Notes: Zone completion router, shortest-path waypoint arrow, flight points, and WoW: Forever library books & secrets tracker.
+## Author: Stellar
+## Version: 1.2.0
+## Dependencies: QuestieDB
+## OptionalDeps: Questie
+## SavedVariablesPerCharacter: ZoneClearerDB
+
+SecretsData.lua
+QuestData.lua
+Router.lua
+Arrow.lua
+UI.lua
+Core.lua
