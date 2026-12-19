@@ -230,7 +230,7 @@ function UI:CreateTracker()
     local shareBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     shareBtn:SetSize(72, 18)
     shareBtn:SetPoint("RIGHT", f, "RIGHT", -12, 0)
-    shareBtn:SetPoint("TOP", partyStatus, "TOP", 0, 2)
+    shareBtn:SetPoint("TOP", self.cbSync, "BOTTOM", 0, -1)
     shareBtn:SetText("Share (0)")
     shareBtn:SetScript("OnClick", function()
         if ZC.Sync and ZC.Sync.ShareMissingQuests then
@@ -450,18 +450,24 @@ function UI:UpdateShareButton(statusText)
         local ok, peers = pcall(ZC.Sync.SyncedPeers)
         show = ok and type(peers) == "table" and #peers > 0
     end
+    local rightInset = -14
     if not show then
         b:Hide()
-        self.partyStatus:SetPoint("RIGHT", self.tracker, "RIGHT", -14, 0)
-        return
+    else
+        rightInset = -88
     end
+    -- Anchor the status text to the tracker only, never to the Share button
+    -- (the button is positioned from the checkbox, so anchoring both ways is circular).
+    self.partyStatus:ClearAllPoints()
+    self.partyStatus:SetPoint("TOPLEFT", self.cbSync, "BOTTOMLEFT", 2, -3)
+    self.partyStatus:SetPoint("RIGHT", self.tracker, "RIGHT", rightInset, 0)
+    if not show then return end
     local n = 0
     local ok, list = pcall(ZC.Sync.GetShareableQuests)
     if ok and type(list) == "table" then n = #list end
     b:SetText("Share (" .. n .. ")")
     if n > 0 then b:Enable() else b:Disable() end
     b:Show()
-    self.partyStatus:SetPoint("RIGHT", b, "LEFT", -4, 0)
 end
 
 function UI:SetPartyStatus(text)
