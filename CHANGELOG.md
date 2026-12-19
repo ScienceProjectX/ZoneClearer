@@ -1,0 +1,99 @@
+# Changelog
+
+All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
+
+## v1.6.1
+
+- Library books and secrets that are in your bags now count as collected, so the route no longer sends you back to their spawn point. Bags are checked by item name and by item ID.
+- Bag changes (`BAG_UPDATE_DELAYED`) refresh the route.
+
+## v1.6.0
+
+- New **Dungeon/Raid** checkbox (off by default) controls dungeon and raid quests.
+- **Group/Elite** now controls only open-world group and elite quests. Previously it checked a quest flag that no quest uses, so it filtered nothing.
+- While you are inside the current objective area, the arrow becomes a pulsing emerald ring labeled "In area".
+
+## v1.5.0
+
+- Left-click a Next Stops row to focus the arrow on that stop; click it again to unpin. The focused row shows a `[PIN]` tag.
+- Nearby notice and soft chime when you come within 60 yards of an uncollected book or secret, with a 5-minute cooldown per entry.
+- When a zone is cleared, a "Zone Cleared!" banner suggests up to 4 next zones for your level. Click one to switch.
+- A `-` / `+` button on the title bar collapses the tracker to its title and progress bars. The state is saved per character.
+
+## v1.4.3
+
+- The waypoint arrow hides automatically inside instances and returns when you leave.
+- README updated.
+
+## v1.4.2
+
+- Custom ZoneClearer icon on the minimap button.
+
+## v1.4.1
+
+- The minimap button now sits on the outer gold rim of WoW: Forever's larger minimap instead of inside the map. Its distance follows the minimap size.
+- Centered the icon inside the gold ring.
+
+## v1.4.0
+
+- Added a classic draggable minimap button. Left-click toggles the tracker, right-click toggles the zone checklist, Shift-click toggles the compass arrow, and dragging moves it around the minimap.
+- `/zc minimap` hides or shows the button.
+
+## v1.3.1
+
+- Fixed a UI error caused by the Party Sync status text and the Share button being anchored to each other.
+
+## v1.3.0
+
+- Fixed a malformed string pattern error in the party leader's target broadcast.
+- Added party quest sharing: a `Share (N)` button on the Party Sync row, `/zc share`, and automatic sharing when you pick up a pushable quest a synced party member is missing.
+
+## v1.2.5
+
+- Party route sync uses canonical stop IDs, so pickup, objective, turn-in, and party catch-up stages of the same quest match between party members.
+- The route leader broadcasts its exact #1 target. Followers put that stop first, and show the leader's stop at the leader's coordinates if they don't have it.
+- Leader route broadcasts include up to 15 stops.
+
+## v1.2.4
+
+- Fixed the arrow switching to "Travel to <zone>" and freezing at cave entrances, where the game reports the continent map instead of the zone.
+- Here and automatic zone detection no longer replace the locked zone with a continent map.
+
+## v1.2.3
+
+- Fixed the Outbound / Leaving Zone section clipping into the footer.
+- Fixed a startup error caused by a call to a renamed sync function.
+- Diagnostics escape `|` so packet tags display literally.
+
+## v1.2.2
+
+- Fixed party sync never linking: WoW: Forever reports two-word character names in addon messages, while `UnitName` returns only the first word. The addon treated its own messages as a partner's and dropped the real partner from the roster.
+- Self and party checks now use the player GUID when available, then the full name, then the first word.
+- Throttled sends are retried instead of dropped, outgoing messages are paced, and ping replies are rate-limited.
+
+## v1.2.1
+
+- Fixed party sync staying on "waiting for group...".
+- Sync links up whether Sync Group was enabled before or after joining the party.
+- Shared leader-locked routing: the route leader broadcasts the route order so party members' next stop and arrow match.
+- Leaving the party clears peer state and returns to solo routing. Sync Group while not in a party shows standby.
+
+## v1.2.0
+
+- Shortened the Flight Points label so it no longer runs past the right border.
+- Added opt-in **Sync Group** (off by default, per character) to share zone progress with party members.
+- Added the `/zc bug` diagnostics popup.
+
+## v1.1.0
+
+- Added Flight Master tracking and flight-point routing, including an intra-zone flight suggestion on the arrow.
+- Added the Outbound / Leaving Zone section for turn-ins and breadcrumbs that lead out of the zone.
+- Reworked the tracker layout so content stacks top-down and the footer never overlaps it.
+- Deduplicated library books that have more than one copy.
+
+## v1.0.0
+
+- First release: pick or lock a zone and route through its remaining quests, library books, and secrets in shortest-path order.
+- Built-in waypoint arrow and compact tracker, plus a zone checklist.
+- Quest awareness for completed, active, and eligible quests, respecting faction, race, class, and prerequisites, with quest-log slot tracking.
+- Requires QuestieDB.

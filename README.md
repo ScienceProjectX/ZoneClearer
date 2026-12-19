@@ -54,6 +54,10 @@ Alternatively, download `ZoneClearer-vX.Y.Z-forever.zip` from the [Releases](htt
 | `/zc refresh` | Rebuild the route |
 | `/zc reset` | Reset window positions |
 
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
