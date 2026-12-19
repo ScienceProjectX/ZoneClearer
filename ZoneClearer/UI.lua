@@ -1265,10 +1265,10 @@ function UI:CreateMinimapButton()
     b:SetMovable(true)
 
     local icon = b:CreateTexture(nil, "BACKGROUND")
-    icon:SetTexture("Interface\\Icons\\INV_Misc_Map_01")
-    icon:SetSize(17, 17)
-    icon:SetPoint("TOPLEFT", b, "TOPLEFT", 7, -6)
-    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    icon:SetTexture("Interface\\AddOns\\ZoneClearer\\ZoneClearerIcon")
+    icon:SetSize(20, 20)
+    icon:SetPoint("TOPLEFT", b, "TOPLEFT", 6, -6)
+    icon:SetTexCoord(0, 1, 0, 1)
     b.icon = icon
 
     local border = b:CreateTexture(nil, "OVERLAY")
