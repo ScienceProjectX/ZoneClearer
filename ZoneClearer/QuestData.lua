@@ -850,7 +850,7 @@ function QuestData:GetPlayerRepValue(factionID)
 end
 
 -- v1.7.0 battleground / PvP quest sorts in QuestieDB: 3277 Warsong Gulch, 3358 Arathi Basin, 2597 Alterac Valley.
-QuestData.BATTLEGROUND_SORTS = { [3277] = true, [3358] = true, [2597] = true }
+QuestData.BATTLEGROUND_SORTS = { [3277] = true, [3358] = true, [2597] = true, [16606] = true }  -- WSG, AB, AV, Darkspear Islands
 
 function QuestData:IsBattlegroundQuest(questID)
     local zos = _G.QuestDB and _G.QuestDB.Get and _G.QuestDB.Get(questID, "zoneOrSort")
@@ -903,6 +903,24 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
         end
     end
 
+    -- v1.7.1: daily quests (questFlags DAILY bit 4096; none in the current QuestieDB, kept for safety)
+    -- and hidden/placeholder quests (questFlags 1024, or names starting with <NYI> / DND).
+    do
+        local qf = _G.QuestDB.Get(questID, "questFlags") or 0
+        if type(qf) == "number" then
+            if math.floor(qf / 4096) % 2 == 1 then return false end
+            if math.floor(qf / 1024) % 2 == 1 then return false end
+        end
+        local nm = _G.QuestDB.Get(questID, "name")
+        if type(nm) == "string" and (nm:find("^<NYI>") or nm:find("^DND")) then return false end
+    end
+
+    -- v1.7.1: max-level cutoff (QuestieDB field used by PvP brackets, e.g. Battle of Warsong Gulch 10-19).
+    if not (activeLog and activeLog[questID]) then
+        local maxLvl = _G.QuestDB.Get(questID, "requiredMaxLevel")
+        if type(maxLvl) == "number" and maxLvl > 0 and ctx.level > maxLvl then return false end
+    end
+
     local questFlags = _G.QuestDB.Get(questID, "questFlags") or 0
     local zos = _G.QuestDB.Get(questID, "zoneOrSort") or 0
     if zos < 0 and (zos <= -364 or zos == -22) then
@@ -945,6 +963,22 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
     local nextQ = _G.QuestDB.Get(questID, "nextQuestInChain")
     if type(nextQ) == "number" and nextQ > 0 then
         if self:IsQuestCompleted(nextQ) or activeLog[nextQ] then return false end
+    end
+
+    -- v1.7.1: availability windows from QuestieDB.
+    local untilQ = _G.QuestDB.Get(questID, "availableUntilCompleted")
+    if type(untilQ) == "number" and untilQ > 0 and self:IsQuestCompleted(untilQ) then return false end
+    local disQ = _G.QuestDB.Get(questID, "disabledByQuest")
+    if type(disQ) == "number" and disQ > 0 and activeLog and activeLog[disQ] then return false end
+    local startQ = _G.QuestDB.Get(questID, "availableStartingWith")
+    if type(startQ) == "number" and startQ > 0 then
+        if not (self:IsQuestCompleted(startQ) or (activeLog and activeLog[startQ])) then return false end
+    end
+
+    -- v1.7.1: breadcrumb quest whose target quest is already completed or active is locked out.
+    local bcFor = _G.QuestDB.Get(questID, "breadcrumbForQuestId")
+    if type(bcFor) == "number" and bcFor > 0 then
+        if self:IsQuestCompleted(bcFor) or (activeLog and activeLog[bcFor]) then return false end
     end
 
     local parentQ = _G.QuestDB.Get(questID, "parentQuest")

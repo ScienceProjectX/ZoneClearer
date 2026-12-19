@@ -2,6 +2,14 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.1
+
+- Daily quests (questFlags daily bit) and hidden or placeholder quests (hidden flag, or names starting with <NYI> or DND) are no longer suggested.
+- Quests with a maximum level requirement are hidden when your level is above it, unless the quest is already in your quest log.
+- Breadcrumb quests are hidden when the quest they lead to (breadcrumbForQuestId) is completed or active.
+- Added availability windows from the quest database: availableUntilCompleted, disabledByQuest, and availableStartingWith.
+- Darkspear Islands PvP quests now follow the Dungeon/Raid/PvP checkbox, like the other battleground quests.
+
 ## v1.7.0
 
 - Profession quests are hidden when you have not learned the required profession or your skill is below the requirement in the quest database (for example Root Samples needs Herbalism). Quests already in your quest log are still routed.
