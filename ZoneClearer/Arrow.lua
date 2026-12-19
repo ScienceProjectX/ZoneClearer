@@ -63,11 +63,7 @@ function Arrow:Create()
 
     f:SetScript("OnMouseUp", function(_, button)
         if button == "RightButton" and Arrow.currentStop then
-            if Arrow.currentStop.secretEntry then
-                ZC:ToggleSecretCollected(Arrow.currentStop.secretEntry)
-            else
-                ZC:SkipStop(Arrow.currentStop)
-            end
+            ZC:SkipStop(Arrow.currentStop)
         end
     end)
 
@@ -86,7 +82,7 @@ function Arrow:Create()
             GameTooltip:AddLine(Arrow.flightHint, 0.45, 0.9, 0.85, true)
         end
         if Arrow.currentStop.secretEntry then
-            GameTooltip:AddLine("Right-click: Mark Book/Secret Found | Drag: Move", 0.55, 0.9, 0.55)
+            GameTooltip:AddLine("Right-click: Skip this stop | Drag: Move", 0.55, 0.9, 0.55)
         elseif Arrow.currentStop.kind == "FLIGHT" then
             GameTooltip:AddLine("Right-click: Skip this flight point | Drag: Move", 0.7, 0.7, 0.7)
         else

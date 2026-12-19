@@ -337,11 +337,8 @@ function UI:CreateTracker()
             local stop = selfRow.stop
             if not stop then return end
             if button == "RightButton" then
-                if stop.secretEntry then
-                    ZC:ToggleSecretCollected(stop.secretEntry)
-                else
-                    ZC:SkipStop(stop)
-                end
+                -- v1.6.2: right-click skips any stop, including books/secrets. Marking found stays in the Checklist.
+                ZC:SkipStop(stop)
             else
                 ZC:PinStop(stop)
             end
@@ -363,7 +360,7 @@ function UI:CreateTracker()
             end
             GameTooltip:AddLine(string.format("Coords: (%.1f, %.1f)", stop.x or 0, stop.y or 0), 0.7, 0.7, 0.7)
             if stop.secretEntry then
-                GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Mark Found", 0.55, 0.9, 0.55)
+                GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Skip", 0.55, 0.9, 0.55)
             else
                 GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Skip", 0.7, 0.7, 0.7)
             end

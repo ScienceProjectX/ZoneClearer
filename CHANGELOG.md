@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.6.2
+
+- Right-clicking a Library Book or Secret in Next Stops (or on the arrow) now skips it instead of marking it found, so it appears in `Restore Skipped (N)` and comes back when skipped stops are restored. Marking a book or secret found stays available in the Checklist.
+- A book or secret that was right-clicked before this version was saved as found; unmark it with the Checklist's Found button if it should come back.
+
 ## v1.6.1
 
 - Library books and secrets that are in your bags now count as collected, so the route no longer sends you back to their spawn point. Bags are checked by item name and by item ID.
