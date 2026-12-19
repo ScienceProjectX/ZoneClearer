@@ -826,16 +826,86 @@ QuestData.SKILL_NAMES = {
 }
 
 -- Returns the player's rank in a skill line, 0 if the skill is not learned, or nil if it cannot be read.
-function QuestData:GetPlayerSkillRank(skillID)
-    local want = self.SKILL_NAMES[skillID]
+-- v1.7.2: WoW: Forever replaced the global skill line API with C_SkillInfo (Questie does the same in
+-- QuestieCompat). C_SkillInfo.GetSkillLineInfo(index) returns a table {name, isHeader, isCollapsed, rank, skillID}.
+-- Classic globals are used only when C_SkillInfo is absent.
+local function ScanCSkillInfo(skillID, want)
+    local csi = _G.C_SkillInfo
+    -- Collapsed headers hide the skills under them. Expand back to front like Questie, because
+    -- expanding a header adds lines after it and shifts later indices.
+    local canExpand = type(csi.ExpandSkillHeader) == "function"
+    if canExpand then
+        local okN, n = pcall(csi.GetNumSkillLines)
+        if okN and type(n) == "number" then
+            for i = n, 1, -1 do
+                local ok, info = pcall(csi.GetSkillLineInfo, i)
+                if ok and type(info) == "table" and info.isHeader and info.isCollapsed then
+                    pcall(csi.ExpandSkillHeader, i)
+                end
+            end
+        end
+    end
+    local okN, n = pcall(csi.GetNumSkillLines)
+    if not okN or type(n) ~= "number" then return nil end
+    local unreadCollapsed = false
+    local sawEntry = false
+    for i = 1, n do
+        local ok, info = pcall(csi.GetSkillLineInfo, i)
+        if ok and type(info) == "table" then
+            sawEntry = true
+            if info.isHeader then
+                if info.isCollapsed then unreadCollapsed = true end
+            else
+                local id = tonumber(info.skillID)
+                if (id and id == skillID) or (not id and want and info.name == want) then
+                    return tonumber(info.rank) or 0
+                end
+            end
+        end
+    end
+    if not sawEntry then return nil end
+    -- A collapsed header we could not open may hide the profession: unknown, not "not learned".
+    if unreadCollapsed then return nil end
+    return 0
+end
+
+local function ScanClassicSkills(skillID, want)
     if not want or type(GetNumSkillLines) ~= "function" or type(GetSkillLineInfo) ~= "function" then return nil end
+    -- Classic: GetSkillLineInfo returns name, isHeader, isExpanded, rank. ExpandSkillHeader(0) opens all.
+    if type(ExpandSkillHeader) == "function" then
+        local okN, n = pcall(GetNumSkillLines)
+        if okN and type(n) == "number" then
+            for i = 1, n do
+                local ok, _, isHeader, isExpanded = pcall(GetSkillLineInfo, i)
+                if ok and isHeader and not isExpanded then pcall(ExpandSkillHeader, 0); break end
+            end
+        end
+    end
     local okN, n = pcall(GetNumSkillLines)
     if not okN or type(n) ~= "number" then return nil end
+    local unreadCollapsed = false
     for i = 1, n do
-        local ok, name, isHeader, _, rank = pcall(GetSkillLineInfo, i)
-        if ok and not isHeader and name == want then return tonumber(rank) or 0 end
+        local ok, name, isHeader, isExpanded, rank = pcall(GetSkillLineInfo, i)
+        if ok then
+            if isHeader then
+                if not isExpanded then unreadCollapsed = true end
+            elseif name == want then
+                return tonumber(rank) or 0
+            end
+        end
     end
+    if unreadCollapsed then return nil end
     return 0
+end
+
+function QuestData:GetPlayerSkillRank(skillID)
+    if type(skillID) ~= "number" then return nil end
+    local want = self.SKILL_NAMES[skillID]
+    local csi = _G.C_SkillInfo
+    if type(csi) == "table" and type(csi.GetNumSkillLines) == "function" and type(csi.GetSkillLineInfo) == "function" then
+        return ScanCSkillInfo(skillID, want)
+    end
+    return ScanClassicSkills(skillID, want)
 end
 
 -- v1.7.0 reputation gate. QuestieDB requiredMinRep / requiredMaxRep = {factionID, value}.

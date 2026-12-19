@@ -2,7 +2,7 @@
 ## Title: |cFFFFD100ZoneClearer|r
 ## Notes: Zone completion router, shortest-path waypoint arrow, flight points, and WoW: Forever library books & secrets tracker.
 ## Author: Stellar
-## Version: 1.7.1
+## Version: 1.7.2
 ## Dependencies: QuestieDB
 ## OptionalDeps: Questie
 ## SavedVariablesPerCharacter: ZoneClearerDB

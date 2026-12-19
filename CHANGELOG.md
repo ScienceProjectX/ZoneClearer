@@ -2,6 +2,13 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.2
+
+- Fixed the profession filter on WoW: Forever. Forever replaced the global skill line functions with C_SkillInfo, so v1.7.0 and v1.7.1 could not read your professions and kept showing profession quests such as Root Samples (Herbalism).
+- Professions are now read through C_SkillInfo, matched by skill ID. The classic skill functions are used only when C_SkillInfo is not available.
+- Collapsed profession headers are expanded before reading, the same way Questie does it. If a header is collapsed and cannot be expanded, the profession counts as unknown and the quest stays visible.
+- Quests already in your quest log are still routed, even if they need a profession you do not have.
+
 ## v1.7.1
 
 - Daily quests (questFlags daily bit) and hidden or placeholder quests (hidden flag, or names starting with <NYI> or DND) are no longer suggested.
