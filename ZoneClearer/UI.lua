@@ -1005,7 +1005,7 @@ function UI:BuildDiagnosticsText()
         add("Sync peers: " .. (#peers > 0 and table.concat(peers, ", ") or "none"))
         add("In party (not raid): " .. (ZC.Sync.InPartyNotRaid() and "yes" or "no"))
         local st = ZC.Sync.stats or {}
-        add(string.format("Sync TX/RX: %d/%d  send failures: %d  registered: %s", st.tx or 0, st.rx or 0, st.txFail or 0, tostring(ZC.Sync.registered)))
+        add(string.format("Sync TX/RX: %d/%d  send failures: %d  retries: %d  own echoes ignored: %d  registered: %s", st.tx or 0, st.rx or 0, st.txFail or 0, st.retries or 0, st.rxSelf or 0, tostring(ZC.Sync.registered)))
         add("Last TX: " .. tostring(st.lastTx or "-"))
         add("Last RX: " .. tostring(st.lastRx or "-") .. " from " .. tostring(st.lastRxFrom or "-"))
         add("Last sync error: " .. tostring(st.lastError or "none"))

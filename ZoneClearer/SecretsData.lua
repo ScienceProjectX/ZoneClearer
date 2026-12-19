@@ -478,7 +478,10 @@ Sync.VERSION = "2"
 Sync.peers = {}           -- [shortName] = { zone, level, leader, active, completed, lastSeen }
 Sync.queue = {}           -- outgoing messages { msg, channel }
 Sync.lastSend = 0
-Sync.MIN_INTERVAL = 0.30  -- spacing between individual addon messages
+Sync.MIN_INTERVAL = 0.50  -- spacing between individual addon messages
+Sync.THROTTLE_BACKOFF = 1.5
+Sync.MAX_RETRIES = 3
+Sync.backoffUntil = 0
 Sync.seq = 0
 Sync.routeSeq = 0
 Sync.leaderRoute = nil    -- { from, zone, keys = {...}, seq }
@@ -523,6 +526,45 @@ end
 
 function Sync.MyName()
     return Sync.ShortName(UnitName and UnitName("player") or nil) or ""
+end
+
+-- v1.2.2: WoW: Forever uses two-word character names ("Stellar Taygar"), while
+-- UnitName() may return only the first word. Compare GUID first, then full name,
+-- then first word.
+function Sync.FirstWord(name)
+    local s = Sync.ShortName(name)
+    if not s then return nil end
+    return s:match("^([^%s]+)") or s
+end
+
+function Sync.DisplayName(name)
+    return Sync.FirstWord(name) or tostring(name or "")
+end
+
+function Sync.MyGUID()
+    if UnitGUID then
+        local ok, g = pcall(UnitGUID, "player")
+        if ok and type(g) == "string" and not IsSecret(g) then return g end
+    end
+    return nil
+end
+
+function Sync.NamesMatch(a, b)
+    local fa, fb = Sync.ShortName(a), Sync.ShortName(b)
+    if not fa or not fb then return false end
+    if fa == fb then return true end
+    return Sync.FirstWord(fa) == Sync.FirstWord(fb)
+end
+
+-- Is this sender me? guid is optional (present in v1.2.2 PING/H packets).
+function Sync.IsSelf(sender, guid)
+    local mine = Sync.MyGUID()
+    if guid and guid ~= "" and mine and guid == mine then return true end
+    if guid and guid ~= "" and mine and guid ~= mine then
+        -- Different GUID: definitely not me, unless names say otherwise? Trust GUID.
+        return false
+    end
+    return Sync.NamesMatch(sender, UnitName and UnitName("player") or nil)
 end
 
 function Sync.IsEnabled()
@@ -577,11 +619,12 @@ function Sync.Register()
     end
 end
 
+-- Returns "ok", "throttle", or "fail".
 local function RawSend(msg, channel)
     local send = (C_ChatInfo and C_ChatInfo.SendAddonMessage) or SendAddonMessage
     if not send then
         Sync.stats.lastError = "no SendAddonMessage"
-        return false
+        return "fail"
     end
     channel = channel or Sync.Channel()
     local ok, res = pcall(send, Sync.PREFIX, msg, channel)
@@ -589,25 +632,21 @@ local function RawSend(msg, channel)
         Sync.stats.txFail = Sync.stats.txFail + 1
         Sync.stats.lastError = "send: " .. tostring(res)
         Log("TX error " .. tostring(res))
-        return false
+        return "fail"
     end
     if res == false or (type(res) == "number" and res ~= 0) then
         Sync.stats.txFail = Sync.stats.txFail + 1
         Sync.stats.lastError = "send result " .. tostring(res) .. " (" .. channel .. ")"
-        -- Retry on the other party channel once.
-        local alt = (channel == "PARTY") and "INSTANCE_CHAT" or "PARTY"
-        local ok2, res2 = pcall(send, Sync.PREFIX, msg, alt)
-        if ok2 and not (res2 == false or (type(res2) == "number" and res2 ~= 0)) then
-            Sync.stats.tx = Sync.stats.tx + 1
-            Sync.stats.lastTx = msg
-            return true
+        if res == 3 then
+            Log("TX throttled " .. msg:sub(1, 24))
+            return "throttle"
         end
         Log("TX failed " .. tostring(res) .. " " .. msg:sub(1, 24))
-        return false
+        return "fail"
     end
     Sync.stats.tx = Sync.stats.tx + 1
     Sync.stats.lastTx = msg
-    return true
+    return "ok"
 end
 Sync.RawSend = RawSend
 
@@ -631,10 +670,22 @@ function Sync.Pump()
         return false
     end
     local t = Now()
+    if t < (Sync.backoffUntil or 0) then return true end
     if t - Sync.lastSend < Sync.MIN_INTERVAL then return true end
     local item = table.remove(Sync.queue, 1)
-    RawSend(item.msg)
+    local status = RawSend(item.msg)
     Sync.lastSend = t
+    if status == "throttle" then
+        item.tries = (item.tries or 0) + 1
+        if item.tries <= Sync.MAX_RETRIES then
+            table.insert(Sync.queue, 1, item)
+            Sync.backoffUntil = t + Sync.THROTTLE_BACKOFF
+            Sync.stats.retries = (Sync.stats.retries or 0) + 1
+        else
+            Sync.stats.dropped = (Sync.stats.dropped or 0) + 1
+            Log("TX dropped after retries " .. item.msg:sub(1, 24))
+        end
+    end
     return #Sync.queue > 0
 end
 
@@ -681,7 +732,7 @@ function Sync.BroadcastState(zoneId, activeSet, completedSet, level, force)
     Sync.seq = Sync.seq + 1
     local seq = Sync.seq
     local leader = Sync.ImGroupLeader() and 1 or 0
-    local msgs = { "2|H|" .. tostring(zoneId or 0) .. "|" .. tostring(level or 0) .. "|" .. tostring(seq) .. "|" .. leader }
+    local msgs = { "2|H|" .. tostring(zoneId or 0) .. "|" .. tostring(level or 0) .. "|" .. tostring(seq) .. "|" .. leader .. "|" .. tostring(Sync.MyGUID() or "") }
     for _, m in ipairs(ChunkList("2|A|" .. seq .. "|", SortedKeys(activeSet))) do msgs[#msgs + 1] = m end
     for _, m in ipairs(ChunkList("2|C|" .. seq .. "|", SortedKeys(completedSet))) do msgs[#msgs + 1] = m end
     msgs[#msgs + 1] = "2|E|" .. seq
@@ -689,10 +740,9 @@ function Sync.BroadcastState(zoneId, activeSet, completedSet, level, force)
         -- Drop older queued state chunks so the reply goes out promptly.
         local keep = {}
         for _, it in ipairs(Sync.queue) do
-            if it.msg:sub(1, 4) == "2|R|" or it.msg == "2|P" then keep[#keep + 1] = it end
+            if it.msg:sub(1, 4) == "2|R|" or it.msg:sub(1, 3) == "2|P" then keep[#keep + 1] = it end
         end
         Sync.queue = keep
-        if DBG then local q={} for _,it in ipairs(keep) do q[#q+1]=it.msg end print("force keep", table.concat(q, ",")) end
         for i = #msgs, 1, -1 do Sync.Enqueue(msgs[i], true) end
     else
         for _, m in ipairs(msgs) do Sync.Enqueue(m) end
@@ -704,7 +754,7 @@ end
 
 function Sync.SendPing(front)
     if Sync.IsEnabled() and Sync.InPartyNotRaid() then
-        Sync.Enqueue("2|P", front)
+        Sync.Enqueue("2|P|" .. tostring(Sync.MyGUID() or ""), front)
         return true
     end
     return false
@@ -768,15 +818,21 @@ function Sync.OnMessage(prefix, msg, channel, sender)
     end
     if prefix ~= Sync.PREFIX or type(msg) ~= "string" then return nil end
     if channel and channel ~= "PARTY" and channel ~= "INSTANCE_CHAT" then return nil end
-    local me = Sync.MyName()
     local from = Sync.ShortName(sender)
-    if not from or from == me then return nil end
+    if not from then return nil end
+    local parts = {}
+    for p in string.gmatch(msg .. "|", "(.-)|") do parts[#parts + 1] = p end
+    local guid = nil
+    if parts[2] == "P" or parts[2] == "PING" then guid = parts[3]
+    elseif parts[2] == "H" then guid = parts[7] end
+    if Sync.IsSelf(sender, guid) then
+        Sync.stats.rxSelf = (Sync.stats.rxSelf or 0) + 1
+        return nil
+    end
     Sync.stats.rx = Sync.stats.rx + 1
     Sync.stats.lastRx = msg
     Sync.stats.lastRxFrom = from
 
-    local parts = {}
-    for p in string.gmatch(msg .. "|", "(.-)|") do parts[#parts + 1] = p end
     if parts[1] ~= "2" and parts[1] ~= "1" then
         Sync.stats.rxOther = Sync.stats.rxOther + 1
         return nil
@@ -792,8 +848,14 @@ function Sync.OnMessage(prefix, msg, channel, sender)
     if not Sync.IsEnabled() then return nil end
     if not Sync.InPartyNotRaid() then return nil end
 
-    if kind == "P" then
+    if kind == "P" or kind == "PING" then
         Log("RX PING from " .. from)
+        Sync.lastPingReply = Sync.lastPingReply or {}
+        local last = Sync.lastPingReply[from]
+        if last and Now() - last < 4 then
+            return nil
+        end
+        Sync.lastPingReply[from] = Now()
         return "ping", from
     end
     if kind == "H" then
@@ -803,6 +865,7 @@ function Sync.OnMessage(prefix, msg, channel, sender)
         peer.level = tonumber(parts[4])
         peer.pendingSeq = parts[5]
         peer.pendingLeader = parts[6] == "1"
+        if parts[7] and parts[7] ~= "" then peer.guid = parts[7] end
         peer.pendingActive = {}
         peer.pendingCompleted = {}
         peer.lastSeen = Now()
@@ -845,25 +908,35 @@ function Sync.OnMessage(prefix, msg, channel, sender)
     return nil
 end
 
--- Names currently in the party (excluding self). Returns set, enumerated(boolean).
-function Sync.RosterNames()
-    local present, found = {}, false
-    local function addUnit(unit)
-        if UnitExists and not UnitExists(unit) then return end
-        local nm = UnitName and UnitName(unit)
-        local s = Sync.ShortName(nm)
-        if s then present[s] = true; found = true end
+-- Party roster units (excluding self).
+function Sync.RosterUnits()
+    local units, found = {}, false
+    for i = 1, 4 do
+        local unit = "party" .. i
+        local exists = true
+        if UnitExists then exists = UnitExists(unit) and true or false end
+        if exists then
+            local nm = UnitName and UnitName(unit)
+            local g = nil
+            if UnitGUID then
+                local ok, gg = pcall(UnitGUID, unit)
+                if ok and type(gg) == "string" and not IsSecret(gg) then g = gg end
+            end
+            if Sync.ShortName(nm) or g then
+                units[#units + 1] = { unit = unit, name = nm, guid = g }
+                found = true
+            end
+        end
     end
-    local n = 0
-    if GetNumSubgroupMembers then n = tonumber(GetNumSubgroupMembers()) or 0 end
-    if n == 0 and GetNumGroupMembers then
-        local g = tonumber(GetNumGroupMembers()) or 0
-        if g > 1 then n = g end
+    return units, found
+end
+
+function Sync.PeerInRoster(key, peer, units)
+    for _, u in ipairs(units) do
+        if peer and peer.guid and u.guid and peer.guid == u.guid then return true end
+        if u.name and Sync.NamesMatch(key, u.name) then return true end
     end
-    if n == 0 and GetNumPartyMembers then n = tonumber(GetNumPartyMembers()) or 0 end
-    if n < 4 then n = 4 end
-    for i = 1, n do addUnit("party" .. i) end
-    return present, found
+    return false
 end
 
 function Sync.PruneNotInGroup()
@@ -871,15 +944,16 @@ function Sync.PruneNotInGroup()
         Sync.ClearAll("not in party")
         return
     end
-    local present, found = Sync.RosterNames()
+    local units, found = Sync.RosterUnits()
     if not found then
         -- Could not read the roster; keep peers rather than wiping them.
         return
     end
-    for name in pairs(Sync.peers) do
-        if not present[name] then
+    for name, peer in pairs(Sync.peers) do
+        if not Sync.PeerInRoster(name, peer, units) then
             Sync.peers[name] = nil
             if Sync.leaderRoute and Sync.leaderRoute.from == name then Sync.leaderRoute = nil end
+            Log("Pruned peer " .. tostring(name))
         end
     end
 end
@@ -889,7 +963,7 @@ function Sync.GetPeersInZone(zoneId)
     if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return out end
     for name, p in pairs(Sync.peers) do
         if p.zone and zoneId and tonumber(p.zone) == tonumber(zoneId) then
-            out[#out + 1] = { name = name, active = p.active or {}, completed = p.completed or {}, leader = p.leader }
+            out[#out + 1] = { name = name, display = Sync.DisplayName(name), active = p.active or {}, completed = p.completed or {}, leader = p.leader, guid = p.guid }
         end
     end
     table.sort(out, function(a, b) return a.name < b.name end)

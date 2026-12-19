@@ -1280,7 +1280,7 @@ function QuestData:ApplyPartySync(scan, peers, opts)
                         -- Catch-up: party member needs it, I don't (completed or not needed)
                         local added = 0
                         if stopsByQuest[qid] then
-                            for _, st in ipairs(stopsByQuest[qid]) do TagStop(st, peer.name) end
+                            for _, st in ipairs(stopsByQuest[qid]) do TagStop(st, peer.display or peer.name) end
                             added = 1
                         elseif pActive[qid] then
                             -- Peer has it active: route to its objectives / turn-in in this zone
@@ -1292,7 +1292,7 @@ function QuestData:ApplyPartySync(scan, peers, opts)
                                     local st = objStops[k]
                                     st.id = "party_" .. st.id
                                     st.partyCatchUp = true
-                                    TagStop(st, peer.name)
+                                    TagStop(st, peer.display or peer.name)
                                     scan.stops[#scan.stops + 1] = st
                                     stopsByQuest[qid] = stopsByQuest[qid] or {}
                                     table.insert(stopsByQuest[qid], st)
@@ -1305,7 +1305,7 @@ function QuestData:ApplyPartySync(scan, peers, opts)
                                     name = qName, sublabel = "Turn in to " .. (fName or "Quest Giver"),
                                     x = fx, y = fy, mapID = targetMapID, partyCatchUp = true,
                                 }
-                                TagStop(st, peer.name)
+                                TagStop(st, peer.display or peer.name)
                                 scan.stops[#scan.stops + 1] = st
                                 stopsByQuest[qid] = { st }
                                 added = 1
@@ -1321,7 +1321,7 @@ function QuestData:ApplyPartySync(scan, peers, opts)
                                     sublabel = (sType == "item" and "Drop: " or "Accept from ") .. (sName or "Quest Giver"),
                                     x = sx, y = sy, mapID = targetMapID, partyCatchUp = true,
                                 }
-                                TagStop(st, peer.name)
+                                TagStop(st, peer.display or peer.name)
                                 scan.stops[#scan.stops + 1] = st
                                 stopsByQuest[qid] = { st }
                                 added = 1
