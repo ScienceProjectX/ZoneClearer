@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.6.3
+
+- Fixed the Zone Checklist's Outbound tab extending past the right edge of the frame by widening the checklist window.
+- Bag detection for books and secrets now also checks bag item IDs (`GetContainerItemID`), supports `C_Item.GetItemCount`, ignores punctuation and singular/plural "Secret(s)" differences in item names, and rescans bags when the checklist is drawn.
+
 ## v1.6.2
 
 - Right-clicking a Library Book or Secret in Next Stops (or on the arrow) now skips it instead of marking it found, so it appears in `Restore Skipped (N)` and comes back when skipped stops are restored. Marking a book or secret found stays available in the Checklist.

@@ -252,49 +252,71 @@ SecretsData.bagItemNames = {}
 
 local function NormItemName(n)
     if type(n) ~= "string" then return nil end
-    n = string.lower(n):gsub("^%s+", ""):gsub("%s+$", "")
-    n = n:gsub("^book:%s*", "")
+    n = string.lower(n):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    n = n:gsub("[%p]", " "):gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    n = n:gsub("^book%s+", "")
+    -- tolerate singular/plural "secret(s)"
+    n = n:gsub("^secret%s", "secrets "):gsub("%ssecret%s", " secrets ")
     return n
 end
 SecretsData.NormItemName = NormItemName
 
 function SecretsData:ScanBags()
-    local names = {}
+    local names, ids = {}, {}
     local numSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
     local getLink = (C_Container and C_Container.GetContainerItemLink) or GetContainerItemLink
-    if type(numSlots) == "function" and type(getLink) == "function" then
+    local getID = (C_Container and C_Container.GetContainerItemID) or GetContainerItemID
+    if type(numSlots) == "function" then
         for bag = 0, 4 do
             local okN, n = pcall(numSlots, bag)
             for slot = 1, (okN and tonumber(n)) or 0 do
-                local okL, link = pcall(getLink, bag, slot)
-                if okL and type(link) == "string" then
-                    local nm = link:match("%[(.-)%]")
-                    local key = NormItemName(nm)
-                    if key then names[key] = true end
+                if type(getLink) == "function" then
+                    local okL, link = pcall(getLink, bag, slot)
+                    if okL and type(link) == "string" then
+                        local key = NormItemName(link:match("%[(.-)%]"))
+                        if key then names[key] = true end
+                        local lid = tonumber(link:match("item:(%d+)"))
+                        if lid then ids[lid] = true end
+                    end
+                end
+                if type(getID) == "function" then
+                    local okI, iid = pcall(getID, bag, slot)
+                    iid = okI and tonumber(iid) or nil
+                    if iid then
+                        ids[iid] = true
+                        if type(GetItemInfo) == "function" then
+                            local okN2, nm = pcall(GetItemInfo, iid)
+                            local key = okN2 and NormItemName(nm) or nil
+                            if key then names[key] = true end
+                        end
+                    end
                 end
             end
         end
     end
     self.bagItemNames = names
+    self.bagItemIDs = ids
     return names
+end
+
+local function ItemCount(id)
+    if not id then return 0 end
+    local fn = (C_Item and C_Item.GetItemCount) or GetItemCount
+    if type(fn) ~= "function" then return 0 end
+    local ok, c = pcall(fn, id, true)
+    return (ok and tonumber(c)) or 0
 end
 
 function SecretsData:IsInBags(entry)
     if not entry then return false end
-    if entry.itemID and type(GetItemCount) == "function" then
-        local ok, c = pcall(GetItemCount, entry.itemID, true)
-        if ok and (tonumber(c) or 0) > 0 then return true end
-    end
+    if entry.itemID and (ItemCount(entry.itemID) > 0 or (self.bagItemIDs and self.bagItemIDs[entry.itemID])) then return true end
     -- Book quest objective item, resolved from QuestieDB once.
     if not entry.itemID and entry.questID and _G.QuestDB and _G.QuestDB.Get then
         local ok, obj = pcall(_G.QuestDB.Get, entry.questID, "objectives")
         if ok and type(obj) == "table" and type(obj[3]) == "table" and obj[3][1] then
             local it = obj[3][1]
             entry.itemID = type(it) == "table" and it[1] or it
-            if entry.itemID and type(GetItemCount) == "function" then
-                local okC, c = pcall(GetItemCount, entry.itemID, true)
-                if okC and (tonumber(c) or 0) > 0 then return true end
-            end
+            if entry.itemID and (ItemCount(entry.itemID) > 0 or (self.bagItemIDs and self.bagItemIDs[entry.itemID])) then return true end
         end
     end
     local names = self.bagItemNames or {}

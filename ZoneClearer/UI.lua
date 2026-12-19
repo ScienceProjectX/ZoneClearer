@@ -938,7 +938,7 @@ function UI:CreateChecklist()
     if self.checklist then return self.checklist end
 
     local f = CreateFrame("Frame", "ZoneClearerChecklistFrame", UIParent, "BackdropTemplate")
-    f:SetSize(500, 440)
+    f:SetSize(530, 440)
     f:SetPoint("CENTER", UIParent, "CENTER", 120, 0)
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -1017,6 +1017,7 @@ function UI:ToggleChecklist()
 end
 
 function UI:PopulateChecklist(scan)
+    if ZC.SecretsData and ZC.SecretsData.ScanBags then pcall(ZC.SecretsData.ScanBags, ZC.SecretsData) end
     if not self.checklist or not scan then return end
     self.clHeader:SetText("Zone Checklist - " .. (scan.zoneName or ""))
 
