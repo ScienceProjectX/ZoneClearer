@@ -549,6 +549,9 @@ function UI:UpdateTracker(scan, route, deferredPickups)
     local partyText = nil
     if ZoneClearerDB.syncGroup == true then
         partyText = scan.partyStatus or "|cFF7FB4FFParty Sync:|r waiting for group..."
+        if scan.routeLockedBy and partyText then
+            partyText = partyText
+        end
     end
     self:SetPartyStatus(partyText)
 
@@ -1001,6 +1004,16 @@ function UI:BuildDiagnosticsText()
         table.sort(peers)
         add("Sync peers: " .. (#peers > 0 and table.concat(peers, ", ") or "none"))
         add("In party (not raid): " .. (ZC.Sync.InPartyNotRaid() and "yes" or "no"))
+        local st = ZC.Sync.stats or {}
+        add(string.format("Sync TX/RX: %d/%d  send failures: %d  registered: %s", st.tx or 0, st.rx or 0, st.txFail or 0, tostring(ZC.Sync.registered)))
+        add("Last TX: " .. tostring(st.lastTx or "-"))
+        add("Last RX: " .. tostring(st.lastRx or "-") .. " from " .. tostring(st.lastRxFrom or "-"))
+        add("Last sync error: " .. tostring(st.lastError or "none"))
+        add("Queued outgoing: " .. tostring(#(ZC.Sync.queue or {})) .. "  channel: " .. tostring(ZC.Sync.Channel and ZC.Sync.Channel() or "?"))
+        if ZC.Sync.leaderRoute then
+            add("Leader route from " .. tostring(ZC.Sync.leaderRoute.from) .. ": " .. table.concat(ZC.Sync.leaderRoute.keys or {}, ", "))
+        end
+        if ZC.partyRouteLeader then add("Route leader: " .. tostring(ZC.partyRouteLeader)) end
     end
     if scan and scan.partyStatus then
         add("Party status: " .. tostring(scan.partyStatus):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))

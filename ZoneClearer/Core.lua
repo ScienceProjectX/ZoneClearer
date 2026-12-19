@@ -117,8 +117,14 @@ function ZC:Refresh()
     local startX = (curMap == targetMapID and px) or 50
     local startY = (curMap == targetMapID and py) or 50
 
-    local lockID = self.pinnedStopID or self.lockedTopID
+    local followerLock = self.partyPeersInZone and self.partyRouteLeader and self.Sync and self.partyRouteLeader ~= self.Sync.MyName()
+    local lockID = self.pinnedStopID or (not followerLock and self.lockedTopID) or nil
     local route, deferred = self.Router:Solve(targetMapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, lockID, scan.slotInfo)
+    if not self.pinnedStopID then
+        local locked
+        route, locked = self:LockPartyRoute(scan, route)
+        scan.routeLockedBy = locked
+    end
 
     -- If local stops are completely cleared and outbound stops exist, surface outbound stops on the arrow
     local arrowTarget = route[1]
@@ -185,6 +191,7 @@ eventFrame:RegisterEvent("TAXIMAP_CLOSED")
 eventFrame:RegisterEvent("UI_INFO_MESSAGE")
 eventFrame:RegisterEvent("CHAT_MSG_ADDON")
 eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
+pcall(eventFrame.RegisterEvent, eventFrame, "PARTY_MEMBERS_CHANGED")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     UI_INFO_MESSAGE_ARG2 = arg2
@@ -193,7 +200,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
         if ZC.Sync then ZC.Sync.Register() end
-        ZC:Log("Addon loaded v1.2.0")
+        ZC:Log("Addon loaded v1.2.1")
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         ZC.UI:CreateTracker()
@@ -201,7 +208,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
-        ZC:Print("Loaded v1.2.0. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+        ZC:Print("Loaded v1.2.1. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
         if ZC.Sync then
@@ -239,25 +246,24 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         end
     elseif event == "CHAT_MSG_ADDON" then
         if ZC.Sync then
-            local action = ZC.Sync.OnMessage(arg1, arg2, arg3, arg4)
+            local okM, action = pcall(ZC.Sync.OnMessage, arg1, arg2, arg3, arg4)
+            if not okM then
+                ZC.Sync.stats.lastError = "RX handler: " .. tostring(action)
+                ZC:Log("Sync RX error: " .. tostring(action))
+                action = nil
+            end
             if action == "ping" then
-                ZC.syncBroadcastDirty = true
-                ZC:Log("Sync PING from " .. tostring(arg4))
-                ScheduleRefresh(0.2)
-            elseif action == "refresh" then
-                ZC:Log("Sync update from " .. tostring(arg4))
-                ScheduleRefresh(0.2)
+                -- Always answer a ping with our full state, even if that peer is new.
+                ZC.syncForceState = true
+                ScheduleRefresh(0.1)
+            elseif action == "refresh" or action == "route" then
+                ScheduleRefresh(0.15)
             end
         end
-    elseif event == "GROUP_ROSTER_UPDATE" then
-        if ZC.Sync then
-            ZC.Sync.PruneNotInGroup()
-            if ZoneClearerDB and ZoneClearerDB.syncGroup then
-                ZC.Sync.RequestPing()
-                ZC.syncBroadcastDirty = true
-            end
-        end
-        ScheduleRefresh(0.4)
+    elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_MEMBERS_CHANGED" then
+        ZC:Log(event)
+        ZC:OnRosterUpdate()
+        ScheduleRefresh(0.3)
     elseif event == "ZONE_CHANGED_NEW_AREA" then
         if ZoneClearerDB and not ZoneClearerDB.targetMapID then
             ScheduleRefresh(0.5)
@@ -365,14 +371,21 @@ function ZC:SetSyncGroup(on)
     if want and not was then
         self:Log("Sync Group ON")
         if self.Sync then
-            self.Sync.RequestPing()
+            self.Sync.Register()
+            -- Immediate PING + full state (works whether toggled before or after joining).
+            self.Sync.SendPing(true)
+            self.syncForceState = true
             self.syncBroadcastDirty = true
         end
         self:Print("Sync Group |cFF77DD77ON|r. Party members who also enable it will share zone progress.")
     elseif not want and was then
         self:Log("Sync Group OFF")
-        if self.Sync then self.Sync.BroadcastOff() end
-        if self.Sync then self.Sync.peers = {} end
+        if self.Sync then
+            self.Sync.BroadcastOff()
+            self.Sync.ClearAll("sync off")
+        end
+        self.lastSyncFingerprint = nil
+        self.lastRouteSignature = nil
         self:Print("Sync Group |cFFFFAA33OFF|r.")
     end
     self:Refresh()
@@ -387,10 +400,18 @@ local function SyncFingerprint(scan)
     return tostring(scan.mapID) .. "|A:" .. table.concat(a, ",") .. "|C:" .. table.concat(c, ",")
 end
 
+-- Called before routing. Merges synced peers' missing quests and sets the status line.
 function ZC:ApplyPartyAndBroadcast(scan, opts)
     local Sync = self.Sync
     scan.partyStatus = nil
+    self.partyPeersInZone = nil
+    self.partyRouteLeader = nil
     if not Sync or not ZoneClearerDB or ZoneClearerDB.syncGroup ~= true then
+        return
+    end
+    if not Sync.InPartyNotRaid() then
+        Sync.ClearAll("not in party")
+        scan.partyStatus = "|cFF7FB4FFParty Sync:|r |cFFAAAAAAstandby (not in party)|r"
         return
     end
     Sync.PruneNotInGroup()
@@ -401,27 +422,108 @@ function ZC:ApplyPartyAndBroadcast(scan, opts)
             self:Log("ApplyPartySync error: " .. tostring(catchUp))
             catchUp = 0
         end
+        self.partyPeersInZone = peers
+        local leader = Sync.RouteLeaderName(peers)
+        self.partyRouteLeader = leader
         local names = {}
         for i = 1, #peers do names[#names + 1] = peers[i].name end
-        scan.partyStatus = string.format("|cFF7FB4FFParty Sync:|r %s |cFF7FB4FF(+%d catch-up)|r", table.concat(names, ", "), catchUp or 0)
+        local me = Sync.MyName()
+        local leadTxt = (leader == me) and "you lead" or ("following " .. tostring(leader))
+        scan.partyStatus = string.format("|cFF7FB4FFParty Sync:|r %s |cFF7FB4FF(+%d catch-up)|r |cFFAAAAAA(%s)|r",
+            table.concat(names, ", "), catchUp or 0, leadTxt)
     else
-        scan.partyStatus = "|cFF7FB4FFParty Sync:|r waiting for group..."
+        local other = Sync.PeerCount()
+        if other > 0 then
+            scan.partyStatus = "|cFF7FB4FFParty Sync:|r waiting (peer in another zone)..."
+        else
+            scan.partyStatus = "|cFF7FB4FFParty Sync:|r waiting for group..."
+        end
     end
 
-    -- Broadcast our state, but only when it changed (throttled by the send queue).
-    if Sync.IsEnabled() and Sync.InPartyNotRaid() then
-        local fp = SyncFingerprint(scan)
-        if fp ~= self.lastSyncFingerprint or self.syncBroadcastDirty then
-            self.lastSyncFingerprint = fp
-            self.syncBroadcastDirty = false
-            local active, completed = Sync.BuildMySets(scan)
-            local level = UnitLevel and UnitLevel("player") or 0
-            Sync.BroadcastState(scan.mapID, active, completed, level)
-            self:Log("Queued sync broadcast zone " .. tostring(scan.mapID))
-        end
+    local active, completed = Sync.BuildMySets(scan)
+    Sync.myZone, Sync.myActive, Sync.myCompleted = scan.mapID, active, completed
+    Sync.myLevel = UnitLevel and UnitLevel("player") or 0
+    local fp = SyncFingerprint(scan)
+    if self.syncForceState then
+        self.syncForceState = false
+        self.syncBroadcastDirty = false
+        self.lastSyncFingerprint = fp
+        Sync.BroadcastState(scan.mapID, active, completed, Sync.myLevel, true)
+    elseif fp ~= self.lastSyncFingerprint or self.syncBroadcastDirty then
+        self.lastSyncFingerprint = fp
+        self.syncBroadcastDirty = false
+        Sync.BroadcastState(scan.mapID, active, completed, Sync.myLevel, false)
     end
 end
 
+-- Called after routing. Leader broadcasts ordered stops; followers adopt the leader's order.
+function ZC:LockPartyRoute(scan, route)
+    local Sync = self.Sync
+    if not Sync or not self.partyPeersInZone or #self.partyPeersInZone == 0 then return route, nil end
+    local me = Sync.MyName()
+    local leader = self.partyRouteLeader
+    if leader == me then
+        local ids = {}
+        for i = 1, #route do if route[i].id then ids[#ids + 1] = route[i].id end end
+        local sig = tostring(scan.mapID) .. ":" .. table.concat(ids, ",")
+        local now = Sync.Now()
+        if sig ~= self.lastRouteSignature or (now - (self.lastRouteSentAt or 0)) > 20 then
+            self.lastRouteSignature = sig
+            self.lastRouteSentAt = now
+            Sync.BroadcastRoute(scan.mapID, ids, 15)
+        end
+        return route, nil
+    end
+    local lr = Sync.leaderRoute
+    if lr and lr.from == leader and tonumber(lr.zone) == tonumber(scan.mapID) and lr.keys and #lr.keys > 0 then
+        -- Don't let the solo anti-jitter lock override the leader's first stop.
+        return Sync.ApplyLeaderOrder(route, lr.keys), leader
+    end
+    return route, nil
+end
+
+-- Roster changed: clear if we left, otherwise PING + state now and again shortly after.
+function ZC:OnRosterUpdate()
+    local Sync = self.Sync
+    if not Sync then return end
+    if not Sync.InPartyNotRaid() then
+        Sync.ClearAll("left party")
+        self.lastSyncFingerprint = nil
+        self.lastRouteSignature = nil
+        self.lockedTopID = nil
+        return
+    end
+    Sync.PruneNotInGroup()
+    if ZoneClearerDB and ZoneClearerDB.syncGroup then
+        Sync.SendPing(true)
+        self.syncForceState = true
+        self.followUpPingAt = Sync.Now() + 1.8
+    end
+end
+
+function ZC:SyncTick()
+    local Sync = self.Sync
+    if not Sync or not ZoneClearerDB then return end
+    local now = Sync.Now()
+    if self.followUpPingAt and now >= self.followUpPingAt then
+        self.followUpPingAt = nil
+        if ZoneClearerDB.syncGroup and Sync.InPartyNotRaid() then
+            Sync.SendPing(true)
+            self.syncForceState = true
+            self:Refresh()
+        end
+    end
+    -- Periodic heartbeat while waiting for any synced peer.
+    if ZoneClearerDB.syncGroup and Sync.InPartyNotRaid() and Sync.PeerCount() == 0 then
+        if now - (self.lastHeartbeatAt or 0) >= 9 then
+            self.lastHeartbeatAt = now
+            Sync.SendPing()
+            self.syncBroadcastDirty = true
+            self:Refresh()
+        end
+    end
+    Sync.Pump()
+end
 
 -- v1.2.0: drain the party-sync send queue on a short timer (each message spaced by the 2s throttle)
 local syncTicker = CreateFrame("Frame")
@@ -430,7 +532,7 @@ syncTicker:SetScript("OnUpdate", function(_, elapsed)
     syncAccum = syncAccum + (elapsed or 0)
     if syncAccum < 0.25 then return end
     syncAccum = 0
-    if ZC.Sync and ZC.Sync.Pump then
-        ZC.Sync.Pump()
+    if ZC.SyncTick then
+        ZC:SyncTick()
     end
 end)
