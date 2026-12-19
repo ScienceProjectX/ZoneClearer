@@ -1190,7 +1190,13 @@ end
 ---------------------------------------------------------------------------
 -- v1.4.0 Classic draggable minimap button
 ---------------------------------------------------------------------------
-local MINIMAP_RADIUS = 80
+-- v1.4.1: radius follows the actual minimap size (WoW: Forever's minimap is wider than 140px).
+function UI:MinimapButtonRadius()
+    local w = (Minimap and Minimap.GetWidth and Minimap:GetWidth()) or 0
+    local h = (Minimap and Minimap.GetHeight and Minimap:GetHeight()) or 0
+    if w > 0 and h > 0 then return (math.max(w, h) / 2) + 5 end
+    return 80
+end
 
 function UI:PlaceMinimapButton()
     local b = self.minimapButton
@@ -1198,7 +1204,7 @@ function UI:PlaceMinimapButton()
     local angle = tonumber(ZoneClearerDB and ZoneClearerDB.minimapAngle) or 220
     local rad = math.rad(angle)
     b:ClearAllPoints()
-    b:SetPoint("CENTER", Minimap, "CENTER", math.cos(rad) * MINIMAP_RADIUS, math.sin(rad) * MINIMAP_RADIUS)
+    b:SetPoint("CENTER", Minimap, "CENTER", math.cos(rad) * self:MinimapButtonRadius(), math.sin(rad) * self:MinimapButtonRadius())
 end
 
 function UI:UpdateMinimapButton()
@@ -1260,8 +1266,8 @@ function UI:CreateMinimapButton()
 
     local icon = b:CreateTexture(nil, "BACKGROUND")
     icon:SetTexture("Interface\\Icons\\INV_Misc_Map_01")
-    icon:SetSize(20, 20)
-    icon:SetPoint("CENTER", b, "CENTER", 0, 1)
+    icon:SetSize(17, 17)
+    icon:SetPoint("TOPLEFT", b, "TOPLEFT", 7, -6)
     icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     b.icon = icon
 
