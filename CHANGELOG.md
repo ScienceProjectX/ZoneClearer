@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.6.6
+
+- Fixed active quests that are not finished being routed to their turn-in NPC as "TURN-IN". If an unfinished quest has no objectives in the current zone, it is now listed under Outbound for the zone where its objectives are, or left out if it is a dungeon quest and Dungeon/Raid is off. Finished quests are still routed to their turn-in NPC.
+- A quest is no longer treated as complete while any of its objectives is unfinished.
+
 ## v1.6.5
 
 - WoW Forever "Legacy Reward:" account reward quests (such as Replica Ironforge Air Rifle from Innkeeper Wiley in Ratchet) are no longer suggested as pickups, because a normal character cannot take them. If one is already in your quest log, it is still routed.

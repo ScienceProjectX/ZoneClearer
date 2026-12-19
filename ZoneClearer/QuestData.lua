@@ -639,6 +639,11 @@ function QuestData:GetObjectiveStopsInMap(questID, targetMapID, logObjectives, r
     return stops
 end
 
+-- v1.6.6: objective "finished" flags may be booleans or 1/0 numbers depending on the client.
+local function IsDoneFlag(v)
+    return v == true or v == 1
+end
+
 function QuestData:GetActiveQuestLog()
     local active = {}
     if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
@@ -648,7 +653,8 @@ function QuestData:GetActiveQuestLog()
                 local okI, info = pcall(C_QuestLog.GetInfo, i)
                 if okI and type(info) == "table" and not info.isHeader and info.questID and info.questID > 0 then
                     local qid = info.questID
-                    local isComplete = (C_QuestLog.IsComplete and C_QuestLog.IsComplete(qid)) or info.isComplete or false
+                    local rawComplete = (C_QuestLog.IsComplete and C_QuestLog.IsComplete(qid)) or info.isComplete
+                    local isComplete = (rawComplete == true or rawComplete == 1)
                     local objs = {}
                     if C_QuestLog.GetQuestObjectives then
                         local okO, rawObjs = pcall(C_QuestLog.GetQuestObjectives, qid)
@@ -656,10 +662,14 @@ function QuestData:GetActiveQuestLog()
                             local allDone = (#rawObjs > 0)
                             for j = 1, #rawObjs do
                                 local ro = rawObjs[j]
-                                objs[#objs + 1] = { text = ro.text, finished = ro.finished == true }
-                                if not ro.finished then allDone = false end
+                                local fin = IsDoneFlag(ro.finished)
+                                objs[#objs + 1] = { text = ro.text, finished = fin }
+                                if not fin then allDone = false end
                             end
-                            if allDone and #rawObjs > 0 then isComplete = true end
+                            if #rawObjs > 0 then
+                                -- v1.6.6: any unfinished objective means the quest is NOT ready to turn in
+                                if allDone then isComplete = true else isComplete = false end
+                            end
                         end
                     end
                     active[qid] = {
@@ -684,13 +694,20 @@ function QuestData:GetActiveQuestLog()
                 local allDone = (numObj > 0)
                 for j = 1, numObj do
                     local text, _, finished = GetQuestLogLeaderBoard(j, i)
-                    objs[#objs + 1] = { text = text, finished = finished == true }
-                    if not finished then allDone = false end
+                    local fin = IsDoneFlag(finished)
+                    objs[#objs + 1] = { text = text, finished = fin }
+                    if not fin then allDone = false end
+                end
+                local complete
+                if numObj > 0 and not allDone then
+                    complete = false   -- v1.6.6: unfinished objectives override the flag
+                else
+                    complete = (isComplete == 1 or isComplete == true or allDone)
                 end
                 active[questID] = {
                     questID = questID,
                     title = title or ("Quest #" .. questID),
-                    isComplete = (isComplete == 1 or isComplete == true or allDone),
+                    isComplete = complete,
                     objectives = objs,
                 }
             end
@@ -891,6 +908,52 @@ function QuestData:IsOutOfZoneBreadcrumb(questID, targetMapID)
     return true
 end
 
+-- v1.6.6: where an incomplete quest's objectives are, on a map other than targetMapID.
+-- Looks at objective NPCs, objects, item drops and exploration triggers; never the turn-in NPC.
+function QuestData:GetObjectiveDestination(questID, targetMapID)
+    local obj = _G.QuestDB.Get(questID, "objectives")
+    local function npcMap(id) return self:FindAnyMapAndCoord(_G.NpcDB.Get(id, "spawns"), targetMapID) end
+    local function objMap(id) return self:FindAnyMapAndCoord(_G.ObjectDB.Get(id, "spawns"), targetMapID) end
+    local function itemMap(id)
+        local drops = _G.ItemDB.Get(id, "npcDrops")
+        if type(drops) == "table" then
+            for i = 1, math.min(#drops, 10) do
+                local m, x, y = npcMap(drops[i])
+                if m then return m, x, y end
+            end
+        end
+        drops = _G.ItemDB.Get(id, "objectDrops")
+        if type(drops) == "table" then
+            for i = 1, math.min(#drops, 10) do
+                local m, x, y = objMap(drops[i])
+                if m then return m, x, y end
+            end
+        end
+        return nil
+    end
+    local function idOf(e) return type(e) == "table" and e[1] or e end
+    if type(obj) == "table" then
+        local kinds = { npcMap, objMap, itemMap }
+        for k = 1, 3 do
+            if type(obj[k]) == "table" then
+                for i = 1, #obj[k] do
+                    local id = idOf(obj[k][i])
+                    if id then
+                        local m, x, y = kinds[k](id)
+                        if m then return m, self:GetZoneName(m), x, y end
+                    end
+                end
+            end
+        end
+    end
+    local triggerEnd = _G.QuestDB.Get(questID, "triggerEnd")
+    if type(triggerEnd) == "table" and type(triggerEnd[2]) == "table" then
+        local m, x, y = self:FindAnyMapAndCoord(triggerEnd[2], targetMapID)
+        if m then return m, self:GetZoneName(m), x, y end
+    end
+    return self:GetDestinationZone(questID, targetMapID)
+end
+
 function QuestData:ScanZone(targetMapID, opts)
     self:Init()
     opts = opts or {}
@@ -983,35 +1046,28 @@ function QuestData:ScanZone(targetMapID, opts)
                         result.stops[#result.stops + 1] = objStops[i]
                     end
                 else
-                    local fx, fy, fName = self:GetFinisherInMap(qid, targetMapID, refX, refY)
-                    if fx and fy then
-                        hasLocalWork = true
-                        result.stops[#result.stops + 1] = {
-                            id = "turnin_q" .. qid,
-                            kind = "TURNIN",
-                            questID = qid,
-                            questLevel = qLevel,
-                            name = qName,
-                            sublabel = "Speak with " .. (fName or "Quest Giver"),
-                            x = fx, y = fy,
-                            mapID = targetMapID,
-                        }
-                    elseif candidateSet[qid] then
-                        -- Active quest from this zone whose remaining work is in another zone
-                        local destMapID, destName, dx, dy = self:GetDestinationZone(qid, targetMapID)
-                        result.outboundStops[#result.outboundStops + 1] = {
-                            id = "outbound_obj_q" .. qid,
-                            kind = "OBJECTIVE",
-                            isOutbound = true,
-                            questID = qid,
-                            questLevel = qLevel,
-                            name = qName,
-                            destMapID = destMapID,
-                            destZoneName = destName,
-                            sublabel = "Continue in [-> " .. destName .. "]",
-                            x = dx or 50, y = dy or 50,
-                            mapID = destMapID or targetMapID,
-                        }
+                    -- v1.6.6: the quest is NOT complete, so never send the player to its turn-in NPC.
+                    -- If the remaining objectives are elsewhere, list it as outbound instead.
+                    local isDungeonQ = self:IsDungeonQuest(qid) or self:IsRaidQuest(qid)
+                    if isDungeonQ and not opts.includeDungeons then
+                        -- incomplete dungeon/raid quest with Dungeon/Raid off: leave it out
+                    elseif candidateSet[qid] or not isDungeonQ then
+                        local destMapID, destName, dx, dy = self:GetObjectiveDestination(qid, targetMapID)
+                        if destMapID and destMapID ~= targetMapID then
+                            result.outboundStops[#result.outboundStops + 1] = {
+                                id = "outbound_obj_q" .. qid,
+                                kind = "OBJECTIVE",
+                                isOutbound = true,
+                                questID = qid,
+                                questLevel = qLevel,
+                                name = qName,
+                                destMapID = destMapID,
+                                destZoneName = destName,
+                                sublabel = "Continue in [-> " .. destName .. "]",
+                                x = dx or 50, y = dy or 50,
+                                mapID = destMapID,
+                            }
+                        end
                     end
                 end
             end
