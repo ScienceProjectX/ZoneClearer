@@ -2,6 +2,10 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.6.4
+
+- The in-area indicator is now a slowly pulsing green orb. The previous ring used textures that are not present in WoW Forever 1.60.1, so the arrow box showed up blank. It now uses the built-in `Interface\COMMON\Indicator-Green` orb with a soft additive halo that breathes gently.
+
 ## v1.6.3
 
 - Fixed the Zone Checklist's Outbound tab extending past the right edge of the frame by widening the checklist window.

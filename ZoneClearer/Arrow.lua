@@ -111,23 +111,26 @@ function Arrow:Create()
     arrowTex:SetTexture("Interface\\Minimap\\MinimapArrow")
     self.arrowTex = arrowTex
 
-    -- v1.6.0 pulsing emerald ring shown while inside the objective area
-    local ring = socket:CreateTexture(nil, "ARTWORK")
-    ring:SetSize(36, 36)
-    ring:SetPoint("CENTER", socket, "CENTER", 0, 0)
-    ring:SetTexture("Interface\Minimap\Ping\ping2")
-    ring:SetBlendMode("ADD")
-    ring:SetVertexColor(0.15, 0.95, 0.35, 1)
-    ring:Hide()
-    self.ringTex = ring
-    local glow = socket:CreateTexture(nil, "OVERLAY")
-    glow:SetSize(26, 26)
-    glow:SetPoint("CENTER", socket, "CENTER", 0, 0)
-    glow:SetTexture("Interface\Cooldown\ping4")
-    glow:SetBlendMode("ADD")
-    glow:SetVertexColor(0.15, 0.95, 0.35, 0.6)
-    glow:Hide()
-    self.ringGlow = glow
+    -- v1.6.4 slowly pulsing green orb shown while inside the objective area.
+    -- The v1.6.0 ring used minimap ping textures,
+    -- which do not exist in WoW Forever 1.60.1 and rendered as a blank black box.
+    -- Interface\COMMON\Indicator-Green is the classic Blizzard green orb.
+    local ORB_TEX = "Interface\\COMMON\\Indicator-Green"
+    local halo = socket:CreateTexture(nil, "ARTWORK")
+    halo:SetSize(32, 32)
+    halo:SetPoint("CENTER", socket, "CENTER", 0, 0)
+    halo:SetTexture(ORB_TEX)
+    halo:SetBlendMode("ADD")
+    halo:SetVertexColor(0.2, 1.0, 0.4, 1)
+    halo:Hide()
+    self.ringGlow = halo
+    local orb = socket:CreateTexture(nil, "OVERLAY")
+    orb:SetSize(22, 22)
+    orb:SetPoint("CENTER", socket, "CENTER", 0, 0)
+    orb:SetTexture(ORB_TEX)
+    orb:SetVertexColor(0.55, 1.0, 0.65, 1)
+    orb:Hide()
+    self.ringTex = orb
     self.pulseT = 0
 
     local iconTex = f:CreateTexture(nil, "ARTWORK")
@@ -237,14 +240,17 @@ function Arrow:SetAreaPulse(on, elapsed)
         return
     end
     if self.arrowTex and type(self.arrowTex.Hide) == "function" then self.arrowTex:Hide() end
+    -- gentle breathing: about one breath every 2.9 seconds
     self.pulseT = (self.pulseT or 0) + (elapsed or 0.05)
-    local w = math.sin(self.pulseT * 4.5)
-    local size = 36 + 4 * w
+    local w = (math.sin(self.pulseT * 2.2) + 1) / 2   -- 0..1
+    local size = 22 * (0.9 + 0.2 * w)                  -- +/-10% around 22
     self.ringTex:SetSize(size, size)
-    self.ringTex:SetAlpha(0.7 + 0.3 * w)
+    self.ringTex:SetAlpha(0.85 + 0.15 * w)
     self.ringTex:Show()
     if self.ringGlow then
-        self.ringGlow:SetAlpha(0.35 + 0.25 * w)
+        local hs = 32 * (0.92 + 0.16 * w)
+        self.ringGlow:SetSize(hs, hs)
+        self.ringGlow:SetAlpha(0.20 + 0.35 * w)
         self.ringGlow:Show()
     end
 end
