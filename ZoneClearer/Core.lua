@@ -205,7 +205,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
         if ZC.Sync then ZC.Sync.Register() end
-        ZC:Log("Addon loaded v1.2.4")
+        ZC:Log("Addon loaded v1.2.5")
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         ZC.UI:CreateTracker()
@@ -213,7 +213,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
-        ZC:Print("Loaded v1.2.4. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+        ZC:Print("Loaded v1.2.5. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
         if ZC.Sync then
@@ -465,24 +465,46 @@ end
 function ZC:LockPartyRoute(scan, route)
     local Sync = self.Sync
     if not Sync or not self.partyPeersInZone or #self.partyPeersInZone == 0 then return route, nil end
+    route = route or {}
     local me = Sync.MyName()
     local leader = self.partyRouteLeader
     if leader == me then
-        local ids = {}
-        for i = 1, #route do if route[i].id then ids[#ids + 1] = route[i].id end end
-        local sig = tostring(scan.mapID) .. ":" .. table.concat(ids, ",")
+        local ids, seen = {}, {}
+        for i = 1, #route do
+            local c = Sync.CanonId(route[i])
+            if c and not seen[c] then
+                seen[c] = true
+                ids[#ids + 1] = c
+            end
+        end
+        local top = route[1]
+        local sig = tostring(scan.mapID) .. ":" .. table.concat(ids, ",") .. ":" .. tostring(top and Sync.CanonId(top)) .. ":" .. tostring(top and top.x) .. "," .. tostring(top and top.y)
         local now = Sync.Now()
         if sig ~= self.lastRouteSignature or (now - (self.lastRouteSentAt or 0)) > 20 then
             self.lastRouteSignature = sig
             self.lastRouteSentAt = now
             Sync.BroadcastRoute(scan.mapID, ids, 15)
+            if top then Sync.BroadcastTarget(scan.mapID, top) end
+            self:Log("Leader route sent " .. math.min(#ids, 15) .. "/" .. #ids .. " stops" .. (top and (" top " .. tostring(Sync.CanonId(top))) or ""))
         end
         return route, nil
     end
     local lr = Sync.leaderRoute
+    local lt = Sync.leaderTarget
+    local keys = nil
     if lr and lr.from == leader and tonumber(lr.zone) == tonumber(scan.mapID) and lr.keys and #lr.keys > 0 then
-        -- Don't let the solo anti-jitter lock override the leader's first stop.
-        return Sync.ApplyLeaderOrder(route, lr.keys), leader
+        keys = lr.keys
+    end
+    local target = nil
+    if lt and lt.from == leader and tonumber(lt.zone) == tonumber(scan.mapID) then
+        target = lt
+    elseif keys and keys[1] then
+        -- No target packet yet: use leader's first canonical key if we have that stop.
+        target = nil
+    end
+    if keys or target then
+        local disp = Sync.DisplayName and Sync.DisplayName(leader) or leader
+        return Sync.ApplyLeaderPlan(route, keys, target, scan.mapID, disp), leader
     end
     return route, nil
 end

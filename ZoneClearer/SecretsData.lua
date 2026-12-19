@@ -740,7 +740,7 @@ function Sync.BroadcastState(zoneId, activeSet, completedSet, level, force)
         -- Drop older queued state chunks so the reply goes out promptly.
         local keep = {}
         for _, it in ipairs(Sync.queue) do
-            if it.msg:sub(1, 4) == "2|R|" or it.msg:sub(1, 3) == "2|P" then keep[#keep + 1] = it end
+            if it.msg:sub(1, 4) == "2|R|" or it.msg:sub(1, 4) == "2|T|" or it.msg:sub(1, 3) == "2|P" then keep[#keep + 1] = it end
         end
         Sync.queue = keep
         for i = #msgs, 1, -1 do Sync.Enqueue(msgs[i], true) end
@@ -805,6 +805,7 @@ function Sync.ClearAll(reason)
     local had = next(Sync.peers) ~= nil or Sync.leaderRoute ~= nil
     Sync.peers = {}
     Sync.leaderRoute = nil
+    Sync.leaderTarget = nil
     Sync.queue = {}
     Sync.pendingRoute = nil
     if had then Log("Sync cleared" .. (reason and (": " .. reason) or "")) end
@@ -870,6 +871,20 @@ function Sync.OnMessage(prefix, msg, channel, sender)
         peer.pendingCompleted = {}
         peer.lastSeen = Now()
         return nil
+    end
+    if kind == "T" then
+        Sync.leaderTarget = {
+            from = from,
+            zone = tonumber(parts[3]),
+            kind = parts[4],
+            canon = parts[5],
+            x = (tonumber(parts[6]) or 0) / 100,
+            y = (tonumber(parts[7]) or 0) / 100,
+            title = parts[8] or "",
+            at = Now(),
+        }
+        Log("RX leader target " .. tostring(parts[5]) .. " from " .. from)
+        return "route"
     end
     if kind == "R" then
         local zone, seq, ids = tonumber(parts[3]), parts[4], parts[5] or ""
@@ -1006,6 +1021,132 @@ function Sync.ApplyLeaderOrder(route, leaderKeys)
     end
     for _, s in ipairs(route) do
         if not (s.id and used[s.id]) then out[#out + 1] = s end
+    end
+    return out
+end
+
+
+---------------------------------------------------------------------------
+-- v1.2.5 canonical stop ids + leader #1 target
+---------------------------------------------------------------------------
+-- Normalize stage/party prefixes so pickup_q857, obj_q857_c1, turnin_q857,
+-- party_pickup_q857 and party_obj_q857_c1 all become "q857".
+function Sync.CanonId(stop)
+    if type(stop) == "string" then
+        local id = stop
+        local q = id:match("^party_") and id:gsub("^party_", "") or id
+        local n = q:match("^pickup_q(%d+)") or q:match("^turnin_q(%d+)") or q:match("^obj_q(%d+)") or q:match("^q(%d+)$")
+        if n then return "q" .. n end
+        local b = q:match("^secret_(.+)$") or q:match("^bookturnin_(.+)$")
+        if b then return "b" .. b end
+        local f = q:match("^flight_(.+)$")
+        if f then return "fp" .. f end
+        return q
+    end
+    if type(stop) ~= "table" then return nil end
+    if stop.questID and not stop.secretEntry then return "q" .. tostring(stop.questID) end
+    if stop.secretEntry and stop.secretEntry.id then return "b" .. tostring(stop.secretEntry.id) end
+    return Sync.CanonId(tostring(stop.id or ""))
+end
+
+local function CleanTitle(t)
+    t = tostring(t or ""):gsub("[|,%]", " "):gsub("%s+", " ")
+    if #t > 60 then t = t:sub(1, 60) end
+    return t
+end
+
+-- 2|T|zone|kind|canonId|x100|y100|title
+function Sync.BroadcastTarget(zoneId, stop)
+    if not Sync.IsEnabled() or not Sync.InPartyNotRaid() or not stop then return end
+    local x = math.floor((tonumber(stop.x) or 0) * 100 + 0.5)
+    local y = math.floor((tonumber(stop.y) or 0) * 100 + 0.5)
+    local msg = "2|T|" .. tostring(zoneId or 0) .. "|" .. tostring(stop.kind or "OBJECTIVE") .. "|" .. tostring(Sync.CanonId(stop) or "")
+        .. "|" .. x .. "|" .. y .. "|" .. CleanTitle(stop.name)
+    if #msg > 220 then msg = msg:sub(1, 220) end
+    -- replace older queued target messages
+    local keep = {}
+    for _, it in ipairs(Sync.queue) do
+        if it.msg:sub(1, 4) ~= "2|T|" then keep[#keep + 1] = it end
+    end
+    Sync.queue = keep
+    Sync.Enqueue(msg, true)
+end
+
+-- Distance in yards between two points on a zone map.
+function Sync.YardsBetween(mapID, x1, y1, x2, y2)
+    if ZC.Router and ZC.Router.DistanceYards then
+        return ZC.Router:DistanceYards(mapID, x1, y1, x2, y2)
+    end
+    local dx, dy = (x2 - x1) * 35, (y2 - y1) * 23.3
+    return math.sqrt(dx * dx + dy * dy)
+end
+
+-- Reorder follower route by leader canonical ids, then enforce leader #1 target.
+-- target = { canon, kind, x, y, title, from }
+function Sync.ApplyLeaderPlan(route, leaderKeys, target, mapID, leaderDisplay)
+    route = route or {}
+    local out = route
+    if type(leaderKeys) == "table" and #leaderKeys > 0 then
+        local buckets = {}
+        for _, s in ipairs(route) do
+            local c = Sync.CanonId(s)
+            if c then
+                buckets[c] = buckets[c] or {}
+                table.insert(buckets[c], s)
+            end
+        end
+        local res, used = {}, {}
+        for _, k in ipairs(leaderKeys) do
+            local list = buckets[k]
+            if list then
+                for _, s in ipairs(list) do
+                    if not used[s] then res[#res + 1] = s; used[s] = true end
+                end
+            end
+        end
+        for _, s in ipairs(route) do
+            if not used[s] then res[#res + 1] = s end
+        end
+        out = res
+    end
+    if target and target.canon and target.x and target.y then
+        local idx = nil
+        for i, s in ipairs(out) do
+            if Sync.CanonId(s) == target.canon and not s.leaderSynth then idx = i; break end
+        end
+        -- drop previous synthesized stops
+        local cleaned = {}
+        for _, s in ipairs(out) do if not s.leaderSynth then cleaned[#cleaned + 1] = s end end
+        out = cleaned
+        idx = nil
+        for i, s in ipairs(out) do
+            if Sync.CanonId(s) == target.canon then idx = i; break end
+        end
+        if idx then
+            local s = out[idx]
+            local d = Sync.YardsBetween(mapID, s.x or 0, s.y or 0, target.x, target.y)
+            if d > 5 then
+                -- Point at the leader's exact spot.
+                local copy = {}
+                for k, v in pairs(s) do copy[k] = v end
+                copy.x, copy.y = target.x, target.y
+                copy.leaderAdjusted = true
+                s = copy
+            end
+            table.remove(out, idx)
+            table.insert(out, 1, s)
+        else
+            local synth = {
+                id = "leader_" .. target.canon,
+                kind = target.kind or "OBJECTIVE",
+                name = "[" .. tostring(leaderDisplay or target.from or "Leader") .. "] " .. tostring(target.title or "Leader target"),
+                sublabel = "Route leader's current stop",
+                x = target.x, y = target.y, mapID = mapID,
+                leaderSynth = true,
+                questID = tonumber(target.canon:match("^q(%d+)$")),
+            }
+            table.insert(out, 1, synth)
+        end
     end
     return out
 end
