@@ -12,6 +12,8 @@ local DEFAULTS = {
     collectedSecrets = {},
     includeFlights = true,
     syncGroup = false,
+    minimapAngle = 220,
+    minimapHide = false,
     flightNodes = { names = {}, npcs = {}, keys = {}, scanned = false },
 }
 
@@ -205,15 +207,16 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
         if ZC.Sync then ZC.Sync.Register() end
-        ZC:Log("Addon loaded v1.3.1")
+        ZC:Log("Addon loaded v1.4.0")
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         ZC.UI:CreateTracker()
         ZC.UI:RestorePosition()
+        if ZC.UI.CreateMinimapButton then pcall(ZC.UI.CreateMinimapButton, ZC.UI) end
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
-        ZC:Print("Loaded v1.3.1. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+        ZC:Print("Loaded v1.4.0. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
         if ZC.Sync then
@@ -316,6 +319,10 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         for i = 1, #fps do if fps[i].known then known = known + 1 end end
         ZC:Print(string.format("Flight points in %s: %d/%d unlocked.%s", ZC.lastScan and ZC.lastScan.zoneName or "zone", known, #fps,
             (ZC.Flights and not ZC.Flights:HasScanned()) and " Open any flight master once so ZoneClearer can read your unlocked flight paths." or ""))
+    elseif cmd == "minimap" then
+        ZoneClearerDB.minimapHide = not (ZoneClearerDB.minimapHide == true)
+        if ZC.UI.UpdateMinimapButton then ZC.UI:UpdateMinimapButton() end
+        ZC:Print("Minimap button " .. (ZoneClearerDB.minimapHide and "hidden." or "shown."))
     elseif cmd == "share" then
         if ZC.Sync and ZC.Sync.ShareMissingQuests then ZC.Sync.ShareMissingQuests() end
     elseif cmd == "sync" then

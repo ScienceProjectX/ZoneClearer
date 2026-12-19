@@ -1186,3 +1186,109 @@ function UI:ShowDiagnostics()
     self.diagEdit:SetFocus()
     self.diagEdit:HighlightText()
 end
+
+---------------------------------------------------------------------------
+-- v1.4.0 Classic draggable minimap button
+---------------------------------------------------------------------------
+local MINIMAP_RADIUS = 80
+
+function UI:PlaceMinimapButton()
+    local b = self.minimapButton
+    if not b or not Minimap then return end
+    local angle = tonumber(ZoneClearerDB and ZoneClearerDB.minimapAngle) or 220
+    local rad = math.rad(angle)
+    b:ClearAllPoints()
+    b:SetPoint("CENTER", Minimap, "CENTER", math.cos(rad) * MINIMAP_RADIUS, math.sin(rad) * MINIMAP_RADIUS)
+end
+
+function UI:UpdateMinimapButton()
+    local b = self.minimapButton
+    if not b then return end
+    if ZoneClearerDB and ZoneClearerDB.minimapHide then b:Hide() else b:Show() end
+    self:PlaceMinimapButton()
+end
+
+function UI:MinimapTooltip(b)
+    local tip = GameTooltip
+    tip:SetOwner(b, "ANCHOR_LEFT")
+    tip:AddLine("ZoneClearer v1.4.0", 1, 0.82, 0)
+    local scan = ZC.lastScan
+    if scan then
+        local done, total = (scan.stats and scan.stats.questsDone) or 0, (scan.stats and scan.stats.questsTotal) or 0
+        local pct = total > 0 and math.floor(done / total * 100 + 0.5) or 0
+        tip:AddDoubleLine("Zone", scan.zoneName or "None", 0.9, 0.9, 0.9, 1, 0.82, 0)
+        tip:AddDoubleLine("Quests", string.format("%d / %d (%d%%)", done, total, pct), 0.9, 0.9, 0.9, 1, 1, 1)
+        tip:AddDoubleLine("Books & Secrets", string.format("%d / %d", (scan.stats and scan.stats.secretsDone) or 0, (scan.stats and scan.stats.secretsTotal) or 0), 0.9, 0.9, 0.9, 1, 1, 1)
+        if scan.partyStatus then
+            tip:AddLine((tostring(scan.partyStatus):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")), 0.5, 0.7, 1)
+        end
+    end
+    tip:AddLine(" ")
+    tip:AddLine("|cFFFFFFFFLeft-click:|r toggle tracker")
+    tip:AddLine("|cFFFFFFFFRight-click:|r toggle zone checklist")
+    tip:AddLine("|cFFFFFFFFShift-click:|r toggle compass arrow")
+    tip:AddLine("|cFFAAAAAADrag to move|r")
+    tip:Show()
+end
+
+function UI:OnMinimapClick(button)
+    if IsShiftKeyDown and IsShiftKeyDown() then
+        ZC:ToggleArrow()
+    elseif button == "RightButton" then
+        self:ToggleChecklist()
+    else
+        if self.tracker and self.tracker:IsShown() then
+            ZoneClearerDB.showTracker = false
+            self.tracker:Hide()
+        elseif self.tracker then
+            ZoneClearerDB.showTracker = true
+            self.tracker:Show()
+            ZC:Refresh()
+        end
+    end
+end
+
+function UI:CreateMinimapButton()
+    if self.minimapButton or not Minimap then return self.minimapButton end
+    local b = CreateFrame("Button", "ZoneClearerMinimapButton", Minimap)
+    b:SetSize(31, 31)
+    b:SetFrameStrata("MEDIUM")
+    b:SetFrameLevel((Minimap:GetFrameLevel() or 1) + 8)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:RegisterForDrag("LeftButton")
+    b:SetMovable(true)
+
+    local icon = b:CreateTexture(nil, "BACKGROUND")
+    icon:SetTexture("Interface\\Icons\\INV_Misc_Map_01")
+    icon:SetSize(20, 20)
+    icon:SetPoint("CENTER", b, "CENTER", 0, 1)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    b.icon = icon
+
+    local border = b:CreateTexture(nil, "OVERLAY")
+    border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+    border:SetSize(53, 53)
+    border:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+
+    b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+
+    b:SetScript("OnClick", function(_, button) UI:OnMinimapClick(button) end)
+    b:SetScript("OnEnter", function(self) UI:MinimapTooltip(self) end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:SetScript("OnDragStart", function(self)
+        self:SetScript("OnUpdate", function()
+            local mx, my = Minimap:GetCenter()
+            if not mx then return end
+            local scale = Minimap:GetEffectiveScale() or 1
+            local cx, cy = GetCursorPosition()
+            cx, cy = cx / scale, cy / scale
+            ZoneClearerDB.minimapAngle = math.deg(math.atan2(cy - my, cx - mx)) % 360
+            UI:PlaceMinimapButton()
+        end)
+    end)
+    b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+
+    self.minimapButton = b
+    self:UpdateMinimapButton()
+    return b
+end
