@@ -2,6 +2,10 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.6.5
+
+- WoW Forever "Legacy Reward:" account reward quests (such as Replica Ironforge Air Rifle from Innkeeper Wiley in Ratchet) are no longer suggested as pickups, because a normal character cannot take them. If one is already in your quest log, it is still routed.
+
 ## v1.6.4
 
 - The in-area indicator is now a slowly pulsing green orb. The previous ring used textures that are not present in WoW Forever 1.60.1, so the arrow box showed up blank. It now uses the built-in `Interface\COMMON\Indicator-Green` orb with a soft additive halo that breathes gently.

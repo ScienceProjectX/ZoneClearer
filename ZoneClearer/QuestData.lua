@@ -801,6 +801,14 @@ function QuestData:IsGroupEliteQuest(questID)
 end
 
 function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
+    -- v1.6.5: WoW: Forever "Legacy Reward:" account reward quests (QuestieDB 96339 Replica
+    -- Ironforge Air Rifle, 96383 Spectral Bear Cub, both given by Innkeeper Wiley in Ratchet,
+    -- zoneOrSort 17) cannot be picked up by a normal character. Skip them as pickups unless
+    -- the quest is already in the player's own quest log.
+    if not (activeLog and activeLog[questID]) then
+        local qn = _G.QuestDB.Get(questID, "name")
+        if type(qn) == "string" and qn:find("^Legacy Reward:") then return false end
+    end
     local specialFlags = _G.QuestDB.Get(questID, "specialFlags") or 0
     if (specialFlags % 2) == 1 then return false end
 
