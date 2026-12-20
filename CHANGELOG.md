@@ -6,6 +6,7 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 - If a quest is ready for turn-in, the route no longer sends you back to a completed objective of that quest. After The Longwalkers escort is done, the arrow no longer points at the camp outside Palemane Rock.
 - When that turn-in is in the current zone, the arrow and route go to the turn-in. An outbound turn-in still stays off the arrow until the current zone is cleared.
 - A counted objective that is not full, such as 3/7, still keeps the quest from being treated as ready to turn in.
+- The load message now shows the current version.
 
 ## v1.7.22
 - While you are inside the tracked objective's drop area, the arrow becomes the green orb even when you are farther than 45 yards from every recorded spawn. The old check only counted a player as in area near the stop or near one spawn, so standing inside a wide drop area still showed the directional arrow.
