@@ -551,17 +551,19 @@ end
 --   2|H|zone|level|seq|leaderFlag     handshake start
 --   2|A|seq|ids                      active quest ids (chunked)
 --   2|C|seq|ids                      completed quest ids (chunked)
+--   2|Q|seq|questID|idx:fulfilled:required[:type]|...  objective progress (v1.7.9, optional)
 --   2|E|seq                          handshake end
 --   2|P                              ping: please send me your state
 --   2|O                              sync turned off
 --   2|R|zone|seq|stopIds             route leader's ordered stop ids (chunked)
+-- Older peers ignore unknown Q packets. New clients still accept H/A/C/E without Q.
 ---------------------------------------------------------------------------
 local Sync = {}
 ZC.Sync = Sync
 
 Sync.PREFIX = "ZCLEAR"
 Sync.VERSION = "2"
-Sync.peers = {}           -- [shortName] = { zone, level, leader, active, completed, lastSeen }
+Sync.peers = {}           -- [shortName] = { zone, level, leader, active, completed, progress, hasProgress, lastSeen }
 Sync.queue = {}           -- outgoing messages { msg, channel }
 Sync.lastSend = 0
 Sync.MIN_INTERVAL = 0.50  -- spacing between individual addon messages
@@ -811,16 +813,83 @@ function Sync.ImGroupLeader()
     return false
 end
 
+local function SanitizeType(t)
+    if type(t) ~= "string" then return "" end
+    t = t:gsub("[^%w]", "")
+    if #t > 16 then t = t:sub(1, 16) end
+    return t
+end
+
+-- Encode one active quest's objectives as 2|Q packets, splitting if needed.
+function Sync.EncodeQuestProgress(seq, questID, objectives)
+    local msgs = {}
+    local prefix = "2|Q|" .. tostring(seq) .. "|" .. tostring(questID)
+    local cur = prefix
+    local any = false
+    for i, obj in ipairs(objectives or {}) do
+        local idx = tonumber(obj.index) or i
+        local fulfilled = tonumber(obj.numFulfilled)
+        local required = tonumber(obj.numRequired)
+        if fulfilled and required and required > 0 then
+            local piece = tostring(idx) .. ":" .. tostring(math.floor(fulfilled)) .. ":" .. tostring(math.floor(required))
+            local typ = SanitizeType(obj.type)
+            if typ ~= "" then piece = piece .. ":" .. typ end
+            local candidate = cur .. "|" .. piece
+            if #candidate > 240 and cur ~= prefix then
+                msgs[#msgs + 1] = cur
+                cur = prefix .. "|" .. piece
+            else
+                cur = candidate
+            end
+            any = true
+        end
+    end
+    if any then msgs[#msgs + 1] = cur end
+    return msgs
+end
+
+function Sync.ParseQuestProgress(parts, into)
+    if type(parts) ~= "table" or type(into) ~= "table" then return nil end
+    local qid = tonumber(parts[4])
+    if not qid then return nil end
+    local list = into[qid] or {}
+    into[qid] = list
+    for i = 5, #parts do
+        local piece = parts[i]
+        if type(piece) == "string" and piece ~= "" then
+            local idx, fulfilled, required, typ = piece:match("^(%d+):(%-?%d+):(%-?%d+):?(.*)$")
+            idx, fulfilled, required = tonumber(idx), tonumber(fulfilled), tonumber(required)
+            if idx and fulfilled and required then
+                list[#list + 1] = {
+                    index = idx,
+                    numFulfilled = fulfilled,
+                    numRequired = required,
+                    type = (typ and typ ~= "") and typ or nil,
+                }
+            end
+        end
+    end
+    table.sort(list, function(a, b) return (a.index or 0) < (b.index or 0) end)
+    return qid
+end
+
 -- Queue a full state broadcast. force=true puts it at the front (replies to PING).
-function Sync.BroadcastState(zoneId, activeSet, completedSet, level, force)
+function Sync.BroadcastState(zoneId, activeSet, completedSet, level, force, progress)
     if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return false end
     Sync.myZone, Sync.myActive, Sync.myCompleted, Sync.myLevel = zoneId, activeSet, completedSet, level
+    if progress ~= nil then Sync.myProgress = progress end
+    Sync.myHasProgress = true
     Sync.seq = Sync.seq + 1
     local seq = Sync.seq
     local leader = Sync.ImGroupLeader() and 1 or 0
     local msgs = { "2|H|" .. tostring(zoneId or 0) .. "|" .. tostring(level or 0) .. "|" .. tostring(seq) .. "|" .. leader .. "|" .. tostring(Sync.MyGUID() or "") }
     for _, m in ipairs(ChunkList("2|A|" .. seq .. "|", SortedKeys(activeSet))) do msgs[#msgs + 1] = m end
     for _, m in ipairs(ChunkList("2|C|" .. seq .. "|", SortedKeys(completedSet))) do msgs[#msgs + 1] = m end
+    local prog = progress or Sync.myProgress or {}
+    for _, qid in ipairs(SortedKeys(activeSet)) do
+        local objs = prog[qid] or prog[tonumber(qid)] or prog[tostring(qid)]
+        for _, m in ipairs(Sync.EncodeQuestProgress(seq, qid, objs)) do msgs[#msgs + 1] = m end
+    end
     msgs[#msgs + 1] = "2|E|" .. seq
     if force then
         -- Drop older queued state chunks so the reply goes out promptly.
@@ -955,6 +1024,8 @@ function Sync.OnMessage(prefix, msg, channel, sender)
         if parts[7] and parts[7] ~= "" then peer.guid = parts[7] end
         peer.pendingActive = {}
         peer.pendingCompleted = {}
+        peer.pendingProgress = {}
+        peer.pendingHasProgress = false
         peer.lastSeen = Now()
         return nil
     end
@@ -995,14 +1066,22 @@ function Sync.OnMessage(prefix, msg, channel, sender)
         ParseIds(parts[4], peer.pendingCompleted or {})
         return nil
     end
+    if kind == "Q" and parts[3] == peer.pendingSeq then
+        peer.pendingProgress = peer.pendingProgress or {}
+        Sync.ParseQuestProgress(parts, peer.pendingProgress)
+        peer.pendingHasProgress = true
+        return nil
+    end
     if kind == "E" and parts[3] == peer.pendingSeq then
         peer.zone = peer.pendingZone
         peer.level = tonumber(peer.level)
         peer.leader = peer.pendingLeader and true or false
         peer.active = peer.pendingActive or {}
         peer.completed = peer.pendingCompleted or {}
+        peer.progress = peer.pendingProgress or {}
+        peer.hasProgress = peer.pendingHasProgress and true or false
         peer.lastSeen = Now()
-        peer.pendingActive, peer.pendingCompleted, peer.pendingSeq = nil, nil, nil
+        peer.pendingActive, peer.pendingCompleted, peer.pendingProgress, peer.pendingHasProgress, peer.pendingSeq = nil, nil, nil, nil, nil
         Log("RX state from " .. from .. " zone " .. tostring(peer.zone))
         return "refresh"
     end
@@ -1064,7 +1143,7 @@ function Sync.GetPeersInZone(zoneId)
     if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return out end
     for name, p in pairs(Sync.peers) do
         if p.zone and zoneId and tonumber(p.zone) == tonumber(zoneId) then
-            out[#out + 1] = { name = name, display = Sync.DisplayName(name), active = p.active or {}, completed = p.completed or {}, leader = p.leader, guid = p.guid }
+            out[#out + 1] = { name = name, display = Sync.DisplayName(name), active = p.active or {}, completed = p.completed or {}, progress = p.progress, hasProgress = p.hasProgress, leader = p.leader, guid = p.guid }
         end
     end
     table.sort(out, function(a, b) return a.name < b.name end)
@@ -1075,6 +1154,215 @@ function Sync.PeerCount()
     local n = 0
     for _ in pairs(Sync.peers) do n = n + 1 end
     return n
+end
+
+function Sync.IsCollectObjective(obj)
+    if type(obj) ~= "table" then return false end
+    local typ = type(obj.type) == "string" and string.lower(obj.type) or ""
+    if typ == "item" then return true end
+    local text = type(obj.text) == "string" and string.lower(obj.text) or ""
+    if text:find("collected", 1, true) then return true end
+    return false
+end
+
+-- Fraction form only: "3/8" or "3/8 collected". Never "3 of 8".
+function Sync.FormatObjectiveFraction(obj)
+    if type(obj) ~= "table" then return nil end
+    local fulfilled = tonumber(obj.numFulfilled)
+    local required = tonumber(obj.numRequired)
+    if not fulfilled or not required or required <= 0 then return nil end
+    local frac = string.format("%d/%d", math.floor(fulfilled), math.floor(required))
+    if Sync.IsCollectObjective(obj) then
+        return frac .. " collected"
+    end
+    return frac
+end
+
+function Sync.FormatObjectiveList(objectives)
+    if type(objectives) ~= "table" or #objectives == 0 then return nil end
+    local parts = {}
+    for i = 1, #objectives do
+        local frac = Sync.FormatObjectiveFraction(objectives[i])
+        if frac then parts[#parts + 1] = frac end
+    end
+    if #parts == 0 then return nil end
+    return table.concat(parts, ", ")
+end
+
+-- Status text for one member on one quest.
+-- completed -> "Complete"
+-- active with counts -> "3/8 collected"
+-- active without counts (older peer) -> "in progress"
+-- not on the quest -> "—"
+function Sync.FormatMemberQuestStatus(member)
+    if type(member) ~= "table" then return "—" end
+    if member.completed then return "Complete" end
+    if not member.active then return "—" end
+    if member.hasProgress then
+        local formatted = Sync.FormatObjectiveList(member.progress)
+        if formatted then return formatted end
+    end
+    return "in progress"
+end
+
+function Sync.QuestTitle(questID)
+    local qid = tonumber(questID) or questID
+    if Sync.myQuestTitles and (Sync.myQuestTitles[qid] or Sync.myQuestTitles[tostring(qid)]) then
+        return Sync.myQuestTitles[qid] or Sync.myQuestTitles[tostring(qid)]
+    end
+    if _G.QuestDB and _G.QuestDB.Get then
+        local ok, name = pcall(_G.QuestDB.Get, qid, "name")
+        if ok and type(name) == "string" and name ~= "" then return name end
+    end
+    return "Quest #" .. tostring(qid)
+end
+
+function Sync.BuildMyProgress()
+    local progress, titles = {}, {}
+    local QD = ZC.QuestData
+    if not QD or not QD.GetActiveQuestLog then return progress, titles end
+    local ok, log = pcall(QD.GetActiveQuestLog, QD)
+    if not ok or type(log) ~= "table" then return progress, titles end
+    for qid, info in pairs(log) do
+        if type(info) == "table" then
+            titles[qid] = info.title
+            local objs = {}
+            for i, o in ipairs(info.objectives or {}) do
+                objs[i] = {
+                    index = i,
+                    text = o.text,
+                    numFulfilled = o.numFulfilled,
+                    numRequired = o.numRequired,
+                    type = o.type,
+                    finished = o.finished,
+                }
+            end
+            progress[qid] = objs
+        end
+    end
+    return progress, titles
+end
+
+function Sync.ProgressFingerprint(progress)
+    local keys = SortedKeys(progress)
+    local parts = {}
+    for _, qid in ipairs(keys) do
+        local objs = progress[qid] or {}
+        local bits = { tostring(qid) }
+        for i = 1, #objs do
+            local o = objs[i]
+            bits[#bits + 1] = tostring(o.numFulfilled or "") .. "/" .. tostring(o.numRequired or "")
+        end
+        parts[#parts + 1] = table.concat(bits, ":")
+    end
+    return table.concat(parts, ",")
+end
+
+local function HasQ(set, qid)
+    if type(set) ~= "table" then return false end
+    return set[qid] == true or set[tostring(qid)] == true
+end
+
+local function ProgressFor(progress, qid)
+    if type(progress) ~= "table" then return nil end
+    return progress[qid] or progress[tonumber(qid)] or progress[tostring(qid)]
+end
+
+-- Self plus every synced peer. Used by the party progress panel.
+function Sync.PartyProgressMembers()
+    local members = {}
+    local me = Sync.MyName()
+    members[1] = {
+        name = me,
+        display = Sync.DisplayName(me),
+        self = true,
+        active = Sync.myActive or {},
+        completed = Sync.myCompleted or {},
+        progress = Sync.myProgress or {},
+        hasProgress = Sync.myHasProgress ~= false,
+    }
+    local names = {}
+    for name in pairs(Sync.peers or {}) do names[#names + 1] = name end
+    table.sort(names)
+    for i = 1, #names do
+        local name = names[i]
+        local p = Sync.peers[name] or {}
+        members[#members + 1] = {
+            name = name,
+            display = Sync.DisplayName(name),
+            self = false,
+            active = p.active or {},
+            completed = p.completed or {},
+            progress = p.progress or {},
+            hasProgress = p.hasProgress and true or false,
+        }
+    end
+    return members
+end
+
+-- Quests where at least two members have the quest (active or completed) and their status differs.
+function Sync.BuildPartyProgress()
+    local out = { visible = false, quests = {} }
+    if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return out end
+    if Sync.PeerCount() == 0 then return out end
+    out.visible = true
+    local members = Sync.PartyProgressMembers()
+    local questSet = {}
+    for i = 1, #members do
+        local m = members[i]
+        for q in pairs(m.active or {}) do questSet[tonumber(q) or q] = true end
+        for q in pairs(m.completed or {}) do questSet[tonumber(q) or q] = true end
+    end
+    local qids = SortedKeys(questSet)
+    for _, qid in ipairs(qids) do
+        local involved = 0
+        local signatures = {}
+        local rows = {}
+        for i = 1, #members do
+            local m = members[i]
+            local completed = HasQ(m.completed, qid)
+            local active = (not completed) and HasQ(m.active, qid)
+            if completed or active then involved = involved + 1 end
+            local row = {
+                name = m.name,
+                display = m.display,
+                self = m.self,
+                completed = completed,
+                active = active,
+                hasProgress = m.hasProgress,
+                progress = active and ProgressFor(m.progress, qid) or nil,
+            }
+            row.status = Sync.FormatMemberQuestStatus(row)
+            rows[#rows + 1] = row
+            if completed or active then
+                signatures[row.status] = true
+            end
+        end
+        local distinct = 0
+        for _ in pairs(signatures) do distinct = distinct + 1 end
+        if involved >= 2 and distinct >= 2 then
+            out.quests[#out.quests + 1] = {
+                questID = qid,
+                title = Sync.QuestTitle(qid),
+                members = rows,
+            }
+        end
+    end
+    table.sort(out.quests, function(a, b)
+        if a.title == b.title then return (a.questID or 0) < (b.questID or 0) end
+        return tostring(a.title) < tostring(b.title)
+    end)
+    return out
+end
+
+function Sync.PartyPanelShouldShow(opts)
+    opts = opts or {}
+    if opts.syncOn ~= true then return false end
+    if opts.inPartyNotRaid ~= true then return false end
+    if opts.collapsed == true then return false end
+    if opts.trackerShown == false then return false end
+    if (tonumber(opts.peerCount) or 0) <= 0 then return false end
+    return true
 end
 
 -- Who owns the shared route: the party leader if synced, otherwise the
@@ -1266,11 +1554,6 @@ function Sync.ReadQuestLogPushable()
     end
     if prev then QCall(SelectQuestLogEntry, prev) end
     return out
-end
-
-local function HasQ(set, qid)
-    if type(set) ~= "table" then return false end
-    return set[qid] == true or set[tostring(qid)] == true
 end
 
 function Sync.SyncedPeers()

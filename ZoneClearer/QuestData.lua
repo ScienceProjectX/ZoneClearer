@@ -737,6 +737,18 @@ local function IsDoneFlag(v)
     return v == true or v == 1
 end
 
+-- v1.7.9: pull numFulfilled/numRequired from the API, or from "3/8" in the objective text.
+local function ObjectiveCounts(raw, text)
+    local fulfilled = raw and tonumber(raw.numFulfilled) or nil
+    local required = raw and tonumber(raw.numRequired) or nil
+    if (not fulfilled or not required) and type(text) == "string" then
+        local a, b = text:match("(%d+)%s*/%s*(%d+)")
+        fulfilled = fulfilled or tonumber(a)
+        required = required or tonumber(b)
+    end
+    return fulfilled, required
+end
+
 function QuestData:GetActiveQuestLog()
     local active = {}
     if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
@@ -756,7 +768,14 @@ function QuestData:GetActiveQuestLog()
                             for j = 1, #rawObjs do
                                 local ro = rawObjs[j]
                                 local fin = IsDoneFlag(ro.finished)
-                                objs[#objs + 1] = { text = ro.text, finished = fin }
+                                local fulfilled, required = ObjectiveCounts(ro, ro.text)
+                                objs[#objs + 1] = {
+                                    text = ro.text,
+                                    finished = fin,
+                                    numFulfilled = fulfilled,
+                                    numRequired = required,
+                                    type = ro.type,
+                                }
                                 if not fin then allDone = false end
                             end
                             if #rawObjs > 0 then
@@ -788,7 +807,13 @@ function QuestData:GetActiveQuestLog()
                 for j = 1, numObj do
                     local text, _, finished = GetQuestLogLeaderBoard(j, i)
                     local fin = IsDoneFlag(finished)
-                    objs[#objs + 1] = { text = text, finished = fin }
+                    local fulfilled, required = ObjectiveCounts(nil, text)
+                    objs[#objs + 1] = {
+                        text = text,
+                        finished = fin,
+                        numFulfilled = fulfilled,
+                        numRequired = required,
+                    }
                     if not fin then allDone = false end
                 end
                 local complete

@@ -280,7 +280,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
         if ZC.Sync then ZC.Sync.Register() end
-        ZC:Log("Addon loaded v1.7.6")
+        ZC:Log("Addon loaded v1.7.9")
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         ZC.UI:CreateTracker()
@@ -289,7 +289,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
-        ZC:Print("Loaded v1.7.6. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+        ZC:Print("Loaded v1.7.9. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
         if ZC.UI and ZC.UI.minimapButton then pcall(ZC.UI.PlaceMinimapButton, ZC.UI) end
@@ -494,7 +494,11 @@ local function SyncFingerprint(scan)
     for q in pairs(scan.syncActive or {}) do a[#a + 1] = q end
     for q in pairs(scan.syncCompleted or {}) do c[#c + 1] = q end
     table.sort(a); table.sort(c)
-    return tostring(scan.mapID) .. "|A:" .. table.concat(a, ",") .. "|C:" .. table.concat(c, ",")
+    local progress = ""
+    if ZC.Sync and ZC.Sync.ProgressFingerprint then
+        progress = ZC.Sync.ProgressFingerprint(ZC.Sync.myProgress or {})
+    end
+    return tostring(scan.mapID) .. "|A:" .. table.concat(a, ",") .. "|C:" .. table.concat(c, ",") .. "|P:" .. progress
 end
 
 -- Called before routing. Merges synced peers' missing quests and sets the status line.
@@ -540,16 +544,21 @@ function ZC:ApplyPartyAndBroadcast(scan, opts)
     local active, completed = Sync.BuildMySets(scan)
     Sync.myZone, Sync.myActive, Sync.myCompleted = scan.mapID, active, completed
     Sync.myLevel = UnitLevel and UnitLevel("player") or 0
+    if Sync.BuildMyProgress then
+        local progress, titles = Sync.BuildMyProgress()
+        Sync.myProgress, Sync.myQuestTitles = progress, titles
+        Sync.myHasProgress = true
+    end
     local fp = SyncFingerprint(scan)
     if self.syncForceState then
         self.syncForceState = false
         self.syncBroadcastDirty = false
         self.lastSyncFingerprint = fp
-        Sync.BroadcastState(scan.mapID, active, completed, Sync.myLevel, true)
+        Sync.BroadcastState(scan.mapID, active, completed, Sync.myLevel, true, Sync.myProgress)
     elseif fp ~= self.lastSyncFingerprint or self.syncBroadcastDirty then
         self.lastSyncFingerprint = fp
         self.syncBroadcastDirty = false
-        Sync.BroadcastState(scan.mapID, active, completed, Sync.myLevel, false)
+        Sync.BroadcastState(scan.mapID, active, completed, Sync.myLevel, false, Sync.myProgress)
     end
 end
 

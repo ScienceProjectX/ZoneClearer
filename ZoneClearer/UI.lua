@@ -102,6 +102,7 @@ function UI:CreateTracker()
     closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
     closeBtn:SetScript("OnClick", function()
         f:Hide()
+        UI:HidePartyPanel()
         if ZoneClearerDB then ZoneClearerDB.showTracker = false end
     end)
 
@@ -472,7 +473,162 @@ function UI:CreateTracker()
     self.restoreBtn = restoreBtn
 
     self.tracker = f
+    self:CreatePartyPanel()
     return f
+end
+
+local MAX_PARTY_QUESTS = 6
+local MAX_PARTY_MEMBER_ROWS = 30
+
+-- v1.7.9: party objective panel sits directly under the tracker and moves with it.
+function UI:CreatePartyPanel()
+    if self.partyPanel then return self.partyPanel end
+    if not self.tracker then return nil end
+
+    local f = CreateFrame("Frame", "ZoneClearerPartyPanel", self.tracker, "BackdropTemplate")
+    f:SetWidth(UI_LAYOUT.WIDTH)
+    f:SetPoint("TOPLEFT", self.tracker, "BOTTOMLEFT", 0, -4)
+    f:SetPoint("TOPRIGHT", self.tracker, "BOTTOMRIGHT", 0, -4)
+    f:SetFrameStrata("MEDIUM")
+    f:EnableMouse(false)
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+        tile = true, tileSize = 32, edgeSize = 24,
+        insets = { left = 6, right = 6, top = 6, bottom = 6 },
+    })
+    f:SetBackdropColor(0.08, 0.06, 0.04, 0.92)
+
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -12)
+    title:SetText("|cFFFFD100Party Progress|r")
+    f.title = title
+
+    self.partyQuestTitles = {}
+    self.partyMemberRows = {}
+    for i = 1, MAX_PARTY_QUESTS do
+        local qt = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        qt:SetJustifyH("LEFT")
+        qt:SetWordWrap(false)
+        qt:Hide()
+        self.partyQuestTitles[i] = qt
+    end
+    for i = 1, MAX_PARTY_MEMBER_ROWS do
+        local row = CreateFrame("Frame", nil, f)
+        row:SetSize(UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16)
+        local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        name:SetPoint("LEFT", row, "LEFT", 8, 0)
+        name:SetWidth(110)
+        name:SetJustifyH("LEFT")
+        name:SetWordWrap(false)
+        row.name = name
+        local status = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        status:SetPoint("LEFT", name, "RIGHT", 4, 0)
+        status:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+        status:SetJustifyH("RIGHT")
+        status:SetWordWrap(false)
+        row.status = status
+        row:Hide()
+        self.partyMemberRows[i] = row
+    end
+
+    local more = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    more:SetJustifyH("LEFT")
+    more:Hide()
+    f.more = more
+
+    f:Hide()
+    self.partyPanel = f
+    return f
+end
+
+function UI:HidePartyPanel()
+    if self.partyPanel then self.partyPanel:Hide() end
+end
+
+function UI:UpdatePartyPanel()
+    local panel = self.partyPanel or self:CreatePartyPanel()
+    if not panel then return false end
+    local Sync = ZC.Sync
+    local collapsed = ZoneClearerDB and ZoneClearerDB.collapsed == true
+    local trackerShown = self.tracker and self.tracker.IsShown and self.tracker:IsShown()
+    local show = Sync and Sync.PartyPanelShouldShow and Sync.PartyPanelShouldShow({
+        syncOn = ZoneClearerDB and ZoneClearerDB.syncGroup == true,
+        inPartyNotRaid = Sync.InPartyNotRaid and Sync.InPartyNotRaid() or false,
+        collapsed = collapsed,
+        trackerShown = trackerShown ~= false,
+        peerCount = Sync.PeerCount and Sync.PeerCount() or 0,
+    })
+    if not show then
+        panel:Hide()
+        return false
+    end
+
+    local data = Sync.BuildPartyProgress and Sync.BuildPartyProgress() or { quests = {} }
+    local quests = data.quests or {}
+    if #quests == 0 then
+        panel:Hide()
+        return false
+    end
+
+    local y = -30
+    local qShown = math.min(#quests, MAX_PARTY_QUESTS)
+    local memberIdx = 0
+    for i = 1, MAX_PARTY_QUESTS do
+        local qt = self.partyQuestTitles[i]
+        if i <= qShown then
+            qt:ClearAllPoints()
+            qt:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, y)
+            qt:SetPoint("RIGHT", panel, "RIGHT", -14, 0)
+            qt:SetText("|cFFFFE8A3" .. (quests[i].title or "Quest") .. "|r")
+            qt:Show()
+            y = y - 16
+            for _, member in ipairs(quests[i].members or {}) do
+                memberIdx = memberIdx + 1
+                local row = self.partyMemberRows[memberIdx]
+                if row then
+                    row:ClearAllPoints()
+                    row:SetPoint("TOPLEFT", panel, "TOPLEFT", UI_LAYOUT.MARGIN, y)
+                    local label = member.display or member.name or "?"
+                    if member.self then
+                        row.name:SetText("|cFFFFD100" .. label .. "|r")
+                    else
+                        row.name:SetText("|cFF7FB4FF" .. label .. "|r")
+                    end
+                    local status = member.status or "—"
+                    if status == "Complete" then
+                        row.status:SetText("|cFF40EE55Complete|r")
+                    elseif status == "in progress" then
+                        row.status:SetText("|cFFAAAAAAin progress|r")
+                    elseif status == "—" then
+                        row.status:SetText("|cFF777777—|r")
+                    else
+                        row.status:SetText("|cFFFFFFFF" .. status .. "|r")
+                    end
+                    row:Show()
+                    y = y - 16
+                end
+            end
+            y = y - 4
+        else
+            qt:Hide()
+        end
+    end
+    for i = memberIdx + 1, MAX_PARTY_MEMBER_ROWS do
+        self.partyMemberRows[i]:Hide()
+    end
+    if #quests > qShown then
+        panel.more:ClearAllPoints()
+        panel.more:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, y)
+        panel.more:SetText("|cFFAAAAAA+" .. (#quests - qShown) .. " more|r")
+        panel.more:Show()
+        y = y - 16
+    else
+        panel.more:Hide()
+    end
+    panel:SetHeight(math.max(48, -y + 10))
+    panel:Show()
+    return true
 end
 
 
@@ -642,6 +798,7 @@ function UI:ApplyCollapsed()
         end
         -- title bar (~34) + two progress bars (17 + 4 + 17) + padding
         self.tracker:SetHeight(86)
+        self:HidePartyPanel()
     else
         -- v1.7.4: expanding restores exactly the widgets collapse hid, then
         -- UpdateTracker below re-applies each conditional widget's own state.
@@ -855,7 +1012,11 @@ function UI:UpdateTracker(scan, route, deferredPickups)
             self.tracker:SetHeight((top - bottom) + 38 + 12)
         end
     end
-    if ZoneClearerDB and ZoneClearerDB.collapsed then self:ApplyCollapsed() end
+    if ZoneClearerDB and ZoneClearerDB.collapsed then
+        self:ApplyCollapsed()
+    else
+        self:UpdatePartyPanel()
+    end
 
     -- Restore Skipped count
     local skippedCount = 0
@@ -1402,6 +1563,7 @@ function UI:OnMinimapClick(button)
         if self.tracker and self.tracker:IsShown() then
             ZoneClearerDB.showTracker = false
             self.tracker:Hide()
+            self:HidePartyPanel()
         elseif self.tracker then
             ZoneClearerDB.showTracker = true
             self.tracker:Show()

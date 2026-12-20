@@ -2,6 +2,14 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.9
+- When you are in a party and Sync Group is on, a Party Progress box appears directly under the tracker.
+- The box lists you and each synced party member, grouped by quest, with one line per member.
+- Members who have finished a quest show Complete. Members still on it show a fraction such as `3/8 collected`.
+- Quests appear when at least two members have the quest active or completed and their progress differs.
+- Party state messages now include objective counts for active quests (`2|Q|seq|questID|index:fulfilled:required`). Older peers that do not send counts still show Complete or in progress, without a fraction.
+- The box moves with the tracker, hides when the tracker is collapsed or closed, and stays hidden while solo, while Sync Group is off, and in a raid.
+
 ## v1.7.8
 - Item-drop quest starters now show the item and who drops it, for example "Drop: Runed Scroll from Aean Swiftriver".
 - If several NPCs or objects in the zone drop the item, the label names up to three of them.

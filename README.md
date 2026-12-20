@@ -16,6 +16,7 @@ ZoneClearer picks a zone and builds a shortest-path route through everything you
 - **Outbound / Leaving Zone list**: turn-ins and breadcrumbs that lead out of the zone are kept in their own section with destination tags.
 - **Quest log awareness**: shows `Log: X/Y` and never schedules a pickup when your quest log is full.
 - **Party Sync** (opt-in): party members who enable it share zone progress and follow the route leader's next stops.
+- **Party Progress**: while Sync Group is on in a party, a box under the tracker lists each member's quest objectives, for example `3/8 collected` or `Complete`.
 - **Party Quest Sharing**: a `Share (N)` button and `/zc share` share pushable quests your synced party members are missing, and newly accepted quests can be shared automatically.
 - **Draggable custom minimap button**: left-click toggles the tracker, right-click toggles the zone checklist, Shift-click toggles the compass arrow, and dragging moves it around the minimap.
 - **Click-to-focus**: left-click a Next Stops row to pin the arrow to that stop (click again to unpin); right-click still skips.
@@ -56,7 +57,7 @@ CurseForge uploads need a repository secret named `CF_API_KEY`. Create a token a
 | `/zc flights` | Open the checklist on the Flight Points tab |
 | `/zc checklist` | Open the zone checklist |
 | `/zc arrow` | Toggle the compass arrow |
-| `/zc sync` | Toggle opt-in Party Sync |
+| `/zc sync` | Toggle opt-in Party Sync and the Party Progress box |
 | `/zc share` | Share pushable quests your party is missing |
 | `/zc minimap` | Show or hide the minimap button |
 | `/zc bug` | Open a diagnostics snapshot for bug reports |
