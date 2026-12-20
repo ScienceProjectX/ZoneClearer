@@ -935,6 +935,32 @@ function QuestData:IsItemDropStarter(questID)
     return empty(startedBy[1]) and empty(startedBy[2]) and not empty(startedBy[3])
 end
 
+-- v1.7.3: QuestieDB class quest sorts (QuestSort negative IDs). Verified against the Biohazard
+-- QuestieDB_Forever.toc: every quest in these sorts carries the matching requiredClasses bit, except
+-- the three Forever warrior quests 78132/78133/78134 (Dragonslayer's Helm/Shield/Lance, sort -81).
+-- -261 hunter, -262 priest and -263 druid are class sorts too (all their quests have requiredClasses).
+QuestData.CLASS_SORT_MASKS = {
+    [-81] = 1,      -- warrior
+    [-141] = 2,     -- paladin
+    [-261] = 4,     -- hunter
+    [-162] = 8,     -- rogue
+    [-262] = 16,    -- priest
+    [-82] = 64,     -- shaman
+    [-161] = 128,   -- mage
+    [-61] = 256,    -- warlock
+    [-263] = 1024,  -- druid
+}
+
+-- Returns the quest's class mask: requiredClasses when set, otherwise the class implied by a class
+-- zoneOrSort when requiredClasses is missing. Other negative sorts are not class restrictions.
+function QuestData:GetRequiredClasses(questID)
+    local reqClasses = _G.QuestDB.Get(questID, "requiredClasses")
+    if type(reqClasses) == "number" and reqClasses > 0 then return reqClasses end
+    local zos = _G.QuestDB.Get(questID, "zoneOrSort")
+    if type(zos) == "number" and zos < 0 then return self.CLASS_SORT_MASKS[zos] end
+    return reqClasses
+end
+
 function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
     -- v1.6.5: WoW: Forever "Legacy Reward:" account reward quests (QuestieDB 96339 Replica
     -- Ironforge Air Rifle, 96383 Spectral Bear Cub, both given by Innkeeper Wiley in Ratchet,
@@ -1002,9 +1028,12 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
         if not HasBit64(reqRaces, ctx.raceBit) then return false end
     end
 
-    local reqClasses = _G.QuestDB.Get(questID, "requiredClasses")
-    if type(reqClasses) == "number" and reqClasses > 0 then
-        if not HasBit64(reqClasses, ctx.classBit) then return false end
+    -- v1.7.3: a quest already in the player's own quest log is kept even if its class does not match.
+    if not (activeLog and activeLog[questID]) then
+        local reqClasses = self:GetRequiredClasses(questID)
+        if type(reqClasses) == "number" and reqClasses > 0 then
+            if not HasBit64(reqClasses, ctx.classBit) then return false end
+        end
     end
 
     local reqLevel = _G.QuestDB.Get(questID, "requiredLevel") or 0
@@ -1272,7 +1301,7 @@ function QuestData:ScanZone(targetMapID, opts)
 
                 if self:IsQuestCompleted(qid) then
                     local reqRaces = _G.QuestDB.Get(qid, "requiredRaces")
-                    local reqClasses = _G.QuestDB.Get(qid, "requiredClasses")
+                    local reqClasses = self:GetRequiredClasses(qid)
                     local raceOk = (type(reqRaces) ~= "number" or reqRaces == 0 or HasBit64(reqRaces, ctx.raceBit))
                     local classOk = (type(reqClasses) ~= "number" or reqClasses == 0 or HasBit64(reqClasses, ctx.classBit))
                     if raceOk and classOk then

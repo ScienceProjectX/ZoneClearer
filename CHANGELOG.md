@@ -2,6 +2,13 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.3
+
+- Class quests whose QuestieDB entry has no class requirement are now filtered by their class quest category (zoneOrSort). This hides the Forever warrior quests Dragonslayer's Helm, Dragonslayer's Shield, and Dragonslayer's Lance (given by Alonso) unless you are a warrior.
+- Class categories used for this: warrior (-81), paladin (-141), hunter (-261), rogue (-162), priest (-262), shaman (-82), mage (-161), warlock (-61), druid (-263). Other negative categories, such as professions and holidays, are not treated as class restrictions.
+- If a quest lists its own class requirement, that requirement is still used.
+- A class quest already in your quest log is still routed.
+
 ## v1.7.2
 
 - Fixed the profession filter on WoW: Forever. Forever replaced the global skill line functions with C_SkillInfo, so v1.7.0 and v1.7.1 could not read your professions and kept showing profession quests such as Root Samples (Herbalism).
