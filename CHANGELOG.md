@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.18
+- After you and a synced party member both turn in a quest, the route drops that quest.
+- A catch-up stop for a party member who still has the quest uses that member's objective progress. A finished collect, such as `1/1`, points at the turn-in. An unfinished collect still points at the collection spot so the party can clear that step together.
+- Party state sends the latest snapshot and replaces older queued state, so a loot or turn-in reaches the other player promptly. The send queue no longer piles up stale progress snapshots.
+- Objective counts from a party member update the Party Progress panel as soon as those counts arrive.
+
 ## v1.7.17
 - While you are dead or running back as a ghost, the arrow points at your corpse and tells you to Resurrect. The distance to the corpse is shown the same way as any other stop.
 - After you resurrect, the arrow returns to the normal route.

@@ -1934,9 +1934,30 @@ function QuestData:ApplyPartySync(scan, peers, opts)
                             for _, st in ipairs(stopsByQuest[qid]) do TagStop(st, peer.display or peer.name) end
                             added = 1
                         elseif pActive[qid] then
-                            -- Peer has it active: route to its objectives / turn-in in this zone
+                            -- Peer has it active: route to its objectives / turn-in in this zone.
+                            -- Catch-up used to ignore the peer's objective counts, so a finished
+                            -- collect such as 1/1 still pointed at the collection spot.
                             local fx, fy, fName = self:GetFinisherInMap(qid, targetMapID, refX, refY)
-                            local objStops = self:GetObjectiveStopsInMap(qid, targetMapID, nil, refX, refY)
+                            local peerReady = false
+                            if peer.hasProgress then
+                                local pobjs = peer.progress and (peer.progress[qid] or peer.progress[tostring(qid)])
+                                if type(pobjs) == "table" and #pobjs > 0 then
+                                    peerReady = true
+                                    for oi = 1, #pobjs do
+                                        local po = pobjs[oi]
+                                        local fulfilled = tonumber(po and po.numFulfilled)
+                                        local required = tonumber(po and po.numRequired)
+                                        if not fulfilled or not required or required <= 0 or fulfilled < required then
+                                            peerReady = false
+                                            break
+                                        end
+                                    end
+                                end
+                            end
+                            local objStops = {}
+                            if not peerReady then
+                                objStops = self:GetObjectiveStopsInMap(qid, targetMapID, nil, refX, refY)
+                            end
                             local qName = _G.QuestDB.Get(qid, "name") or ("Quest #" .. qid)
                             if #objStops > 0 then
                                 for k = 1, #objStops do
