@@ -2,6 +2,15 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.5
+
+- Added a timer line under the distance line on the tracking arrow. It shows the time left on active timed quests and on timed quest items in your bags, with the quest or item name.
+- Timed quests are read from C_QuestLog.GetQuestTimers(), which reports each timed quest's ID and seconds left. They are shown as m:ss, or h:mm:ss when an hour or more is left.
+- Timed quest items are found by scanning your bags (backpack and bags 1-4) for quest items whose tooltip has a "Duration:" line, read with C_TooltipInfo.GetBagItem. The item is shown with the tooltip's own remaining time, for example "29 min". The addon does not count down from a fixed duration. Other items with a duration that are not quest items are ignored.
+- If more than one timer is active, the line shows the one with the least time left plus "(+N more)". Hovering over the arrow lists every timer.
+- The timer line is hidden when nothing is timed. The arrow grows by one line while a timer is shown, and the flight hint moves below the timer so both stay readable.
+- Display only: routing, stop order, and the arrow target are unchanged.
+
 ## v1.7.4
 
 - Fixed the tracker controls disappearing after collapsing and expanding the tracker with the -/+ button. Expanding hid the "Zone:" line, the Set Zone / Here / Checklist / Arrow buttons, the filter checkboxes, the flight points text, the dividers, the Next Stops header, and the Refresh / Restore Skipped footer buttons, leaving a blank gap.
