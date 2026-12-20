@@ -2,6 +2,10 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.17
+- While you are dead or running back as a ghost, the arrow points at your corpse and tells you to Resurrect. The distance to the corpse is shown the same way as any other stop.
+- After you resurrect, the arrow returns to the normal route.
+
 ## v1.7.16
 - Route calculation is cheap again. Each refresh builds one greedy route and runs the short 2-opt pass, instead of trying every stop as a first stop with repeated relocation. An 11-stop route no longer hitches about once a second.
 - Standing next to the Field to Clear turn-in still points at that turn-in, including when Revenge of Gann was the held stop.

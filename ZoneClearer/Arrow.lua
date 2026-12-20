@@ -10,6 +10,7 @@ Arrow.ICONS = {
     BOOK      = "Interface\\Icons\\INV_Misc_Book_09",
     SECRET    = "Interface\\Icons\\INV_Misc_Map_01",
     FLIGHT    = "Interface\\MINIMAP\\TRACKING\\FlightMaster",
+    CORPSE    = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
 }
 
 Arrow.COLORS = {
@@ -20,6 +21,7 @@ Arrow.COLORS = {
     SECRET    = { 0.86, 0.62, 1.00 }, -- Mystic Secret Violet
     FLIGHT    = { 0.40, 0.90, 0.85 }, -- Flight Path Teal
     CLOSE     = { 0.25, 0.92, 0.35 }, -- Arrived / Close Green
+    CORPSE    = { 0.75, 0.85, 1.00 }, -- Corpse / ghost run
 }
 
 Arrow.BADGES = {
@@ -29,6 +31,7 @@ Arrow.BADGES = {
     BOOK      = "BOOK",
     SECRET    = "SECRET",
     FLIGHT    = "FLIGHT",
+    CORPSE    = "RESURRECT",
 }
 
 function Arrow:Create()
@@ -245,7 +248,8 @@ function Arrow:SetTarget(stop)
     self.currentStop = stop
     if not self.frame then self:Create() end
 
-    if not stop or (ZoneClearerDB and ZoneClearerDB.showArrow == false) or self:IsPlayerInInstance() then
+    local corpse = stop and stop.kind == "CORPSE"
+    if not stop or (ZoneClearerDB and ZoneClearerDB.showArrow == false) or (self:IsPlayerInInstance() and not corpse) then
         self.frame:Hide()
         if self.objectiveFrame then self.objectiveFrame:Hide() end
         return
@@ -356,7 +360,8 @@ end
 function Arrow:UpdateNavigation()
     local stop = self.currentStop
     if not stop or not self.frame then return end
-    local wantShow = not (ZoneClearerDB and ZoneClearerDB.showArrow == false) and not self:IsPlayerInInstance()
+    local corpse = stop.kind == "CORPSE"
+    local wantShow = not (ZoneClearerDB and ZoneClearerDB.showArrow == false) and (corpse or not self:IsPlayerInInstance())
     if not wantShow then
         if self.frame:IsShown() then self.frame:Hide() end
         if self.objectiveFrame then self.objectiveFrame:Hide() end

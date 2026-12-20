@@ -171,6 +171,10 @@ function ZC:Refresh()
 
     -- If local stops are completely cleared and outbound stops exist, surface outbound stops on the arrow
     local arrowTarget = route[1]
+    -- Dead or ghost: the arrow points at the corpse until the player resurrects.
+    -- The route itself is left alone so normal routing resumes afterward.
+    local corpseStop = self:GetCorpseStop()
+    if corpseStop then arrowTarget = corpseStop end
     if not arrowTarget and self.pinnedStopID then
         -- Check if user manually pinned an outbound stop
         for i = 1, #(scan.outboundStops or {}) do
@@ -192,14 +196,14 @@ function ZC:Refresh()
 
     -- v1.1.0: intra-zone flight suggestion for the arrow's target
     local flightHint = nil
-    if arrowTarget and curMap and px and py and curMap == targetMapID and ZoneClearerDB.includeFlights ~= false and ZC.Flights then
+    if arrowTarget and arrowTarget.kind ~= "CORPSE" and curMap and px and py and curMap == targetMapID and ZoneClearerDB.includeFlights ~= false and ZC.Flights then
         local okS, sug = pcall(ZC.Flights.SuggestIntraZoneFlight, ZC.Flights, curMap, px, py, arrowTarget, scan.flightPoints)
         if okS and sug then flightHint = sug.text end
     end
     scan.flightHint = flightHint
     self.Arrow:SetFlightHint(flightHint)
 
-    if arrowTarget and not arrowTarget.areaPoints and self.QuestData.ObjectiveAreaPoints then
+    if arrowTarget and arrowTarget.kind ~= "CORPSE" and not arrowTarget.areaPoints and self.QuestData.ObjectiveAreaPoints then
         local okA, pts = pcall(self.QuestData.ObjectiveAreaPoints, self.QuestData, arrowTarget)
         if okA and pts then arrowTarget.areaPoints = pts end
     end
@@ -293,6 +297,9 @@ end
 local eventFrame = CreateFrame("Frame")
 eventFrame:RegisterEvent("ADDON_LOADED")
 eventFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+eventFrame:RegisterEvent("PLAYER_DEAD")
+eventFrame:RegisterEvent("PLAYER_ALIVE")
+eventFrame:RegisterEvent("PLAYER_UNGHOST")
 eventFrame:RegisterEvent("QUEST_LOG_UPDATE")
     pcall(eventFrame.RegisterEvent, eventFrame, "BAG_UPDATE_DELAYED")
 eventFrame:RegisterEvent("QUEST_ACCEPTED")
@@ -313,7 +320,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
         if ZC.Sync then ZC.Sync.Register() end
-        ZC:Log("Addon loaded v1.7.16")
+        ZC:Log("Addon loaded v1.7.17")
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         ZC.UI:CreateTracker()
@@ -322,7 +329,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
-        ZC:Print("Loaded v1.7.16. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+        ZC:Print("Loaded v1.7.17. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
         if ZC.UI and ZC.UI.minimapButton then pcall(ZC.UI.PlaceMinimapButton, ZC.UI) end
@@ -334,6 +341,12 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             end
         end
         ScheduleRefresh(1.0)
+    elseif event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
+        if event == "PLAYER_DEAD" then ZC:RememberDeathPosition() end
+        if event == "PLAYER_UNGHOST" or (event == "PLAYER_ALIVE" and not ZC:PlayerNeedsCorpse()) then
+            ZC:ClearCorpse()
+        end
+        ScheduleRefresh(0.1)
     elseif event == "TAXIMAP_OPENED" then
         if ZC.Flights then pcall(ZC.Flights.ScanTaxiMap, ZC.Flights) end
         ScheduleRefresh(0.2)
@@ -602,6 +615,82 @@ function ZC:ApplyPartyAndBroadcast(scan, opts)
         self.syncBroadcastDirty = false
         Sync.BroadcastState(scan.mapID, active, completed, Sync.myLevel, false, Sync.myProgress)
     end
+end
+
+function ZC:PlayerNeedsCorpse()
+    if type(UnitIsDeadOrGhost) ~= "function" then return false end
+    local ok, dead = pcall(UnitIsDeadOrGhost, "player")
+    return ok and dead and true or false
+end
+
+function ZC:ClearCorpse()
+    self.corpseMapID, self.corpseX, self.corpseY = nil, nil, nil
+end
+
+function ZC:RememberDeathPosition()
+    if not self.QuestData or not self.QuestData.GetPlayerMapAndPos then return end
+    local mapID, x, y = self.QuestData:GetPlayerMapAndPos()
+    if mapID and type(x) == "number" and type(y) == "number" then
+        self.corpseMapID, self.corpseX, self.corpseY = mapID, x, y
+    end
+end
+
+local function ReadCorpseXY(mapID)
+    if not mapID or not C_DeathInfo or type(C_DeathInfo.GetCorpseMapPosition) ~= "function" then return nil end
+    local ok, pos = pcall(C_DeathInfo.GetCorpseMapPosition, mapID)
+    if not ok or not pos or type(pos.GetXY) ~= "function" then return nil end
+    local okXY, x, y = pcall(pos.GetXY, pos)
+    if not okXY or type(x) ~= "number" or type(y) ~= "number" then return nil end
+    if x <= 0 and y <= 0 then return nil end
+    if x < 0 or y < 0 or x > 1 or y > 1 then return nil end
+    return x * 100, y * 100
+end
+
+-- While dead or running back as a ghost, point at the corpse. The client reports
+-- that position with C_DeathInfo.GetCorpseMapPosition. The death location is kept
+-- because the ghost is often on a different map from the corpse.
+function ZC:GetCorpseStop()
+    if not self:PlayerNeedsCorpse() then
+        self:ClearCorpse()
+        return nil
+    end
+    local maps, seen = {}, {}
+    local function add(mapID)
+        if mapID and not seen[mapID] then
+            seen[mapID] = true
+            maps[#maps + 1] = mapID
+        end
+    end
+    add(self.corpseMapID)
+    if C_Map and C_Map.GetBestMapForUnit then add(C_Map.GetBestMapForUnit("player")) end
+    if ZoneClearerDB then add(ZoneClearerDB.targetMapID) end
+    for i = 1, #maps do
+        local x, y = ReadCorpseXY(maps[i])
+        if x then
+            self.corpseMapID, self.corpseX, self.corpseY = maps[i], x, y
+            break
+        end
+    end
+    if not self.corpseX then
+        local ghost = false
+        if type(UnitIsGhost) == "function" then
+            local ok, isGhost = pcall(UnitIsGhost, "player")
+            ghost = ok and isGhost
+        end
+        -- Before release the body is where the player is standing.
+        if not ghost then self:RememberDeathPosition() end
+    end
+    if not self.corpseMapID or not self.corpseX or not self.corpseY then return nil end
+    return {
+        id = "player_corpse",
+        kind = "CORPSE",
+        name = "Your corpse",
+        sublabel = "Resurrect",
+        badge = "RESURRECT",
+        x = self.corpseX,
+        y = self.corpseY,
+        mapID = self.corpseMapID,
+    }
 end
 
 -- v1.7.10 hold: keep the current top stop while it is still routed, unless another
