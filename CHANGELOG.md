@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.14
+- The arrow box is compact again: arrow, quest name, the normal single objective line, and the distance and coordinates.
+- When the quest has more than one unfinished objective, those objectives and their progress appear in a separate matching frame directly under the arrow box, one objective per line.
+- The objective frame uses the same border and background as the arrow box, and it stays hidden when only one objective is unfinished.
+
 ## v1.7.13
 - A quest objective that shows full progress, such as `7/7`, now counts as finished even if the client leaves the finished flag unset. The quest can then become ready to turn in.
 - The route chooses the first stop of the lowest-yard route it finds, instead of letting a nearby turn-in or pickup discount start a longer tour.

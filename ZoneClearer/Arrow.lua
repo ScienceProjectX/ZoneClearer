@@ -164,10 +164,27 @@ function Arrow:Create()
     subText:SetWordWrap(false)
     self.subText = subText
 
-    -- v1.7.12: extra unfinished objectives, one per line under the first objective.
+    -- v1.7.14: unfinished objectives live in a matching frame under the arrow box.
+    local objFrame = CreateFrame("Frame", "ZoneClearerArrowObjectives", f, "BackdropTemplate")
+    objFrame:SetWidth(272)
+    objFrame:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -4)
+    objFrame:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", 0, -4)
+    objFrame:SetFrameStrata("MEDIUM")
+    objFrame:EnableMouse(false)
+    objFrame:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 14,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    objFrame:SetBackdropColor(0.08, 0.06, 0.04, 0.90)
+    objFrame:SetBackdropBorderColor(0.82, 0.66, 0.24, 0.95)
+    objFrame:Hide()
+    self.objectiveFrame = objFrame
+
     self.objLines = {}
-    for i = 1, 5 do
-        local line = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    for i = 1, 6 do
+        local line = objFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         line:SetJustifyH("LEFT")
         line:SetWordWrap(false)
         line:Hide()
@@ -230,6 +247,7 @@ function Arrow:SetTarget(stop)
 
     if not stop or (ZoneClearerDB and ZoneClearerDB.showArrow == false) or self:IsPlayerInInstance() then
         self.frame:Hide()
+        if self.objectiveFrame then self.objectiveFrame:Hide() end
         return
     end
 
@@ -246,8 +264,8 @@ function Arrow:SetTarget(stop)
     self:UpdateTimer()
 end
 
--- Keep the same target stop. When that quest still has more than one unfinished
--- objective, list each one on its own line and grow the box downward.
+-- Keep the same target stop and the compact arrow box. When that quest still has
+-- more than one unfinished objective, list them in the matching frame underneath.
 function Arrow:SetObjectiveLines(stop)
     local lines = nil
     if stop and stop.kind == "OBJECTIVE" and stop.questID and not stop.secretEntry
@@ -255,39 +273,42 @@ function Arrow:SetObjectiveLines(stop)
         local ok, got = pcall(ZC.QuestData.GetUnfinishedObjectiveLines, ZC.QuestData, stop.questID)
         if ok then lines = got end
     end
-    local extra = 0
-    if type(lines) == "table" and #lines > 1 then
-        self.subText:SetText(lines[1])
-        local anchor = self.subText
-        for i = 2, #lines do
-            local fs = self.objLines[i - 1]
-            if fs then
-                fs:ClearAllPoints()
+    self.subText:SetText((stop and stop.sublabel) or (stop and self.BADGES[stop.kind]) or "")
+    self.distText:ClearAllPoints()
+    self.distText:SetPoint("TOPLEFT", self.subText, "BOTTOMLEFT", 0, -3)
+    self.distText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
+
+    local showList = type(lines) == "table" and #lines > 1 and self.objectiveFrame
+    if showList then
+        local anchor = nil
+        local shown = 0
+        for i = 1, math.min(#lines, #(self.objLines or {})) do
+            local fs = self.objLines[i]
+            fs:ClearAllPoints()
+            if anchor then
                 fs:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
-                fs:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
-                fs:SetText(lines[i])
-                fs:Show()
-                anchor = fs
-                extra = extra + 1
+            else
+                fs:SetPoint("TOPLEFT", self.objectiveFrame, "TOPLEFT", 10, -8)
             end
+            fs:SetPoint("RIGHT", self.objectiveFrame, "RIGHT", -10, 0)
+            fs:SetText(lines[i])
+            fs:Show()
+            anchor = fs
+            shown = shown + 1
         end
-        for i = extra + 1, #(self.objLines or {}) do
+        for i = shown + 1, #(self.objLines or {}) do
             self.objLines[i]:Hide()
         end
-        self.distText:ClearAllPoints()
-        self.distText:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -3)
-        self.distText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
+        self.objectiveFrame:SetHeight(12 + shown * 14)
+        self.objectiveFrame:Show()
     else
-        self.subText:SetText((stop and stop.sublabel) or (stop and self.BADGES[stop.kind]) or "")
         for i = 1, #(self.objLines or {}) do
             self.objLines[i]:Hide()
         end
-        self.distText:ClearAllPoints()
-        self.distText:SetPoint("TOPLEFT", self.subText, "BOTTOMLEFT", 0, -3)
-        self.distText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
+        if self.objectiveFrame then self.objectiveFrame:Hide() end
     end
-    self.extraObjectiveCount = extra
-    self.objectiveLines = (type(lines) == "table" and #lines > 1) and lines or nil
+    self.extraObjectiveCount = 0
+    self.objectiveLines = showList and lines or nil
     self:LayoutLines()
 end
 
@@ -338,10 +359,12 @@ function Arrow:UpdateNavigation()
     local wantShow = not (ZoneClearerDB and ZoneClearerDB.showArrow == false) and not self:IsPlayerInInstance()
     if not wantShow then
         if self.frame:IsShown() then self.frame:Hide() end
+        if self.objectiveFrame then self.objectiveFrame:Hide() end
         self:UpdateTimer()
         return
     elseif not self.frame:IsShown() then
         self.frame:Show()
+        if self.objectiveLines and self.objectiveFrame then self.objectiveFrame:Show() end
     end
 
     local curMap, px, py
@@ -603,8 +626,6 @@ function Arrow:LayoutLines()
     end
     self.hintText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
     local h = 70
-    local extra = tonumber(self.extraObjectiveCount) or 0
-    if extra > 0 then h = h + extra * 13 end
     if hintShown then h = h + 14 end
     if timerShown then h = h + self.TIMER_LINE_HEIGHT end
     self.frame:SetHeight(h)
