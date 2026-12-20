@@ -2,6 +2,13 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.10
+- The tracking arrow keeps the current top stop while you move, instead of switching back and forth between two nearby stops such as Field to Clear and the Cozy Sleeping Bag in The Barrens.
+- QUEST_LOG_UPDATE and bag updates no longer drop the current top stop. Those events fire when an objective count changes. The top is dropped only when a quest is actually picked up, turned in, or abandoned.
+- A synced party member's state packet still recalculates the route, but it no longer clears the current top stop by itself.
+- The current top stop stays unless it is completed, skipped, pinned elsewhere, or another stop is at least 80 yards closer and keeping the current stop would make the remaining route more than 90 yards longer.
+- The route still recalculates about once a second, and still recalculates immediately on quest pickup, turn-in, and abandon.
+
 ## v1.7.9
 - When you are in a party and Sync Group is on, a Party Progress box appears directly under the tracker.
 - The box lists you and each synced party member, grouped by quest, with one line per member.

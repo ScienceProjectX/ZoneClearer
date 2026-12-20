@@ -205,6 +205,7 @@ function ZC:Refresh()
     self.lastScan = scan
     self.lastRoute = route
     self.lastDeferred = deferred
+    self:NoteQuestLogSnapshot()
 
     self.UI:UpdateTracker(scan, route, deferred)
     if self.UI.checklist and self.UI.checklist:IsShown() then
@@ -248,13 +249,43 @@ function ScheduleRefresh(delay)
 end
 ZC.ScheduleRefresh = ScheduleRefresh
 
--- v1.7.6: quest state changed for the player (picked up, turned in, abandoned) or a synced
--- party member's state packet completed. Drop the previous top so the next refresh picks the
--- best first stop from the current position with no anti-flicker margin.
+-- v1.7.6: quest state changed for the player (picked up, turned in, abandoned).
+-- Drop the previous top so the next refresh picks the best first stop from the
+-- current position with no hold. Routine QUEST_LOG_UPDATE / bag events do not
+-- come through here unless the set of quests in the log actually changed.
 function ZC:QuestStateChanged(reason)
     self.lockedTopID = nil
     self.fullRecalcReason = reason
     ScheduleRefresh(0.2)
+end
+
+function ZC:CurrentQuestLogSet()
+    local set = {}
+    if not self.QuestData or not self.QuestData.GetActiveQuestLog then return set end
+    local ok, log = pcall(self.QuestData.GetActiveQuestLog, self.QuestData)
+    if not ok or type(log) ~= "table" then return set end
+    for qid in pairs(log) do set[qid] = true end
+    return set
+end
+
+function ZC:NoteQuestLogSnapshot()
+    self.lastQuestLogSet = self:CurrentQuestLogSet()
+end
+
+-- True when a quest was picked up, turned in, or abandoned since the last snapshot.
+-- Objective-count updates leave the quest ID set unchanged.
+function ZC:QuestLogSetChanged()
+    local now = self:CurrentQuestLogSet()
+    local prev = self.lastQuestLogSet
+    self.lastQuestLogSet = now
+    if not prev then return true end
+    for qid in pairs(now) do
+        if not prev[qid] then return true end
+    end
+    for qid in pairs(prev) do
+        if not now[qid] then return true end
+    end
+    return false
 end
 
 local eventFrame = CreateFrame("Frame")
@@ -280,7 +311,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
         if ZC.Sync then ZC.Sync.Register() end
-        ZC:Log("Addon loaded v1.7.9")
+        ZC:Log("Addon loaded v1.7.10")
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         ZC.UI:CreateTracker()
@@ -289,7 +320,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
-        ZC:Print("Loaded v1.7.9. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+        ZC:Print("Loaded v1.7.10. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
         if ZC.UI and ZC.UI.minimapButton then pcall(ZC.UI.PlaceMinimapButton, ZC.UI) end
@@ -339,8 +370,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
                 ZC.syncForceState = true
                 ScheduleRefresh(0.1)
             elseif action == "refresh" then
-                -- v1.7.6: a peer's completed state packet (or sync off) can change the party's stops.
-                ZC:QuestStateChanged("peer state")
+                -- Recalculate, but keep the current top unless that stop is gone
+                -- or another stop is clearly better. Peer progress packets are frequent.
+                ScheduleRefresh(0.15)
             elseif action == "route" then
                 ScheduleRefresh(0.15)
             end
@@ -360,9 +392,17 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         else
             ScheduleRefresh(0.6)
         end
-    elseif event == "QUEST_LOG_UPDATE" or event == "BAG_UPDATE_DELAYED" then
-        -- Quest log changed (covers clients where accept/turn-in only show up here).
-        ZC:QuestStateChanged(event)
+    elseif event == "QUEST_LOG_UPDATE" then
+        -- Objective counts fire this often. Only a real pickup / turn-in / abandon
+        -- (quest ID set changed) drops the current top stop.
+        if ZC:QuestLogSetChanged() then
+            ZC:QuestStateChanged(event)
+        else
+            ScheduleRefresh(0.35)
+        end
+    elseif event == "BAG_UPDATE_DELAYED" then
+        -- Collecting items is not a quest pickup or turn-in.
+        ScheduleRefresh(0.35)
     else
         ScheduleRefresh(0.35)
     end
@@ -562,13 +602,14 @@ function ZC:ApplyPartyAndBroadcast(scan, opts)
     end
 end
 
--- v1.7.6 anti-flicker margin.
--- The previous top stop is kept only if it is still a routed stop and forcing it first makes the
--- whole remaining route at most TOP_MARGIN_YARDS longer than the freely solved route.
--- (Only yards are used: a percentage of a short route would be just a few yards and still flicker.) Otherwise the new best first stop wins. Quest pick-up / turn-in / abandon
--- and a synced party member's completed state packet clear lockedTopID, so those always take the
--- freely solved best first stop.
-ZC.TOP_MARGIN_YARDS = 40
+-- v1.7.10 hold: keep the current top stop while it is still routed, unless another
+-- stop is clearly and substantially better. Ordinary movement of a few dozen yards
+-- must not flip between two nearby stops. Quest pick-up / turn-in / abandon still
+-- clear lockedTopID, so those take the freely solved best first stop.
+-- TOP_MARGIN_YARDS is the whole remaining-route extra allowed before switching.
+-- SWITCH_CLOSER_YARDS is how much closer the new first stop must be.
+ZC.TOP_MARGIN_YARDS = 90
+ZC.SWITCH_CLOSER_YARDS = 80
 
 function ZC:RouteYards(mapID, route, startX, startY)
     local total, cx, cy = 0, startX or 50, startY or 50
@@ -590,7 +631,20 @@ function ZC:KeepTopWithinMargin(mapID, scan, route, startX, startY, prevTopID)
     local freeCost = self:RouteYards(mapID, route, startX, startY)
     local altCost = self:RouteYards(mapID, alt, startX, startY)
     local extra = altCost - freeCost
-    if extra <= self.TOP_MARGIN_YARDS then
+    local prevStop, newStop = nil, route[1]
+    for i = 1, #route do
+        if route[i].id == prevTopID then prevStop = route[i] break end
+    end
+    local closerBy = 0
+    if prevStop and newStop and self.Router and self.Router.DistanceYards then
+        local prevDist = self.Router:DistanceYards(mapID, startX, startY, prevStop.x, prevStop.y)
+        local newDist = self.Router:DistanceYards(mapID, startX, startY, newStop.x, newStop.y)
+        closerBy = prevDist - newDist
+    end
+    -- Hold unless the new stop is both substantially closer and the whole route
+    -- is substantially shorter. A 40-yard whole-route margin was small enough
+    -- that walking between Field to Clear and the Cozy Sleeping Bag flipped the arrow.
+    if extra <= self.TOP_MARGIN_YARDS or closerBy < (self.SWITCH_CLOSER_YARDS or 80) then
         return alt
     end
     return route
@@ -701,7 +755,7 @@ end)
 
 ---------------------------------------------------------------------------
 -- v1.7.6: recompute the route about once a second from the player's current position.
--- The previous top stop is not forced; it is kept only within the anti-flicker margin.
+-- v1.7.10: the current top stop is held unless it is gone or another stop is clearly better.
 -- A manual pin (pinnedStopID) is still forced first.
 ---------------------------------------------------------------------------
 ZC.PERIODIC_RECALC = 1.0
