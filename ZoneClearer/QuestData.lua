@@ -340,23 +340,193 @@ function QuestData:IsQuestCompleted(questID)
     return false
 end
 
-function QuestData:GetPlayerContext()
-    local _, _, raceID = UnitRace("player")
-    local _, classFile = UnitClass("player")
-    local faction = UnitFactionGroup("player")
-    local level = UnitLevel("player") or 1
-
+local function ContextMaskTables()
     local raceMaskTable = (_G.LibQuestieDB and _G.LibQuestieDB.Enum and _G.LibQuestieDB.Enum.raceMaskById) or FALLBACK_RACE_MASKS
     local classMaskTable = (_G.LibQuestieDB and _G.LibQuestieDB.Enum and _G.LibQuestieDB.Enum.classKeys) or FALLBACK_CLASS_MASKS
+    return raceMaskTable, classMaskTable
+end
 
+function QuestData:GetUnitContext(unit)
+    unit = unit or "player"
+    local raceID, classFile, faction, level
+    if UnitRace then
+        local ok, _, _, rid = pcall(UnitRace, unit)
+        if ok then raceID = rid end
+    end
+    if UnitClass then
+        local ok, _, cf = pcall(UnitClass, unit)
+        if ok then classFile = cf end
+    end
+    if UnitFactionGroup then
+        local ok, fac = pcall(UnitFactionGroup, unit)
+        if ok then faction = fac end
+    end
+    if UnitLevel then
+        local ok, lv = pcall(UnitLevel, unit)
+        if ok then level = tonumber(lv) end
+    end
+    level = level or 1
+
+    local raceMaskTable, classMaskTable = ContextMaskTables()
+    local classBit = classMaskTable[classFile] or 0
     return {
         raceID = raceID,
         raceBit = raceMaskTable[raceID] or 0,
         classFile = classFile,
-        classBit = classMaskTable[classFile] or 0,
+        classBit = classBit,
+        classKnown = type(classFile) == "string" and classFile ~= "" and classBit > 0,
         faction = faction,
         level = level,
     }
+end
+
+function QuestData:GetPlayerContext()
+    return self:GetUnitContext("player")
+end
+
+-- Match a synced party member to party1/party2/... by GUID, then by name.
+function QuestData:FindPartyUnit(member)
+    if type(member) ~= "table" then return nil end
+    if member.self then return "player" end
+    local guid = member.guid
+    local name = member.name or member.display
+    local Sync = ZC.Sync
+    for i = 1, 4 do
+        local unit = "party" .. i
+        local exists = true
+        if UnitExists then
+            local ok, ex = pcall(UnitExists, unit)
+            exists = ok and ex and true or false
+        end
+        if exists then
+            if guid and guid ~= "" and UnitGUID then
+                local ok, g = pcall(UnitGUID, unit)
+                if ok and type(g) == "string" and g == guid then return unit end
+            end
+            if name and UnitName then
+                local ok, uname = pcall(UnitName, unit)
+                if ok and type(uname) == "string" and uname ~= "" then
+                    if Sync and Sync.NamesMatch and Sync.NamesMatch(name, uname) then return unit end
+                    if uname == name then return unit end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- Context for a party peer. Class comes from UnitClass on the matched party unit,
+-- then from synced handshake data. The local player's class is used only when the
+-- peer's class cannot be determined, which keeps the previous catch-up behavior.
+function QuestData:GetPeerContext(peer, localCtx)
+    localCtx = localCtx or self:GetPlayerContext()
+    peer = peer or {}
+    local unit = self:FindPartyUnit(peer)
+    local ctx
+    if unit then
+        ctx = self:GetUnitContext(unit)
+    else
+        ctx = {
+            raceID = peer.raceID,
+            raceBit = 0,
+            classFile = peer.classFile,
+            classBit = 0,
+            classKnown = false,
+            faction = localCtx.faction,
+            level = tonumber(peer.level) or localCtx.level,
+        }
+        local raceMaskTable, classMaskTable = ContextMaskTables()
+        if peer.raceID then ctx.raceBit = raceMaskTable[peer.raceID] or 0 end
+        if type(peer.classFile) == "string" and peer.classFile ~= "" then
+            ctx.classBit = classMaskTable[peer.classFile] or 0
+            ctx.classKnown = ctx.classBit > 0
+        end
+    end
+    ctx.peer = true
+
+    if not ctx.classKnown and type(peer.classFile) == "string" and peer.classFile ~= "" then
+        local _, classMaskTable = ContextMaskTables()
+        local bitVal = classMaskTable[peer.classFile] or 0
+        if bitVal > 0 then
+            ctx.classFile = peer.classFile
+            ctx.classBit = bitVal
+            ctx.classKnown = true
+        end
+    end
+    if (not tonumber(ctx.level) or tonumber(ctx.level) <= 0) and tonumber(peer.level) and tonumber(peer.level) > 0 then
+        ctx.level = tonumber(peer.level)
+    end
+    if (ctx.raceBit or 0) == 0 then
+        ctx.raceID = localCtx.raceID
+        ctx.raceBit = localCtx.raceBit
+    end
+    if not tonumber(ctx.level) or tonumber(ctx.level) <= 0 then ctx.level = localCtx.level or 1 end
+    if not ctx.classKnown then
+        ctx.classFile = localCtx.classFile
+        ctx.classBit = localCtx.classBit
+        ctx.classFallback = true
+    end
+    return ctx
+end
+
+-- Hard character restrictions only: race, class, level, profession, reputation.
+-- Routing filters such as gray, dungeon, and group stay out of this check.
+function QuestData:IsQuestTakeableByContext(questID, ctx)
+    if not questID or type(ctx) ~= "table" then return true end
+    if not _G.QuestDB or type(_G.QuestDB.Get) ~= "function" then return true end
+
+    local reqRaces = _G.QuestDB.Get(questID, "requiredRaces")
+    if type(reqRaces) == "number" and reqRaces > 0 then
+        if not HasBit64(reqRaces, ctx.raceBit) then return false end
+    end
+
+    local reqClasses = self:GetRequiredClasses(questID)
+    if type(reqClasses) == "number" and reqClasses > 0 then
+        if not HasBit64(reqClasses, ctx.classBit) then return false end
+    end
+
+    local reqLevel = _G.QuestDB.Get(questID, "requiredLevel") or 0
+    if type(reqLevel) == "number" and reqLevel > (tonumber(ctx.level) or 1) then return false end
+    local maxLvl = _G.QuestDB.Get(questID, "requiredMaxLevel")
+    if type(maxLvl) == "number" and maxLvl > 0 and (tonumber(ctx.level) or 1) > maxLvl then return false end
+
+    local reqSkill = _G.QuestDB.Get(questID, "requiredSkill")
+    if type(reqSkill) == "table" and type(reqSkill[1]) == "number" then
+        local rank = nil
+        if not ctx.peer then rank = self:GetPlayerSkillRank(reqSkill[1]) end
+        local need = tonumber(reqSkill[2]) or 1
+        if need < 1 then need = 1 end
+        if rank ~= nil and rank < need then return false end
+    end
+
+    local minRep = _G.QuestDB.Get(questID, "requiredMinRep")
+    if type(minRep) == "table" and type(minRep[2]) == "number" then
+        local rep = (not ctx.peer) and self:GetPlayerRepValue(minRep[1]) or nil
+        if rep ~= nil and rep < minRep[2] then return false end
+    end
+    local maxRep = _G.QuestDB.Get(questID, "requiredMaxRep")
+    if type(maxRep) == "table" and type(maxRep[2]) == "number" then
+        local rep = (not ctx.peer) and self:GetPlayerRepValue(maxRep[1]) or nil
+        if rep ~= nil and rep > maxRep[2] then return false end
+    end
+
+    return true
+end
+
+-- Used by Party Progress. Unknown peer class keeps "Needs quest".
+function QuestData:IsMemberQuestEligible(questID, member)
+    if not questID or not self:IsQuestieDBReady() then return true end
+    if type(member) ~= "table" then return true end
+    local ctx
+    if member.self then
+        ctx = self:GetPlayerContext()
+    else
+        ctx = self:GetPeerContext(member)
+        if ctx.classFallback then return true end
+    end
+    local ok, eligible = pcall(self.IsQuestTakeableByContext, self, questID, ctx)
+    if not ok then return true end
+    return eligible and true or false
 end
 
 function QuestData:FindCoordsInMap(spawns, targetMapID, refX, refY)
@@ -1137,7 +1307,10 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
     if not (activeLog and activeLog[questID]) then
         local reqSkill = _G.QuestDB.Get(questID, "requiredSkill")
         if type(reqSkill) == "table" and type(reqSkill[1]) == "number" then
-            local rank = self:GetPlayerSkillRank(reqSkill[1])
+            -- Peer profession cannot be read from this client. Skip the gate
+            -- instead of applying the local player's skill rank to the peer.
+            local rank = nil
+            if not (ctx and ctx.peer) then rank = self:GetPlayerSkillRank(reqSkill[1]) end
             local need = tonumber(reqSkill[2]) or 1
             if need < 1 then need = 1 end
             if rank ~= nil and rank < need then return false end
@@ -1146,12 +1319,14 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
         -- v1.7.0: reputation gates, only when the player's standing can be verified.
         local minRep = _G.QuestDB.Get(questID, "requiredMinRep")
         if type(minRep) == "table" and type(minRep[2]) == "number" then
-            local rep = self:GetPlayerRepValue(minRep[1])
+            local rep = nil
+            if not (ctx and ctx.peer) then rep = self:GetPlayerRepValue(minRep[1]) end
             if rep ~= nil and rep < minRep[2] then return false end
         end
         local maxRep = _G.QuestDB.Get(questID, "requiredMaxRep")
         if type(maxRep) == "table" and type(maxRep[2]) == "number" then
-            local rep = self:GetPlayerRepValue(maxRep[1])
+            local rep = nil
+            if not (ctx and ctx.peer) then rep = self:GetPlayerRepValue(maxRep[1]) end
             if rep ~= nil and rep > maxRep[2] then return false end
         end
     end
@@ -1918,10 +2093,11 @@ function QuestData:ApplyPartySync(scan, peers, opts)
         local peer = peers[p]
         local pActive = peer.active or {}
         local pCompleted = peer.completed or {}
+        local peerCtx = self:GetPeerContext(peer, ctx)
         for i = 1, #candidates do
             local qid = candidates[i]
             if not self:IsLibraryQuest(qid) then
-                local peerNeeds = (not pCompleted[qid]) and (pActive[qid] or self:IsQuestEligibleForPlayer(qid, ctx, opts, {}))
+                local peerNeeds = (not pCompleted[qid]) and (pActive[qid] or self:IsQuestEligibleForPlayer(qid, peerCtx, opts, {}))
                 -- A quest the peer already has active is needed even if eligibility checks differ.
                 if pActive[qid] and not pCompleted[qid] then peerNeeds = true end
                 if peerNeeds then

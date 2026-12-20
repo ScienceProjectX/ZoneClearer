@@ -592,6 +592,8 @@ function UI:UpdatePartyPanel()
                 row.status:SetText("|cFFAAAAAAin progress|r")
             elseif status == "Needs quest" then
                 row.status:SetText("|cFFFFE8A3Needs quest|r")
+            elseif status == "Not eligible" then
+                row.status:SetText("|cFFAAAAAANot eligible|r")
             elseif status == "—" then
                 row.status:SetText("|cFF777777—|r")
             else

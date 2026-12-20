@@ -2,6 +2,13 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.19
+- Party Progress no longer says Needs quest for a party member whose class cannot take the quest the arrow is heading to. That member shows Not eligible instead, and the panel still lists everyone.
+- Party catch-up does not add or tag a class-restricted quest for a party member who cannot take it. A peer who already has that quest active is still treated as needing it.
+- Peer class is read from the party unit, matched by name or GUID, and from the sync handshake. The local player's class is used for a peer only when that peer's class cannot be determined.
+- Race, level, and profession checks for a peer use that peer's race and level when they are known. Profession and reputation gates are skipped for a peer when those values cannot be read, instead of using the local player's skills or standing.
+- Solo routing is unchanged. A warlock is still routed to The Orb of Soran'ruk.
+
 ## v1.7.18
 - After you and a synced party member both turn in a quest, the route drops that quest.
 - A catch-up stop for a party member who still has the quest uses that member's objective progress. A finished collect, such as `1/1`, points at the turn-in. An unfinished collect still points at the collection spot so the party can clear that step together.
