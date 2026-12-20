@@ -8,6 +8,10 @@ ADDON_DIR="${ROOT}/ZoneClearer"
 OUT_DIR="${1:-${ROOT}/dist}"
 VERSION="${2:-}"
 
+# Resolve before zipping: the zip step runs from a temporary directory.
+mkdir -p "${OUT_DIR}"
+OUT_DIR="$(cd "${OUT_DIR}" && pwd)"
+
 ADDON_FILES=(
   ZoneClearer.toc
   SecretsData.lua
@@ -62,7 +66,6 @@ for file in "${ADDON_FILES[@]}"; do
   cp -p "${ADDON_DIR}/${file}" "${STAGE}/ZoneClearer/${file}"
 done
 
-mkdir -p "${OUT_DIR}"
 FOREVER_ZIP="${OUT_DIR}/ZoneClearer-v${VERSION}-forever.zip"
 PLAIN_ZIP="${OUT_DIR}/ZoneClearer-v${VERSION}.zip"
 rm -f "${FOREVER_ZIP}" "${PLAIN_ZIP}"

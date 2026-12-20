@@ -45,7 +45,7 @@ Pushing a version tag such as `v1.7.7` runs the Release GitHub Action. It builds
 
 Each zip contains only the `ZoneClearer/` folder and these files: `ZoneClearer.toc`, `SecretsData.lua`, `QuestData.lua`, `Router.lua`, `Arrow.lua`, `UI.lua`, `Core.lua`, and `ZoneClearerIcon.tga`.
 
-CurseForge uploads need a repository secret named `CF_API_KEY`. Create a token at [CurseForge authors API tokens](https://authors.curseforge.com/account/api-tokens) (or [https://www.curseforge.com/account/api-tokens](https://www.curseforge.com/account/api-tokens)), then add it under GitHub **Settings → Secrets and variables → Actions**. If the secret is missing, the GitHub release still publishes and the CurseForge upload is skipped.
+CurseForge uploads need a repository secret named `CF_API_KEY`. Create a token at [CurseForge authors API tokens](https://authors.curseforge.com/#/settings/api-tokens), then add it under GitHub **Settings → Secrets and variables → Actions**. If the secret is missing, the GitHub release still publishes and the CurseForge upload is skipped.
 
 ## Commands
 
