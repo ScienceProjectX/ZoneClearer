@@ -686,9 +686,15 @@ function UI:LayoutTracker(visibleStops, hintShown, outboundShown)
     -- v1.2.3: anchor the flight hint and Outbound section to the last visible stop
     -- row (relative anchors), so font-height differences can never make them overlap
     -- or clip. Height is measured from the real bottom of the last content element.
+    -- v1.7.21: when the Zone Cleared panel is shown it occupies the stops area, so
+    -- the flight hint and Outbound section stack below that panel instead of the
+    -- route header.
     local last = nil
     for i = 1, MAX_VISIBLE_STOPS do
         if self.stopRows[i] and self.stopRows[i]:IsShown() then last = self.stopRows[i] end
+    end
+    if self.clearedPanel and self.clearedPanel.IsShown and self.clearedPanel:IsShown() then
+        last = self.clearedPanel
     end
     if not last then last = self.routeHeader end
     local anchor = last
@@ -984,14 +990,9 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         if self.stopRows[i]:IsShown() then visibleStops = visibleStops + 1 end
     end
     if clearedShown then visibleStops = 5 end
+    -- LayoutTracker measures from the cleared panel, then any flight hint and
+    -- Outbound section below it, so the footer stays under the full content.
     self:LayoutTracker(visibleStops, hintShown, obShown)
-    if clearedShown and self.clearedPanel then
-        local top = self.tracker.GetTop and self.tracker:GetTop()
-        local bottom = self.clearedPanel.GetBottom and self.clearedPanel:GetBottom()
-        if type(top) == "number" and type(bottom) == "number" and top > bottom then
-            self.tracker:SetHeight((top - bottom) + 38 + 12)
-        end
-    end
     if ZoneClearerDB and ZoneClearerDB.collapsed then
         self:ApplyCollapsed()
     else
