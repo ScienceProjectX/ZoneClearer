@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.16
+- Route calculation is cheap again. Each refresh builds one greedy route and runs the short 2-opt pass, instead of trying every stop as a first stop with repeated relocation. An 11-stop route no longer hitches about once a second.
+- Standing next to the Field to Clear turn-in still points at that turn-in, including when Revenge of Gann was the held stop.
+- If the route starts at a pickup while a quest objective is already within 45 yards, the objective goes first unless starting at the pickup is the shorter full route.
+
 ## v1.7.15
 - Standing next to a ready turn-in now points the arrow at that turn-in, even if the previous stop is still being held. Finishing an objective does not clear the hold, so walking back to Field to Clear at Sulhasa no longer leaves the arrow on Revenge of Gann.
 - The hold still keeps the current stop while you move between two nearby stops, such as Field to Clear and the Cozy Sleeping Bag.
