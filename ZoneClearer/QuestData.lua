@@ -328,15 +328,33 @@ function QuestData:GetBookQuestCoords(questID, targetMapID, nearX, nearY)
     return nil, nil
 end
 
+QuestData.recentTurnIns = {}
+
+-- QUEST_TURNED_IN can fire before IsQuestFlaggedCompleted catches up. Remember
+-- the id so party sync still publishes the completion on the next snapshot.
+function QuestData:NoteTurnIn(questID)
+    questID = tonumber(questID)
+    if not questID then return end
+    self.recentTurnIns = self.recentTurnIns or {}
+    self.recentTurnIns[questID] = true
+end
+
 function QuestData:IsQuestCompleted(questID)
     if not questID then return false end
     if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
         local ok, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, questID)
-        if ok and done then return true end
+        if ok and done then
+            if self.recentTurnIns then self.recentTurnIns[questID] = nil end
+            return true
+        end
     elseif _G.IsQuestFlaggedCompleted then
         local ok, done = pcall(_G.IsQuestFlaggedCompleted, questID)
-        if ok and done then return true end
+        if ok and done then
+            if self.recentTurnIns then self.recentTurnIns[questID] = nil end
+            return true
+        end
     end
+    if self.recentTurnIns and self.recentTurnIns[questID] then return true end
     return false
 end
 
@@ -443,6 +461,7 @@ function QuestData:GetPeerContext(peer, localCtx)
         end
     end
     ctx.peer = true
+    if type(peer.skills) == "table" then ctx.skills = peer.skills end
 
     if not ctx.classKnown and type(peer.classFile) == "string" and peer.classFile ~= "" then
         local _, classMaskTable = ContextMaskTables()
@@ -492,11 +511,16 @@ function QuestData:IsQuestTakeableByContext(questID, ctx)
 
     local reqSkill = _G.QuestDB.Get(questID, "requiredSkill")
     if type(reqSkill) == "table" and type(reqSkill[1]) == "number" then
-        local rank = nil
-        if not ctx.peer then rank = self:GetPlayerSkillRank(reqSkill[1]) end
         local need = tonumber(reqSkill[2]) or 1
         if need < 1 then need = 1 end
-        if rank ~= nil and rank < need then return false end
+        if ctx.peer then
+            local rank = self:GetPeerSkillRank(ctx, reqSkill[1])
+            -- Unknown peer profession must not count as takeable.
+            if rank == nil or rank < need then return false end
+        else
+            local rank = self:GetPlayerSkillRank(reqSkill[1])
+            if rank ~= nil and rank < need then return false end
+        end
     end
 
     local minRep = _G.QuestDB.Get(questID, "requiredMinRep")
@@ -522,6 +546,13 @@ function QuestData:IsMemberQuestEligible(questID, member)
         ctx = self:GetPlayerContext()
     else
         ctx = self:GetPeerContext(member)
+        local reqSkill = _G.QuestDB.Get(questID, "requiredSkill")
+        if type(reqSkill) == "table" and type(reqSkill[1]) == "number" then
+            local need = tonumber(reqSkill[2]) or 1
+            if need < 1 then need = 1 end
+            local rank = self:GetPeerSkillRank(ctx, reqSkill[1])
+            if rank == nil or rank < need then return false end
+        end
         if ctx.classFallback then return true end
     end
     local ok, eligible = pcall(self.IsQuestTakeableByContext, self, questID, ctx)
@@ -1235,6 +1266,17 @@ function QuestData:GetPlayerSkillRank(skillID)
     return ScanClassicSkills(skillID, want)
 end
 
+-- Peer's synced profession rank. nil means the rank was not received.
+function QuestData:GetPeerSkillRank(ctx, skillID)
+    if type(ctx) ~= "table" or type(skillID) ~= "number" then return nil end
+    local skills = ctx.skills
+    if type(skills) ~= "table" then return nil end
+    local rank = skills[skillID]
+    if rank == nil then rank = skills[tostring(skillID)] end
+    if rank == nil then return nil end
+    return tonumber(rank)
+end
+
 -- v1.7.0 reputation gate. QuestieDB requiredMinRep / requiredMaxRep = {factionID, value}.
 -- Returns the player's absolute reputation with a faction, or nil if it cannot be verified.
 function QuestData:GetPlayerRepValue(factionID)
@@ -1307,13 +1349,18 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
     if not (activeLog and activeLog[questID]) then
         local reqSkill = _G.QuestDB.Get(questID, "requiredSkill")
         if type(reqSkill) == "table" and type(reqSkill[1]) == "number" then
-            -- Peer profession cannot be read from this client. Skip the gate
-            -- instead of applying the local player's skill rank to the peer.
-            local rank = nil
-            if not (ctx and ctx.peer) then rank = self:GetPlayerSkillRank(reqSkill[1]) end
+            -- Use the peer's synced profession rank. If it is unknown, the peer
+            -- is not treated as able to take the quest. Never apply the local
+            -- player's skill rank to a peer.
             local need = tonumber(reqSkill[2]) or 1
             if need < 1 then need = 1 end
-            if rank ~= nil and rank < need then return false end
+            if ctx and ctx.peer then
+                local rank = self:GetPeerSkillRank(ctx, reqSkill[1])
+                if rank == nil or rank < need then return false end
+            else
+                local rank = self:GetPlayerSkillRank(reqSkill[1])
+                if rank ~= nil and rank < need then return false end
+            end
         end
 
         -- v1.7.0: reputation gates, only when the player's standing can be verified.
@@ -1722,6 +1769,11 @@ function QuestData:ScanZone(targetMapID, opts)
         end
         for i = 1, #result.questsCompleted do
             result.syncCompleted[result.questsCompleted[i].questID] = true
+        end
+        for qid in pairs(self.recentTurnIns or {}) do
+            result.syncActive[qid] = nil
+            result.syncCompleted[qid] = true
+            result.syncNeeded[qid] = nil
         end
         for i = 1, #result.questsRemaining do
             result.syncNeeded[result.questsRemaining[i].questID] = true

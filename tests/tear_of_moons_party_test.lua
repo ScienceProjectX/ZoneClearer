@@ -188,7 +188,7 @@ local Sync = ZC.Sync
 Sync.peers = {}
 eq(Sync.OnMessage("ZCLEAR", "2|H|1413|18|9|0|Player-JINX", "PARTY", "Jinx Bumbleweed"), nil, "turn-in H")
 eq(Sync.OnMessage("ZCLEAR", "2|A|9|", "PARTY", "Jinx Bumbleweed"), nil, "turn-in A")
-eq(Sync.OnMessage("ZCLEAR", "2|C|9|857", "PARTY", "Jinx Bumbleweed"), nil, "turn-in C")
+eq(Sync.OnMessage("ZCLEAR", "2|C|9|857", "PARTY", "Jinx Bumbleweed"), "refresh", "turn-in C")
 eq(Sync.OnMessage("ZCLEAR", "2|E|9", "PARTY", "Jinx Bumbleweed"), "refresh", "turn-in E refreshes")
 local peers = Sync.GetPeersInZone(1413)
 eq(#peers, 1, "Jinx is in zone after completion")

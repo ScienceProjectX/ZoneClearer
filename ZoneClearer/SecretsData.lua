@@ -727,6 +727,7 @@ end
 --
 -- Protocol (prefix ZCLEAR, channel PARTY or INSTANCE_CHAT), <= 250 bytes:
 --   2|H|zone|level|seq|leaderFlag|guid|classFile  handshake start
+--   2|S|seq|skill:rank,skill:rank    profession ranks (v1.7.20, optional)
 --   2|A|seq|ids                      active quest ids (chunked)
 --   2|C|seq|ids                      completed quest ids (chunked)
 --   2|Q|seq|questID|idx:fulfilled:required[:type]|...  objective progress (v1.7.9, optional)
@@ -744,8 +745,15 @@ Sync.VERSION = "2"
 Sync.peers = {}           -- [shortName] = { zone, level, leader, active, completed, progress, hasProgress, lastSeen }
 Sync.queue = {}           -- outgoing messages { msg, channel }
 Sync.lastSend = 0
-Sync.MIN_INTERVAL = 0.50  -- spacing between individual addon messages
-Sync.THROTTLE_BACKOFF = 1.5
+-- Prefix allowance is 10 messages, then 1 per second. Burst the handshake so
+-- H/A/C/E leave immediately; later Q/route packets follow the regen rate.
+Sync.BURST = 10
+Sync.REGEN_PER_SEC = 1
+Sync.HANDSHAKE_RESERVE = 6  -- keep tokens so a turn-in H/A/C/E is not stuck behind Q packets
+Sync.allowance = 10
+Sync.lastAllowanceAt = 0
+Sync.MIN_INTERVAL = 0  -- allowance, not a fixed 0.50s gap, paces sends
+Sync.THROTTLE_BACKOFF = 1.0
 Sync.MAX_RETRIES = 3
 Sync.STATE_MAX_RETRIES = 12  -- H/A/C/Q/E stay queued through throttle so counts can still arrive
 Sync.backoffUntil = 0
@@ -930,6 +938,32 @@ function Sync.Enqueue(msg, front)
     end
 end
 
+local function RegenAllowance()
+    local t = Now()
+    local last = Sync.lastAllowanceAt or t
+    if Sync.lastAllowanceAt == 0 then
+        Sync.allowance = Sync.BURST or 10
+        Sync.lastAllowanceAt = t
+        return
+    end
+    local elapsed = t - last
+    if elapsed > 0 then
+        local burst = Sync.BURST or 10
+        Sync.allowance = math.min(burst, (Sync.allowance or burst) + elapsed * (Sync.REGEN_PER_SEC or 1))
+        Sync.lastAllowanceAt = t
+    end
+end
+
+function Sync.HasQueuedHandshake()
+    for i = 1, #Sync.queue do
+        local msg = Sync.queue[i] and Sync.queue[i].msg
+        if type(msg) == "string" and msg:match("^2|[HACES]|") then
+            return true
+        end
+    end
+    return false
+end
+
 function Sync.Pump()
     if #Sync.queue == 0 then return false end
     if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then
@@ -938,21 +972,42 @@ function Sync.Pump()
     end
     local t = Now()
     if t < (Sync.backoffUntil or 0) then return true end
-    if t - Sync.lastSend < Sync.MIN_INTERVAL then return true end
-    local item = table.remove(Sync.queue, 1)
-    local status = RawSend(item.msg)
-    Sync.lastSend = t
-    if status == "throttle" then
-        item.tries = (item.tries or 0) + 1
-        local kind = item.msg:match("^2|([HACQE])|")
-        local limit = kind and (Sync.STATE_MAX_RETRIES or 12) or Sync.MAX_RETRIES
-        if item.tries <= limit then
-            table.insert(Sync.queue, 1, item)
-            Sync.backoffUntil = t + Sync.THROTTLE_BACKOFF
-            Sync.stats.retries = (Sync.stats.retries or 0) + 1
-        else
-            Sync.stats.dropped = (Sync.stats.dropped or 0) + 1
-            Log("TX dropped after retries " .. item.msg:sub(1, 24))
+    RegenAllowance()
+    local sent = 0
+    local burst = Sync.BURST or 10
+    while #Sync.queue > 0 and sent < burst do
+        t = Now()
+        if t < (Sync.backoffUntil or 0) then break end
+        if (Sync.allowance or 0) < 1 then break end
+        if (Sync.MIN_INTERVAL or 0) > 0 and t - (Sync.lastSend or 0) < Sync.MIN_INTERVAL then break end
+        local item = Sync.queue[1]
+        local kind = item and item.msg and item.msg:match("^2|([A-Z]+)|")
+        local priority = kind == "H" or kind == "A" or kind == "C" or kind == "E" or kind == "S" or kind == "P"
+        if not priority and (Sync.allowance or 0) <= (Sync.HANDSHAKE_RESERVE or 6) then
+            break
+        end
+        item = table.remove(Sync.queue, 1)
+        local status = RawSend(item.msg)
+        Sync.lastSend = t
+        if status == "ok" or status == "fail" then
+            if status == "ok" then
+                Sync.allowance = (Sync.allowance or 1) - 1
+                sent = sent + 1
+            end
+        elseif status == "throttle" then
+            item.tries = (item.tries or 0) + 1
+            local retryKind = item.msg:match("^2|([HACESQE])|")
+            local limit = retryKind and (Sync.STATE_MAX_RETRIES or 12) or Sync.MAX_RETRIES
+            Sync.allowance = 0
+            if item.tries <= limit then
+                table.insert(Sync.queue, 1, item)
+                Sync.backoffUntil = t + Sync.THROTTLE_BACKOFF
+                Sync.stats.retries = (Sync.stats.retries or 0) + 1
+            else
+                Sync.stats.dropped = (Sync.stats.dropped or 0) + 1
+                Log("TX dropped after retries " .. item.msg:sub(1, 24))
+            end
+            break
         end
     end
     return #Sync.queue > 0
@@ -1055,6 +1110,37 @@ function Sync.ParseQuestProgress(parts, into)
 end
 
 -- Queue a full state broadcast. force=true puts it at the front (replies to PING).
+function Sync.EncodeSkills(seq)
+    local QD = ZC.QuestData
+    if not QD or not QD.SKILL_NAMES or not QD.GetPlayerSkillRank then return nil end
+    local ids = {}
+    for skillID in pairs(QD.SKILL_NAMES) do ids[#ids + 1] = skillID end
+    table.sort(ids)
+    local bits = {}
+    for i = 1, #ids do
+        local skillID = ids[i]
+        local ok, rank = pcall(QD.GetPlayerSkillRank, QD, skillID)
+        if ok and rank ~= nil then
+            bits[#bits + 1] = tostring(skillID) .. ":" .. tostring(math.floor(tonumber(rank) or 0))
+        end
+    end
+    if #bits == 0 then return nil end
+    local msg = "2|S|" .. tostring(seq) .. "|" .. table.concat(bits, ",")
+    if #msg > 250 then return nil end
+    return msg
+end
+
+function Sync.ParseSkills(payload)
+    local skills = {}
+    if type(payload) ~= "string" or payload == "" then return skills end
+    for piece in string.gmatch(payload, "([^,]+)") do
+        local skillID, rank = piece:match("^(%d+):(%-?%d+)$")
+        skillID, rank = tonumber(skillID), tonumber(rank)
+        if skillID and rank then skills[skillID] = rank end
+    end
+    return skills
+end
+
 function Sync.BroadcastState(zoneId, activeSet, completedSet, level, force, progress)
     if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return false end
     Sync.myZone, Sync.myActive, Sync.myCompleted, Sync.myLevel = zoneId, activeSet, completedSet, level
@@ -1069,14 +1155,18 @@ function Sync.BroadcastState(zoneId, activeSet, completedSet, level, force, prog
         if ok and type(cf) == "string" then classFile = cf end
     end
     local msgs = { "2|H|" .. tostring(zoneId or 0) .. "|" .. tostring(level or 0) .. "|" .. tostring(seq) .. "|" .. leader .. "|" .. tostring(Sync.MyGUID() or "") .. "|" .. classFile }
+    local skillMsg = Sync.EncodeSkills and Sync.EncodeSkills(seq)
+    if skillMsg then msgs[#msgs + 1] = skillMsg end
     for _, m in ipairs(ChunkList("2|A|" .. seq .. "|", SortedKeys(activeSet))) do msgs[#msgs + 1] = m end
     for _, m in ipairs(ChunkList("2|C|" .. seq .. "|", SortedKeys(completedSet))) do msgs[#msgs + 1] = m end
+    -- E commits zone and completion. Q counts follow so a full quest log cannot
+    -- hold the handshake end behind one progress packet per logged quest.
+    msgs[#msgs + 1] = "2|E|" .. seq
     local prog = progress or Sync.myProgress or {}
     for _, qid in ipairs(SortedKeys(activeSet)) do
         local objs = prog[qid] or prog[tonumber(qid)] or prog[tostring(qid)]
         for _, m in ipairs(Sync.EncodeQuestProgress(seq, qid, objs)) do msgs[#msgs + 1] = m end
     end
-    msgs[#msgs + 1] = "2|E|" .. seq
     -- Always drop older queued state. A loot or turn-in must not wait behind
     -- stale H/A/C/Q/E snapshots. Replacing those packets also keeps the queue
     -- from growing, so this does not add sends. force still marks a ping reply.
@@ -1218,6 +1308,13 @@ function Sync.OnMessage(prefix, msg, channel, sender)
         peer.lastSeen = Now()
         return nil
     end
+    if kind == "S" then
+        local peer = Sync.peers[from]
+        if not peer then return nil end
+        peer.skills = Sync.ParseSkills(parts[4])
+        peer.lastSeen = Now()
+        return "refresh"
+    end
     if kind == "T" then
         Sync.leaderTarget = {
             from = from,
@@ -1252,10 +1349,20 @@ function Sync.OnMessage(prefix, msg, channel, sender)
         return nil
     end
     if kind == "C" and parts[3] == peer.pendingSeq then
-        ParseIds(parts[4], peer.pendingCompleted or {})
-        return nil
+        peer.pendingCompleted = peer.pendingCompleted or {}
+        ParseIds(parts[4], peer.pendingCompleted)
+        -- Publish completions as soon as C arrives. A turn-in used to stay
+        -- hidden until E, which waited behind every Q packet.
+        peer.completed = peer.completed or {}
+        peer.active = peer.active or {}
+        for qid in pairs(peer.pendingCompleted) do
+            peer.completed[qid] = true
+            peer.active[qid] = nil
+        end
+        peer.lastSeen = Now()
+        return "refresh"
     end
-    if kind == "Q" and parts[3] == peer.pendingSeq then
+    if kind == "Q" and (parts[3] == peer.pendingSeq or parts[3] == peer.lastSeq) then
         peer.pendingProgress = peer.pendingProgress or {}
         local qid = Sync.ParseQuestProgress(parts, peer.pendingProgress)
         peer.pendingHasProgress = true
@@ -1275,8 +1382,14 @@ function Sync.OnMessage(prefix, msg, channel, sender)
         peer.leader = peer.pendingLeader and true or false
         peer.active = peer.pendingActive or {}
         peer.completed = peer.pendingCompleted or {}
-        peer.progress = peer.pendingProgress or {}
-        peer.hasProgress = peer.pendingHasProgress and true or false
+        if peer.pendingHasProgress then
+            peer.progress = peer.pendingProgress or peer.progress or {}
+            peer.hasProgress = true
+        else
+            peer.progress = peer.progress or {}
+            peer.hasProgress = peer.hasProgress and true or false
+        end
+        peer.lastSeq = parts[3]
         peer.lastSeen = Now()
         peer.pendingActive, peer.pendingCompleted, peer.pendingProgress, peer.pendingHasProgress, peer.pendingSeq = nil, nil, nil, nil, nil
         Log("RX state from " .. from .. " zone " .. tostring(peer.zone))
@@ -1340,7 +1453,7 @@ function Sync.GetPeersInZone(zoneId)
     if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return out end
     for name, p in pairs(Sync.peers) do
         if p.zone and zoneId and tonumber(p.zone) == tonumber(zoneId) then
-            out[#out + 1] = { name = name, display = Sync.DisplayName(name), active = p.active or {}, completed = p.completed or {}, progress = p.progress, hasProgress = p.hasProgress, leader = p.leader, guid = p.guid, classFile = p.classFile, level = p.level }
+            out[#out + 1] = { name = name, display = Sync.DisplayName(name), active = p.active or {}, completed = p.completed or {}, progress = p.progress, hasProgress = p.hasProgress, leader = p.leader, guid = p.guid, classFile = p.classFile, level = p.level, skills = p.skills }
         end
     end
     table.sort(out, function(a, b) return a.name < b.name end)
@@ -1351,6 +1464,14 @@ function Sync.PeerCount()
     local n = 0
     for _ in pairs(Sync.peers) do n = n + 1 end
     return n
+end
+
+-- A peer entry is created when H arrives. Zone, active, and completed commit on E.
+function Sync.HasCommittedPeer()
+    for _, p in pairs(Sync.peers) do
+        if p and p.zone then return true end
+    end
+    return false
 end
 
 function Sync.IsCollectObjective(obj)
@@ -1502,6 +1623,7 @@ function Sync.PartyProgressMembers()
             guid = p.guid,
             classFile = p.classFile,
             level = p.level,
+            skills = p.skills,
             active = p.active or {},
             completed = p.completed or {},
             progress = p.progress or {},
@@ -1666,7 +1788,8 @@ function Sync.BroadcastTarget(zoneId, stop)
         if it.msg:sub(1, 4) ~= "2|T|" then keep[#keep + 1] = it end
     end
     Sync.queue = keep
-    Sync.Enqueue(msg, true)
+    -- Keep H/A/C/E ahead of the target so a turn-in or invite handshake is not delayed.
+    Sync.Enqueue(msg, not Sync.HasQueuedHandshake())
 end
 
 -- Distance in yards between two points on a zone map.
