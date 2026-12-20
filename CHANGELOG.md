@@ -2,6 +2,13 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.8
+- Item-drop quest starters now show the item and who drops it, for example "Drop: Runed Scroll from Aean Swiftriver".
+- If several NPCs or objects in the zone drop the item, the label names up to three of them.
+- If the dropper name is unknown, the label stays "Drop: <item name>".
+- Collect objectives that come from NPC or object drops now add the drop source, for example "Collect <item> from <source>", unless the existing objective label already names the source.
+- Party catch-up pickup labels use the same drop-source format.
+
 ## v1.7.7
 - The Addon List now shows the ZoneClearer icon instead of a question mark because the TOC now sets IconTexture.
 

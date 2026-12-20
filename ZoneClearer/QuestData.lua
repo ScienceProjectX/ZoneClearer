@@ -462,6 +462,97 @@ function QuestData:GetEntityCoordInMap(entityType, entityID, targetMapID, refX, 
     return nil, nil, nil
 end
 
+-- v1.7.8: join up to three drop-source names into a readable list.
+local function JoinDropSourceNames(names)
+    if type(names) ~= "table" then return nil end
+    local n = #names
+    if n <= 0 then return nil end
+    if n == 1 then return names[1] end
+    if n == 2 then return names[1] .. " and " .. names[2] end
+    return names[1] .. ", " .. names[2] .. ", and " .. names[3]
+end
+
+local function LabelMentionsDropSource(label, names)
+    if type(label) ~= "string" or label == "" or type(names) ~= "table" then return false end
+    local low = string.lower(label)
+    for i = 1, #names do
+        local name = names[i]
+        if type(name) == "string" and name ~= "" and string.find(low, string.lower(name), 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+-- v1.7.8: unique NPC/object names that drop this item and spawn in the target zone.
+function QuestData:GetItemDropSourceNamesInMap(itemID, targetMapID, refX, refY)
+    local names = {}
+    local seen = {}
+    if not itemID or not _G.ItemDB or not _G.ItemDB.Get then return names end
+
+    local function addFrom(entityType, ids)
+        if type(ids) ~= "table" then return end
+        for i = 1, #ids do
+            if #names >= 3 then return end
+            local id = ids[i]
+            if type(id) == "table" then id = id[1] end
+            local x, y, name = self:GetEntityCoordInMap(entityType, id, targetMapID, refX, refY)
+            if x and y and type(name) == "string" and name ~= "" and not seen[name] then
+                seen[name] = true
+                names[#names + 1] = name
+            end
+        end
+    end
+
+    addFrom("npc", _G.ItemDB.Get(itemID, "npcDrops"))
+    if #names < 3 then
+        addFrom("object", _G.ItemDB.Get(itemID, "objectDrops"))
+    end
+    return names
+end
+
+function QuestData:GetItemDropSourceTextInMap(itemID, targetMapID, refX, refY, fallbackName)
+    local names = self:GetItemDropSourceNamesInMap(itemID, targetMapID, refX, refY)
+    local text = JoinDropSourceNames(names)
+    if (not text or text == "") and type(fallbackName) == "string" and fallbackName ~= "" then
+        return fallbackName, { fallbackName }
+    end
+    return text, names
+end
+
+function QuestData:FormatPickupSublabel(sType, sName, dropFrom)
+    if sType == "item" then
+        local text = "Drop: " .. (sName or "Quest Giver")
+        if type(dropFrom) == "string" and dropFrom ~= "" then
+            text = text .. " from " .. dropFrom
+        end
+        return text
+    end
+    return "Accept from " .. (sName or "Quest Giver")
+end
+
+function QuestData:FormatCollectSublabel(label, itemName, srcName, dropFrom, dropNames)
+    if type(dropFrom) ~= "string" or dropFrom == "" then
+        dropFrom = nil
+    end
+    if type(dropNames) ~= "table" or #dropNames == 0 then
+        dropNames = dropFrom and { dropFrom } or nil
+    end
+    if type(label) == "string" and label ~= "" then
+        if dropFrom and not LabelMentionsDropSource(label, dropNames) then
+            return label .. " from " .. dropFrom
+        end
+        return label
+    end
+    if itemName then
+        if dropFrom then
+            return "Collect " .. itemName .. " from " .. dropFrom
+        end
+        return "Collect " .. itemName
+    end
+    return srcName or "Collect Item"
+end
+
 function QuestData:GetStarterInMap(questID, targetMapID, refX, refY)
     local startedBy = _G.QuestDB.Get(questID, "startedBy")
     if type(startedBy) ~= "table" then return nil, nil, nil end
@@ -483,7 +574,8 @@ function QuestData:GetStarterInMap(questID, targetMapID, refX, refY)
             local x, y, name = self:GetEntityCoordInMap("item", itemID, targetMapID, refX, refY)
             if x and y then
                 local itemName = _G.ItemDB.Get(itemID, "name") or name
-                return x, y, itemName, "item"
+                local dropFrom = self:GetItemDropSourceTextInMap(itemID, targetMapID, refX, refY, name)
+                return x, y, itemName, "item", dropFrom
             end
         end
     end
@@ -578,13 +670,14 @@ function QuestData:GetObjectiveStopsInMap(questID, targetMapID, logObjectives, r
                 if not IsLabelDone(label or itemName) then
                     local x, y, srcName = self:GetEntityCoordInMap("item", itemID, targetMapID, refX, refY)
                     if x and y then
+                        local dropFrom, dropNames = self:GetItemDropSourceTextInMap(itemID, targetMapID, refX, refY, srcName)
                         stops[#stops + 1] = {
                             id = "obj_q" .. questID .. "_i" .. tostring(itemID),
                             kind = "OBJECTIVE",
                             questID = questID,
                             questLevel = qLevel,
                             name = qName,
-                            sublabel = label or (itemName and ("Collect " .. itemName) or (srcName or "Collect Item")),
+                            sublabel = self:FormatCollectSublabel(label, itemName, srcName, dropFrom, dropNames),
                             x = x, y = y,
                             mapID = targetMapID,
                         }
@@ -1314,7 +1407,7 @@ function QuestData:ScanZone(targetMapID, opts)
                         }
                     end
                 elseif self:IsQuestEligibleForPlayer(qid, ctx, opts, activeLog) then
-                    local sx, sy, sName, sType = self:GetStarterInMap(qid, targetMapID, refX, refY)
+                    local sx, sy, sName, sType, sDropFrom = self:GetStarterInMap(qid, targetMapID, refX, refY)
                     if sx and sy then
                         local isBreadcrumb = self:IsOutOfZoneBreadcrumb(qid, targetMapID)
                         if isBreadcrumb then
@@ -1355,7 +1448,7 @@ function QuestData:ScanZone(targetMapID, opts)
                                 questID = qid,
                                 questLevel = qLevel,
                                 name = qName,
-                                sublabel = (sType == "item" and "Drop: " or "Accept from ") .. (sName or "Quest Giver"),
+                                sublabel = self:FormatPickupSublabel(sType, sName, sDropFrom),
                                 x = sx, y = sy,
                                 mapID = targetMapID,
                             }
@@ -1746,13 +1839,13 @@ function QuestData:ApplyPartySync(scan, peers, opts)
                             end
                         else
                             -- Peer hasn't picked it up: route to its pickup in this zone
-                            local sx, sy, sName, sType = self:GetStarterInMap(qid, targetMapID, refX, refY)
+                            local sx, sy, sName, sType, sDropFrom = self:GetStarterInMap(qid, targetMapID, refX, refY)
                             if sx and sy and not (opts.noBreadcrumbs and self:IsOutOfZoneBreadcrumb(qid, targetMapID)) then
                                 local st = {
                                     id = "party_pickup_q" .. qid, kind = "PICKUP", questID = qid,
                                     questLevel = _G.QuestDB.Get(qid, "questLevel") or 0,
                                     name = _G.QuestDB.Get(qid, "name") or ("Quest #" .. qid),
-                                    sublabel = (sType == "item" and "Drop: " or "Accept from ") .. (sName or "Quest Giver"),
+                                    sublabel = self:FormatPickupSublabel(sType, sName, sDropFrom),
                                     x = sx, y = sy, mapID = targetMapID, partyCatchUp = true,
                                 }
                                 TagStop(st, peer.display or peer.name)
