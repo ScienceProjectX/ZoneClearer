@@ -1331,12 +1331,7 @@ end
 function UI:BuildDiagnosticsText()
     local lines = {}
     local function add(s) lines[#lines + 1] = s end
-    local ver = "1.2.0"
-    if C_AddOns and C_AddOns.GetAddOnMetadata then
-        ver = C_AddOns.GetAddOnMetadata(addonName, "Version") or ver
-    elseif GetAddOnMetadata then
-        ver = GetAddOnMetadata(addonName, "Version") or ver
-    end
+    local ver = (ZC.GetAddonVersion and ZC:GetAddonVersion()) or "?"
     add("ZoneClearer v" .. tostring(ver))
     local wowVer, wowBuild = "?", "?"
     if GetBuildInfo then
@@ -1515,7 +1510,8 @@ end
 function UI:MinimapTooltip(b)
     local tip = GameTooltip
     tip:SetOwner(b, "ANCHOR_LEFT")
-    tip:AddLine("ZoneClearer v1.4.0", 1, 0.82, 0)
+    local ver = (ZC.GetAddonVersion and ZC:GetAddonVersion()) or "?"
+    tip:AddLine("ZoneClearer v" .. tostring(ver), 1, 0.82, 0)
     local scan = ZC.lastScan
     if scan then
         local done, total = (scan.stats and scan.stats.questsDone) or 0, (scan.stats and scan.stats.questsTotal) or 0
