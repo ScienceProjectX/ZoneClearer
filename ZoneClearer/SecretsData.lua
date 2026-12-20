@@ -747,6 +747,7 @@ Sync.lastSend = 0
 Sync.MIN_INTERVAL = 0.50  -- spacing between individual addon messages
 Sync.THROTTLE_BACKOFF = 1.5
 Sync.MAX_RETRIES = 3
+Sync.STATE_MAX_RETRIES = 12  -- H/A/C/Q/E stay queued through throttle so counts can still arrive
 Sync.backoffUntil = 0
 Sync.seq = 0
 Sync.routeSeq = 0
@@ -943,7 +944,9 @@ function Sync.Pump()
     Sync.lastSend = t
     if status == "throttle" then
         item.tries = (item.tries or 0) + 1
-        if item.tries <= Sync.MAX_RETRIES then
+        local kind = item.msg:match("^2|([HACQE])|")
+        local limit = kind and (Sync.STATE_MAX_RETRIES or 12) or Sync.MAX_RETRIES
+        if item.tries <= limit then
             table.insert(Sync.queue, 1, item)
             Sync.backoffUntil = t + Sync.THROTTLE_BACKOFF
             Sync.stats.retries = (Sync.stats.retries or 0) + 1
@@ -1489,7 +1492,8 @@ function Sync.ArrowQuestID(stop)
 end
 
 -- Progress for the quest the arrow is currently heading to.
--- Hidden when that stop is not a quest, or when party progress on it does not differ.
+-- Shown for every synced party member whenever the arrow is on a quest.
+-- Missing objective counts fall back to "in progress" and do not hide the panel.
 function Sync.BuildPartyProgress(arrowStop)
     local out = { visible = false, quests = {} }
     if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return out end
@@ -1499,14 +1503,11 @@ function Sync.BuildPartyProgress(arrowStop)
     if not qid then return out end
     out.visible = true
     local members = Sync.PartyProgressMembers()
-    local signatures = {}
     local rows = {}
     for i = 1, #members do
         local m = members[i]
         local completed = HasQ(m.completed, qid)
         local active = (not completed) and HasQ(m.active, qid)
-        -- A member who has not picked the quest up still counts: the arrow can be
-        -- heading to that pickup while a party member has already completed it.
         local row = {
             name = m.name,
             display = m.display,
@@ -1517,13 +1518,15 @@ function Sync.BuildPartyProgress(arrowStop)
             hasProgress = m.hasProgress,
             progress = active and ProgressFor(m.progress, qid) or nil,
         }
+        -- Active with no counts, including a throttled or missing 2|Q packet,
+        -- stays "in progress" instead of hiding the panel.
+        if active and (not row.progress or #row.progress == 0) then
+            row.hasProgress = false
+        end
         row.status = Sync.FormatMemberQuestStatus(row)
         rows[#rows + 1] = row
-        signatures[row.status] = true
     end
-    local distinct = 0
-    for _ in pairs(signatures) do distinct = distinct + 1 end
-    if #rows >= 2 and distinct >= 2 then
+    if #rows >= 1 then
         local title = Sync.QuestTitle(qid)
         if type(arrowStop) == "table" and type(arrowStop.name) == "string" and arrowStop.name ~= "" then
             if title == ("Quest #" .. tostring(qid)) then title = arrowStop.name end

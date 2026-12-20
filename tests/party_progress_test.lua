@@ -196,7 +196,7 @@ eq(panel.quests[1].members[1].status, "Needs quest", "local player needs the que
 eq(panel.quests[1].members[2].display, "Jinx", "peer listed")
 eq(panel.quests[1].members[2].status, "Complete", "peer who finished shows Complete")
 
--- Same progress on both sides is hidden.
+-- Same progress on both sides still shows every member.
 Sync.myActive = { [3513] = true }
 Sync.myCompleted = {}
 Sync.myProgress = { [3513] = { { index = 1, numFulfilled = 3, numRequired = 8, type = "item" } } }
@@ -210,7 +210,24 @@ Sync.peers = {
     },
 }
 panel = Sync.BuildPartyProgress(arrowQuest)
-eq(#panel.quests, 0, "identical progress hidden")
+eq(#panel.quests, 1, "identical progress still shows the panel")
+eq(#panel.quests[1].members, 2, "identical progress lists every member")
+eq(panel.quests[1].members[1].status, "3/8 collected", "self identical fraction")
+eq(panel.quests[1].members[2].status, "3/8 collected", "peer identical fraction")
+
+-- Active quest whose counts never arrived still shows in progress.
+Sync.peers["Ally One"] = {
+    active = { [3513] = true },
+    completed = {},
+    progress = {},
+    hasProgress = false,
+}
+panel = Sync.BuildPartyProgress(arrowQuest)
+eq(#panel.quests, 1, "missing counts still show the panel")
+eq(panel.quests[1].members[2].status, "in progress", "missing counts omit the fraction")
+
+-- Throttled Q sends stay queued longer than ordinary messages.
+eq(Sync.STATE_MAX_RETRIES > Sync.MAX_RETRIES, true, "state packets retry past the normal drop limit")
 
 -- 9) Visibility rules.
 eq(Sync.PartyPanelShouldShow({ syncOn = true, inPartyNotRaid = true, collapsed = false, trackerShown = true, peerCount = 1 }), true, "show in party")
