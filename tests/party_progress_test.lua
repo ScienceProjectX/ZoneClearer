@@ -68,7 +68,7 @@ eq(Sync.FormatMemberQuestStatus({
 -- 3) Older peer with no progress data: in progress, no fraction, no error.
 eq(Sync.FormatMemberQuestStatus({ completed = false, active = true, hasProgress = false }), "in progress", "older peer active")
 eq(Sync.FormatMemberQuestStatus({ completed = true, active = false, hasProgress = false }), "Complete", "older peer complete")
-eq(Sync.FormatMemberQuestStatus({ completed = false, active = false }), "—", "member not on quest")
+eq(Sync.FormatMemberQuestStatus({ completed = false, active = false }), "Needs quest", "member needs the quest")
 
 -- 4) Encode / parse Q packets. Protocol version stays 2.
 local encoded = Sync.EncodeQuestProgress(7, 3513, {
@@ -174,12 +174,40 @@ panel = Sync.BuildPartyProgress(arrowQuest)
 eq(#panel.quests, 1, "older peer still listed")
 eq(panel.quests[1].members[2].status, "in progress", "older peer omits fraction")
 
+-- Arrow on a pickup: local player has not accepted the quest, peer has completed it.
+Sync.myActive = {}
+Sync.myCompleted = {}
+Sync.myProgress = {}
+Sync.myQuestTitles = {}
+Sync.peers = {
+    ["Jinx"] = {
+        active = {},
+        completed = { [98093] = true },
+        progress = {},
+        hasProgress = true,
+    },
+}
+local pickup = { id = "pickup_q98093", kind = "PICKUP", questID = 98093, name = "Field to Clear" }
+eq(Sync.ArrowQuestID(pickup), 98093, "pickup stop keeps its quest ID")
+panel = Sync.BuildPartyProgress(pickup)
+eq(#panel.quests, 1, "pickup with a completed peer shows the panel")
+eq(panel.quests[1].title, "Field to Clear", "pickup uses the quest name")
+eq(panel.quests[1].members[1].status, "Needs quest", "local player needs the quest")
+eq(panel.quests[1].members[2].display, "Jinx", "peer listed")
+eq(panel.quests[1].members[2].status, "Complete", "peer who finished shows Complete")
+
 -- Same progress on both sides is hidden.
-Sync.peers["Ally One"] = {
-    active = { [3513] = true },
-    completed = {},
-    progress = { [3513] = { { index = 1, numFulfilled = 3, numRequired = 8, type = "item" } } },
-    hasProgress = true,
+Sync.myActive = { [3513] = true }
+Sync.myCompleted = {}
+Sync.myProgress = { [3513] = { { index = 1, numFulfilled = 3, numRequired = 8, type = "item" } } }
+Sync.myHasProgress = true
+Sync.peers = {
+    ["Ally One"] = {
+        active = { [3513] = true },
+        completed = {},
+        progress = { [3513] = { { index = 1, numFulfilled = 3, numRequired = 8, type = "item" } } },
+        hasProgress = true,
+    },
 }
 panel = Sync.BuildPartyProgress(arrowQuest)
 eq(#panel.quests, 0, "identical progress hidden")

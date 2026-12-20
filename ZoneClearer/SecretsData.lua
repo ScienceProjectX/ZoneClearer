@@ -1371,11 +1371,11 @@ end
 -- completed -> "Complete"
 -- active with counts -> "3/8 collected"
 -- active without counts (older peer) -> "in progress"
--- not on the quest -> "—"
+-- neither accepted nor completed -> "Needs quest"
 function Sync.FormatMemberQuestStatus(member)
-    if type(member) ~= "table" then return "—" end
+    if type(member) ~= "table" then return "Needs quest" end
     if member.completed then return "Complete" end
-    if not member.active then return "—" end
+    if not member.active then return "Needs quest" end
     if member.hasProgress then
         local formatted = Sync.FormatObjectiveList(member.progress)
         if formatted then return formatted end
@@ -1499,35 +1499,38 @@ function Sync.BuildPartyProgress(arrowStop)
     if not qid then return out end
     out.visible = true
     local members = Sync.PartyProgressMembers()
-    local involved = 0
     local signatures = {}
     local rows = {}
     for i = 1, #members do
         local m = members[i]
         local completed = HasQ(m.completed, qid)
         local active = (not completed) and HasQ(m.active, qid)
-        if completed or active then involved = involved + 1 end
+        -- A member who has not picked the quest up still counts: the arrow can be
+        -- heading to that pickup while a party member has already completed it.
         local row = {
             name = m.name,
             display = m.display,
             self = m.self,
             completed = completed,
             active = active,
+            needs = (not completed) and (not active),
             hasProgress = m.hasProgress,
             progress = active and ProgressFor(m.progress, qid) or nil,
         }
         row.status = Sync.FormatMemberQuestStatus(row)
         rows[#rows + 1] = row
-        if completed or active then
-            signatures[row.status] = true
-        end
+        signatures[row.status] = true
     end
     local distinct = 0
     for _ in pairs(signatures) do distinct = distinct + 1 end
-    if involved >= 2 and distinct >= 2 then
+    if #rows >= 2 and distinct >= 2 then
+        local title = Sync.QuestTitle(qid)
+        if type(arrowStop) == "table" and type(arrowStop.name) == "string" and arrowStop.name ~= "" then
+            if title == ("Quest #" .. tostring(qid)) then title = arrowStop.name end
+        end
         out.quests[1] = {
             questID = qid,
-            title = Sync.QuestTitle(qid),
+            title = title,
             members = rows,
         }
     end

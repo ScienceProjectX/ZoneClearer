@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.11
+- The Party Progress box now appears when the arrow is heading to a quest pickup that you still need and a party member has already completed that quest.
+- A member who has neither accepted nor completed the quest shows Needs quest, instead of a dash. Complete stays green, and active progress still uses a fraction such as `3/8 collected`.
+- The box still shows only the quest the tracking arrow is currently heading to.
+
 ## v1.7.10
 - The tracking arrow keeps the current top stop while you move, instead of switching back and forth between two nearby stops such as Field to Clear and the Cozy Sleeping Bag in The Barrens.
 - QUEST_LOG_UPDATE and bag updates no longer drop the current top stop. Those events fire when an objective count changes. The top is dropped only when a quest is actually picked up, turned in, or abandoned.

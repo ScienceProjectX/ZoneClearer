@@ -590,6 +590,8 @@ function UI:UpdatePartyPanel()
                 row.status:SetText("|cFF40EE55Complete|r")
             elseif status == "in progress" then
                 row.status:SetText("|cFFAAAAAAin progress|r")
+            elseif status == "Needs quest" then
+                row.status:SetText("|cFFFFE8A3Needs quest|r")
             elseif status == "—" then
                 row.status:SetText("|cFF777777—|r")
             else
