@@ -316,9 +316,81 @@ function Arrow:SetObjectiveLines(stop)
     self:LayoutLines()
 end
 
+-- v1.7.22: spawn-cluster hull. A wide drop area can leave a player inside the
+-- recorded spawns while still more than 45 yards from every one of them.
+local function HullCross(ox, oy, ax, ay, bx, by)
+    return (ax - ox) * (by - oy) - (ay - oy) * (bx - ox)
+end
+
+local function PointOnSegment(px, py, ax, ay, bx, by)
+    local cross = (px - ax) * (by - ay) - (py - ay) * (bx - ax)
+    if math.abs(cross) > 1e-6 then return false end
+    local dot = (px - ax) * (bx - ax) + (py - ay) * (by - ay)
+    if dot < -1e-6 then return false end
+    local len2 = (bx - ax) * (bx - ax) + (by - ay) * (by - ay)
+    return dot <= len2 + 1e-6
+end
+
+function Arrow:SpawnAreaHull(points)
+    local uniq, seen = {}, {}
+    if type(points) ~= "table" then return uniq end
+    for i = 1, #points do
+        local p = points[i]
+        if type(p) == "table" and type(p[1]) == "number" and type(p[2]) == "number" then
+            local key = string.format("%.3f:%.3f", p[1], p[2])
+            if not seen[key] then
+                seen[key] = true
+                uniq[#uniq + 1] = { p[1], p[2] }
+            end
+        end
+    end
+    if #uniq < 3 then return uniq end
+    table.sort(uniq, function(a, b)
+        if a[1] == b[1] then return a[2] < b[2] end
+        return a[1] < b[1]
+    end)
+    local lower = {}
+    for i = 1, #uniq do
+        local p = uniq[i]
+        while #lower >= 2 and HullCross(lower[#lower - 1][1], lower[#lower - 1][2], lower[#lower][1], lower[#lower][2], p[1], p[2]) <= 0 do
+            lower[#lower] = nil
+        end
+        lower[#lower + 1] = p
+    end
+    local upper = {}
+    for i = #uniq, 1, -1 do
+        local p = uniq[i]
+        while #upper >= 2 and HullCross(upper[#upper - 1][1], upper[#upper - 1][2], upper[#upper][1], upper[#upper][2], p[1], p[2]) <= 0 do
+            upper[#upper] = nil
+        end
+        upper[#upper + 1] = p
+    end
+    local hull = {}
+    for i = 1, #lower - 1 do hull[#hull + 1] = lower[i] end
+    for i = 1, #upper - 1 do hull[#hull + 1] = upper[i] end
+    return hull
+end
+
+function Arrow:PointInSpawnHull(hull, px, py)
+    local n = type(hull) == "table" and #hull or 0
+    if n < 3 or px == nil or py == nil then return false end
+    local inside = false
+    local j = n
+    for i = 1, n do
+        local xi, yi = hull[i][1], hull[i][2]
+        local xj, yj = hull[j][1], hull[j][2]
+        if PointOnSegment(px, py, xi, yi, xj, yj) then return true end
+        if ((yi > py) ~= (yj > py)) and (px < (xj - xi) * (py - yi) / (yj - yi) + xi) then
+            inside = not inside
+        end
+        j = i
+    end
+    return inside
+end
+
 -- v1.6.0: inside the objective area?
 -- Single-point stops: within 35 yds (or stop.areaRadius). Multi-spawn objectives:
--- within 45 yds of any spawn point in stop.areaPoints.
+-- within 45 yds of any spawn point in stop.areaPoints, or inside the spawn hull.
 function Arrow:IsInsideObjectiveArea(stop, curMap, px, py)
     if not stop or not px or not py then return false, nil end
     if stop.mapID and curMap ~= stop.mapID then return false, nil end
@@ -327,6 +399,12 @@ function Arrow:IsInsideObjectiveArea(stop, curMap, px, py)
         for i = 1, #stop.areaPoints do
             local p = stop.areaPoints[i]
             if ZC.Router:DistanceYards(curMap, px, py, p[1], p[2]) <= 45 then return true, dist end
+        end
+        if not stop.areaHull then
+            stop.areaHull = self:SpawnAreaHull(stop.areaPoints)
+        end
+        if self:PointInSpawnHull(stop.areaHull, px, py) then
+            return true, dist
         end
     end
     return dist <= (tonumber(stop.areaRadius) or 35), dist
