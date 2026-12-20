@@ -2,6 +2,67 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.17
+- While you are dead or running back as a ghost, the arrow points at your corpse and tells you to Resurrect. The distance to the corpse is shown the same way as any other stop.
+- After you resurrect, the arrow returns to the normal route.
+
+## v1.7.16
+- Route calculation is cheap again. Each refresh builds one greedy route and runs the short 2-opt pass, instead of trying every stop as a first stop with repeated relocation. An 11-stop route no longer hitches about once a second.
+- Standing next to the Field to Clear turn-in still points at that turn-in, including when Revenge of Gann was the held stop.
+- If the route starts at a pickup while an unfinished objective is within 45 yards and closer than that pickup, the objective goes first unless the pickup-first route is shorter by at least 80 yards. A few yards of savings no longer sends the player away from Revenge of Gann while they are standing at those objectives. The same rule applies when the pickup was the held top stop.
+
+## v1.7.15
+- Standing next to a ready turn-in now points the arrow at that turn-in, even if the previous stop is still being held. Finishing an objective does not clear the hold, so walking back to Field to Clear at Sulhasa no longer leaves the arrow on Revenge of Gann.
+- The hold still keeps the current stop while you move between two nearby stops, such as Field to Clear and the Cozy Sleeping Bag.
+- A fresh first stop that is at least 80 yards closer is taken even when keeping the old stop would add 90 yards or less to the route.
+- Each candidate first stop is scored after its continuation is optimized, so a nearby ready turn-in is not rejected because a greedy walk after it went the wrong way. From 47.9, 77.3 the route turns in Field to Clear and then goes to Revenge of Gann.
+
+## v1.7.14
+- The arrow box is compact again: arrow, quest name, the normal single objective line, and the distance and coordinates.
+- When the quest has more than one unfinished objective, those objectives and their progress appear in a separate matching frame directly under the arrow box, one objective per line.
+- The objective frame uses the same border and background as the arrow box, and it stays hidden when only one objective is unfinished.
+
+## v1.7.13
+- A quest objective that shows full progress, such as `7/7`, now counts as finished even if the client leaves the finished flag unset. The quest can then become ready to turn in.
+- The route chooses the first stop of the lowest-yard route it finds, instead of letting a nearby turn-in or pickup discount start a longer tour.
+- From the Barrens position in the report, about 49.0, 81.0, finishing the keep objectives before turning in Field to Clear is the shorter overall route. The turn-in at Sulhasa is about 88 yards away, and the Bael Modan objectives are about 77 yards away.
+- The anti-flicker hold on the current top stop is unchanged.
+
+## v1.7.12
+- When the quest the arrow is heading to has more than one unfinished objective, the arrow box grows downward and lists each unfinished objective on its own line, with progress such as `4/7` when it is known.
+- Finished objectives are left out. If only one objective is unfinished, the arrow box keeps its current single-objective label.
+- The arrow still points at the same stop it chooses now. This is a label change only.
+
+## v1.7.11
+- The Party Progress box shows the quest the tracking arrow is currently heading to, and lists every synced party member with a clear status for that step.
+- A member who has not picked the quest up and has not completed it shows Needs quest. Active progress uses a fraction such as `3/8 collected` when counts are known, or in progress when counts are unknown. A finished member shows Complete.
+- The box stays visible even when every member has the same status, and even when only one member has accepted the quest. It hides only when party sync rules fail or the arrow is not on a quest.
+- If objective counts are delayed or dropped by send throttling, the panel still shows each member's status without the fraction. State packets, including `2|Q` counts, retry longer before they are dropped.
+
+## v1.7.10
+- The tracking arrow keeps the current top stop while you move, instead of switching back and forth between two nearby stops such as Field to Clear and the Cozy Sleeping Bag in The Barrens.
+- QUEST_LOG_UPDATE and bag updates no longer drop the current top stop. Those events fire when an objective count changes. The top is dropped only when a quest is actually picked up, turned in, or abandoned.
+- A synced party member's state packet still recalculates the route, but it no longer clears the current top stop by itself.
+- The current top stop stays unless it is completed, skipped, pinned elsewhere, or another stop is at least 80 yards closer and keeping the current stop would make the remaining route more than 90 yards longer.
+- The route still recalculates about once a second, and still recalculates immediately on quest pickup, turn-in, and abandon.
+- The Party Progress box now shows only the quest the tracking arrow is currently heading to, with one line per party member. It hides when the arrow is on a secret, book, or other non-quest stop, and when nobody in the party has differing progress on that quest. The multi-quest list and "+N more" line are gone.
+- Cozy Sleeping Bag stops now follow the quest chain. If Horde quest 79007, "... and that note you found", is already in the log, the Barrens Burned-Out Remains stop is no longer offered as a pickup. The route points at the current chain object instead, including an outbound stop to Westfall when that is the next click. Later steps use Stepping Stones 79192, Scramble 79980, Wet Job 79974, Eagle's Fist 79975, and This Must Be the Place 79976. Alliance quest 79008 uses the same chain with the Westfall and Barrens starts reversed.
+
+## v1.7.9
+- When you are in a party and Sync Group is on, a Party Progress box appears directly under the tracker.
+- The box lists you and each synced party member, grouped by quest, with one line per member.
+- Members who have finished a quest show Complete. Members still on it show a fraction such as `3/8 collected`.
+- Quests appear when at least two members have the quest active or completed and their progress differs.
+- Party state messages now include objective counts for active quests (`2|Q|seq|questID|index:fulfilled:required`). Older peers that do not send counts still show Complete or in progress, without a fraction.
+- The box moves with the tracker, hides when the tracker is collapsed or closed, and stays hidden while solo, while Sync Group is off, and in a raid.
+
+## v1.7.8
+- Item-drop quest starters now show the item and who drops it, for example "Drop: Runed Scroll from Aean Swiftriver".
+- If several NPCs or objects in the zone drop the item, the label names up to three of them.
+- If the dropper name is unknown, the label stays "Drop: <item name>".
+- Collect objectives that come from NPC or object drops now add the drop source, for example "Collect <item> from <source>", unless the existing objective label already names the source.
+- Party catch-up pickup labels use the same drop-source format.
+
 ## v1.7.7
 - The Addon List now shows the ZoneClearer icon instead of a question mark because the TOC now sets IconTexture.
 
