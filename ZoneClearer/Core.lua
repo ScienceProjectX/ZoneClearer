@@ -320,7 +320,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
         if ZC.Sync then ZC.Sync.Register() end
-        ZC:Log("Addon loaded v1.7.19")
+        ZC:Log("Addon loaded v1.7.20")
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         ZC.UI:CreateTracker()
@@ -329,7 +329,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
-        ZC:Print("Loaded v1.7.19. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+        ZC:Print("Loaded v1.7.20. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
         if ZC.UI and ZC.UI.minimapButton then pcall(ZC.UI.PlaceMinimapButton, ZC.UI) end
@@ -396,6 +396,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if ZC.Sync and ZC.Sync.OnQuestAccepted then pcall(ZC.Sync.OnQuestAccepted, arg1) end
         ZC:QuestStateChanged(event)
     elseif event == "QUEST_TURNED_IN" or event == "QUEST_REMOVED" then
+        if event == "QUEST_TURNED_IN" and ZC.QuestData and ZC.QuestData.NoteTurnIn then
+            pcall(ZC.QuestData.NoteTurnIn, ZC.QuestData, arg1)
+        end
         ZC:QuestStateChanged(event)
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_MEMBERS_CHANGED" then
         ZC:Log(event)
@@ -851,24 +854,30 @@ function ZC:SyncTick()
             self:Refresh()
         end
     end
-    -- Periodic heartbeat while waiting for any synced peer.
-    if ZoneClearerDB.syncGroup and Sync.InPartyNotRaid() and Sync.PeerCount() == 0 then
-        if now - (self.lastHeartbeatAt or 0) >= 9 then
+    -- Keep requesting a handshake until a peer has committed zone on E.
+    -- H creates a peer entry immediately, so PeerCount() == 0 stopped retries
+    -- even when E never arrived and the peer still had no zone.
+    local committed = Sync.HasCommittedPeer and Sync.HasCommittedPeer() or (Sync.PeerCount() > 0)
+    if ZoneClearerDB.syncGroup and Sync.InPartyNotRaid() and not committed then
+        if now - (self.lastHeartbeatAt or 0) >= 1.0 then
             self.lastHeartbeatAt = now
             Sync.SendPing()
-            self.syncBroadcastDirty = true
-            self:Refresh()
+            local queued = Sync.HasQueuedHandshake and Sync.HasQueuedHandshake()
+            if not queued then
+                self.syncBroadcastDirty = true
+                self:Refresh()
+            end
         end
     end
     Sync.Pump()
 end
 
--- v1.2.0: drain the party-sync send queue on a short timer (each message spaced by the 2s throttle)
+-- Drain the party-sync send queue. The prefix burst can send the handshake at once.
 local syncTicker = CreateFrame("Frame")
 local syncAccum = 0
 syncTicker:SetScript("OnUpdate", function(_, elapsed)
     syncAccum = syncAccum + (elapsed or 0)
-    if syncAccum < 0.25 then return end
+    if syncAccum < 0.10 then return end
     syncAccum = 0
     if ZC.SyncTick then
         ZC:SyncTick()

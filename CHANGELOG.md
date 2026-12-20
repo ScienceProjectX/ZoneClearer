@@ -2,6 +2,16 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.20
+- After a quest turn-in, the other synced party member sees that completion in about a second. The completed list is applied as soon as it arrives, and the handshake end is sent before objective-count packets.
+- Inviting someone to the party establishes sync in about a second or two. The first snapshot no longer waits behind one progress packet per logged quest, and a handshake is retried until the peer's zone is committed.
+- Party sync uses the addon-message burst, then stays within the per-prefix regen rate, so a Barrens snapshot is not stretched to 20-30 seconds by throttle backoff.
+- A quest turn-in is remembered if the completed flag lags, so the next party snapshot still includes that completion.
+- Party members still clear steps together. The v1.7.18 turn-in and loot catch-up rules, and the v1.7.19 class eligibility rules, are unchanged.
+- Party Progress no longer says Needs quest for a profession quest the peer cannot take. Root Samples, a Herbalism quest, is Not eligible for a party member without Herbalism.
+- Party catch-up does not add a pickup for a profession-gated quest unless that peer's synced profession rank meets the requirement. If the peer's profession is unknown, no catch-up pickup is added. A peer who already has the quest active is still treated as needing it.
+- Each player's profession ranks are sent in a small sync packet with the handshake. The local player's own profession filter is unchanged.
+
 ## v1.7.19
 - Party Progress no longer says Needs quest for a party member whose class cannot take the quest the arrow is heading to. That member shows Not eligible instead, and the panel still lists everyone.
 - Party catch-up does not add or tag a class-restricted quest for a party member who cannot take it. A peer who already has that quest active is still treated as needing it.

@@ -105,7 +105,7 @@ truthy(sawE, "broadcast sends E")
 Sync.peers = {}
 eq(Sync.OnMessage("ZCLEAR", "2|H|1413|18|3|0|Player-ALLY", "PARTY", "Ally One"), nil, "older H")
 eq(Sync.OnMessage("ZCLEAR", "2|A|3|3513", "PARTY", "Ally One"), nil, "older A")
-eq(Sync.OnMessage("ZCLEAR", "2|C|3|100", "PARTY", "Ally One"), nil, "older C")
+eq(Sync.OnMessage("ZCLEAR", "2|C|3|100", "PARTY", "Ally One"), "refresh", "older C")
 eq(Sync.OnMessage("ZCLEAR", "2|E|3", "PARTY", "Ally One"), "refresh", "older E")
 local older = Sync.peers["Ally One"]
 truthy(older, "older peer stored")
