@@ -86,143 +86,189 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
         return d
     end
 
-    -- 1) Slot-aware Greedy Nearest-Neighbor
-    local route = {}
-    local used = {}
-    local deferredPickups = {}
-    local curX, curY = startX or 50, startY or 50
-    local simSlots = startSlots
+    local originX, originY = startX or 50, startY or 50
 
-    if lockedStopID then
-        for i = 1, n do
-            if active[i].id == lockedStopID then
-                local s = active[i]
-                route[1] = s
-                used[i] = true
-                curX, curY = s.x, s.y
-                if s.kind == "PICKUP" then simSlots = simSlots + 1
-                elseif s.kind == "TURNIN" then simSlots = math.max(0, simSlots - 1) end
-                break
-            end
+    local function routeYards(r)
+        local total, cx, cy = 0, originX, originY
+        for i = 1, #r do
+            total = total + dist(cx, cy, r[i].x, r[i].y)
+            cx, cy = r[i].x, r[i].y
         end
+        return total
     end
 
-    for _ = 1, n do
-        local bestIdx, bestScore = nil, math.huge
-        for i = 1, n do
-            if not used[i] then
-                local s = active[i]
-                local allowed = true
-                if s.kind == "PICKUP" then
-                    if simSlots >= maxSlots then
-                        allowed = false
-                    elseif s.isOutboundBreadcrumb and (maxSlots - simSlots) <= 2 then
-                        allowed = false
-                    end
-                end
-                if allowed then
-                    local sc = stepCost(curX, curY, s, simSlots)
-                    if sc < bestScore then
-                        bestScore = sc
-                        bestIdx = i
-                    end
+    local function copyRoute(r)
+        local out = {}
+        for i = 1, #r do out[i] = r[i] end
+        return out
+    end
+
+    -- Slot-aware greedy build. rawDistance ignores the turn-in / pickup discounts
+    -- so a later yard comparison is not stuck with a discounted detour.
+    local function buildGreedy(firstID, rawDistance)
+        local route, used = {}, {}
+        local curX, curY = originX, originY
+        local simSlots = startSlots
+        if firstID then
+            for i = 1, n do
+                if active[i].id == firstID then
+                    local s = active[i]
+                    route[1] = s
+                    used[i] = true
+                    curX, curY = s.x, s.y
+                    if s.kind == "PICKUP" then simSlots = simSlots + 1
+                    elseif s.kind == "TURNIN" then simSlots = math.max(0, simSlots - 1) end
+                    break
                 end
             end
         end
-
-        if not bestIdx then break end
-        used[bestIdx] = true
-        local chosen = active[bestIdx]
-        route[#route + 1] = chosen
-        curX, curY = chosen.x, chosen.y
-        if chosen.kind == "PICKUP" then
-            simSlots = simSlots + 1
-        elseif chosen.kind == "TURNIN" then
-            simSlots = math.max(0, simSlots - 1)
-        end
-    end
-
-    -- Collect any pickups deferred because quest log would be full (mark them so UI can show [Log Full])
-    for i = 1, n do
-        if not used[i] then
-            local s = active[i]
-            s.deferredForSlots = true
-            deferredPickups[#deferredPickups + 1] = s
-        else
-            active[i].deferredForSlots = nil
-        end
-    end
-
-    -- 2) Slot-safe 2-opt local optimization
-    local startIdx = lockedStopID and 2 or 1
-    local maxIter = 35
-    local iter = 0
-    local improved = true
-
-    while improved and iter < maxIter and #route >= startIdx + 2 do
-        improved = false
-        iter = iter + 1
-        for i = startIdx, #route - 2 do
-            local prevX = (i == 1) and (startX or 50) or route[i - 1].x
-            local prevY = (i == 1) and (startY or 50) or route[i - 1].y
-            for j = i + 1, #route - 1 do
-                local a, b = route[i], route[j]
-                local c = route[j + 1]
-                local before = dist(prevX, prevY, a.x, a.y) + dist(b.x, b.y, c.x, c.y)
-                local after  = dist(prevX, prevY, b.x, b.y) + dist(a.x, a.y, c.x, c.y)
-                if after + 5.0 < before then
-                    local l, r = i, j
-                    while l < r do
-                        route[l], route[r] = route[r], route[l]
-                        l = l + 1
-                        r = r - 1
+        for _ = 1, n do
+            local bestIdx, bestScore = nil, math.huge
+            for i = 1, n do
+                if not used[i] then
+                    local s = active[i]
+                    local allowed = true
+                    if s.kind == "PICKUP" then
+                        if simSlots >= maxSlots then
+                            allowed = false
+                        elseif s.isOutboundBreadcrumb and (maxSlots - simSlots) <= 2 then
+                            allowed = false
+                        end
                     end
-                    if IsSlotSafe(route, startSlots, maxSlots) then
-                        improved = true
-                    else
-                        -- Revert swap if it would overflow quest slots
-                        l, r = i, j
+                    if allowed then
+                        local sc = rawDistance and dist(curX, curY, s.x, s.y) or stepCost(curX, curY, s, simSlots)
+                        if sc < bestScore then
+                            bestScore = sc
+                            bestIdx = i
+                        end
+                    end
+                end
+            end
+            if not bestIdx then break end
+            used[bestIdx] = true
+            local chosen = active[bestIdx]
+            route[#route + 1] = chosen
+            curX, curY = chosen.x, chosen.y
+            if chosen.kind == "PICKUP" then
+                simSlots = simSlots + 1
+            elseif chosen.kind == "TURNIN" then
+                simSlots = math.max(0, simSlots - 1)
+            end
+        end
+        return route
+    end
+
+    -- 2-opt plus single-stop relocation. A pinned first stop stays first.
+    -- Tail reversals are included, so a bad greedy continuation can be repaired.
+    local function optimize(route, pinFirst)
+        local startIdx = pinFirst and 2 or 1
+        local improved = true
+        local guard = 0
+        while improved and guard < 40 and #route >= 2 do
+            improved = false
+            guard = guard + 1
+            local nRoute = #route
+            for i = startIdx, nRoute - 1 do
+                local prevX = (i == 1) and originX or route[i - 1].x
+                local prevY = (i == 1) and originY or route[i - 1].y
+                for j = i + 1, nRoute do
+                    local before = dist(prevX, prevY, route[i].x, route[i].y)
+                    local after = dist(prevX, prevY, route[j].x, route[j].y)
+                    if j < nRoute then
+                        before = before + dist(route[j].x, route[j].y, route[j + 1].x, route[j + 1].y)
+                        after = after + dist(route[i].x, route[i].y, route[j + 1].x, route[j + 1].y)
+                    end
+                    if after + 0.5 < before then
+                        local l, r = i, j
                         while l < r do
                             route[l], route[r] = route[r], route[l]
                             l = l + 1
                             r = r - 1
                         end
+                        if IsSlotSafe(route, startSlots, maxSlots) then
+                            improved = true
+                        else
+                            l, r = i, j
+                            while l < r do
+                                route[l], route[r] = route[r], route[l]
+                                l = l + 1
+                                r = r - 1
+                            end
+                        end
                     end
                 end
             end
-        end
-    end
-
-    -- v1.7.13: greedy turn-in discounts can start a longer tour. When no stop is
-    -- pinned, keep the first stop whose forced route has the lowest yard cost.
-    if not lockedStopID and #active > 1 and #active <= 40 then
-        local function routeYards(r)
-            local total, cx, cy = 0, startX or 50, startY or 50
-            for i = 1, #r do
-                total = total + dist(cx, cy, r[i].x, r[i].y)
-                cx, cy = r[i].x, r[i].y
-            end
-            return total
-        end
-        local bestRoute, bestCost = route, routeYards(route)
-        for i = 1, #active do
-            local cand = self:Solve(uiMapID, rawStops, startX, startY, ignoredMap, active[i].id, slotInfo)
-            if cand and cand[1] then
-                local cost = routeYards(cand)
-                if cost + 1 < bestCost then
-                    bestRoute, bestCost = cand, cost
+            nRoute = #route
+            for i = startIdx, nRoute do
+                local node = route[i]
+                table.remove(route, i)
+                local bestPos, bestCost = i, math.huge
+                for k = startIdx, #route + 1 do
+                    table.insert(route, k, node)
+                    if IsSlotSafe(route, startSlots, maxSlots) then
+                        local cost = routeYards(route)
+                        if cost + 0.5 < bestCost then
+                            bestCost = cost
+                            bestPos = k
+                        end
+                    end
+                    table.remove(route, k)
                 end
+                table.insert(route, bestPos, node)
+                if bestPos ~= i then improved = true end
             end
         end
-        route = bestRoute
+        return route
     end
 
-    -- Attach live distance from player
-    for i = 1, #route do
-        route[i].distYards = dist(startX or 50, startY or 50, route[i].x, route[i].y)
+    local function consider(bestRoute, bestCost, candidate, pinFirst)
+        if not candidate or not candidate[1] then return bestRoute, bestCost end
+        optimize(candidate, pinFirst)
+        local cost = routeYards(candidate)
+        if not bestRoute or cost + 0.5 < bestCost then
+            return candidate, cost
+        end
+        return bestRoute, bestCost
     end
-    for i = 1, #deferredPickups do
-        deferredPickups[i].distYards = dist(startX or 50, startY or 50, deferredPickups[i].x, deferredPickups[i].y)
+
+    -- Build the lowest-yard tour. A forced first stop keeps that stop first, but
+    -- the rest of the tour is optimized instead of left as a greedy walk.
+    local route, bestCost
+    if lockedStopID then
+        route, bestCost = consider(nil, math.huge, buildGreedy(lockedStopID, false), true)
+        route, bestCost = consider(route, bestCost, buildGreedy(lockedStopID, true), true)
+        if not route or not route[1] or route[1].id ~= lockedStopID then
+            route, bestCost = consider(nil, math.huge, buildGreedy(nil, false), false)
+            route, bestCost = consider(route, bestCost, buildGreedy(nil, true), false)
+        end
+    else
+        route, bestCost = consider(nil, math.huge, buildGreedy(nil, false), false)
+        route, bestCost = consider(route, bestCost, buildGreedy(nil, true), false)
+        -- Compare each stop as a starting point only after its continuation is
+        -- optimized. A poor greedy tail must not make a nearby turn-in lose.
+        if n > 1 and n <= 40 then
+            for i = 1, n do
+                route, bestCost = consider(route, bestCost, buildGreedy(active[i].id, true), true)
+                route, bestCost = consider(route, bestCost, buildGreedy(active[i].id, false), true)
+            end
+            -- The winning first stop may still improve if the first stop itself can move.
+            local unlocked = copyRoute(route)
+            route, bestCost = consider(route, bestCost, unlocked, false)
+        end
+    end
+
+    local deferredPickups = {}
+    local placed = {}
+    for i = 1, #route do placed[route[i].id] = true end
+    for i = 1, n do
+        local s = active[i]
+        if not placed[s.id] then
+            s.deferredForSlots = true
+            deferredPickups[#deferredPickups + 1] = s
+        else
+            s.deferredForSlots = nil
+        end
+        s.distYards = dist(originX, originY, s.x, s.y)
     end
 
     return route, deferredPickups

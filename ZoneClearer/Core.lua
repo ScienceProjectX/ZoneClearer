@@ -312,7 +312,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
         if ZC.Sync then ZC.Sync.Register() end
-        ZC:Log("Addon loaded v1.7.14")
+        ZC:Log("Addon loaded v1.7.15")
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         ZC.UI:CreateTracker()
@@ -321,7 +321,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
-        ZC:Print("Loaded v1.7.14. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+        ZC:Print("Loaded v1.7.15. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
         if ZC.UI and ZC.UI.minimapButton then pcall(ZC.UI.PlaceMinimapButton, ZC.UI) end
@@ -607,20 +607,12 @@ end
 -- stop is clearly and substantially better. Ordinary movement of a few dozen yards
 -- must not flip between two nearby stops. Quest pick-up / turn-in / abandon still
 -- clear lockedTopID, so those take the freely solved best first stop.
--- TOP_MARGIN_YARDS is the whole remaining-route extra allowed before switching.
--- SWITCH_CLOSER_YARDS is how much closer the new first stop must be.
-ZC.TOP_MARGIN_YARDS = 90
+-- A fresh first stop that is substantially closer, or a ready turn-in the player
+-- is standing next to, releases the hold even when keeping the old stop adds
+-- 90 yards or less. SWITCH_CLOSER_YARDS is how much closer the new first stop
+-- must be. NEAR_TURNIN_YARDS matches the arrow "in area" distance.
 ZC.SWITCH_CLOSER_YARDS = 80
-
-function ZC:RouteYards(mapID, route, startX, startY)
-    local total, cx, cy = 0, startX or 50, startY or 50
-    for i = 1, #(route or {}) do
-        local s = route[i]
-        total = total + self.Router:DistanceYards(mapID, cx, cy, s.x, s.y)
-        cx, cy = s.x, s.y
-    end
-    return total
-end
+ZC.NEAR_TURNIN_YARDS = 35
 
 function ZC:KeepTopWithinMargin(mapID, scan, route, startX, startY, prevTopID)
     if not prevTopID or not route or not route[1] or route[1].id == prevTopID then return route end
@@ -629,26 +621,31 @@ function ZC:KeepTopWithinMargin(mapID, scan, route, startX, startY, prevTopID)
     if not present then return route end
     local alt = self.Router:Solve(mapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, prevTopID, scan.slotInfo)
     if not alt or not alt[1] or alt[1].id ~= prevTopID then return route end
-    local freeCost = self:RouteYards(mapID, route, startX, startY)
-    local altCost = self:RouteYards(mapID, alt, startX, startY)
-    local extra = altCost - freeCost
     local prevStop, newStop = nil, route[1]
     for i = 1, #route do
         if route[i].id == prevTopID then prevStop = route[i] break end
     end
     local closerBy = 0
+    local newDist = nil
     if prevStop and newStop and self.Router and self.Router.DistanceYards then
         local prevDist = self.Router:DistanceYards(mapID, startX, startY, prevStop.x, prevStop.y)
-        local newDist = self.Router:DistanceYards(mapID, startX, startY, newStop.x, newStop.y)
+        newDist = self.Router:DistanceYards(mapID, startX, startY, newStop.x, newStop.y)
         closerBy = prevDist - newDist
     end
-    -- Hold unless the new stop is both substantially closer and the whole route
-    -- is substantially shorter. A 40-yard whole-route margin was small enough
-    -- that walking between Field to Clear and the Cozy Sleeping Bag flipped the arrow.
-    if extra <= self.TOP_MARGIN_YARDS or closerBy < (self.SWITCH_CLOSER_YARDS or 80) then
-        return alt
+    -- Finishing an objective does not fire QUEST_TURNED_IN, so the previous stop
+    -- can still be held after walking back. Standing next to the ready turn-in
+    -- the fresh route wants must drop that hold.
+    if newStop and newStop.kind == "TURNIN" and newDist and newDist <= (self.NEAR_TURNIN_YARDS or 35) then
+        return route
     end
-    return route
+    -- A substantially closer fresh stop wins even when the whole-route savings
+    -- is under 90 yards. The old rule kept Revenge of Gann while the player stood
+    -- at the Field to Clear turn-in, because that held route was only about 51 yards longer.
+    if closerBy >= (self.SWITCH_CLOSER_YARDS or 80) then
+        return route
+    end
+    -- Two nearby stops: keep the current top so ordinary movement does not flicker.
+    return alt
 end
 
 -- Called after routing. Leader broadcasts ordered stops; followers adopt the leader's order.

@@ -222,5 +222,50 @@ local skipped = topID()
 ZC:SkipStop({ id = skipped, name = "skip me" })
 eq(topID() ~= skipped, true, "skip switches off the skipped stop")
 
+-- 9:20 Barrens case: Revenge of Gann is held, then the player stands at the
+-- Field to Clear turn-in. Objective completion does not clear the hold.
+C_Map = { GetMapWorldSize = function() return 10133.34, 6756.25 end }
+stops = {
+    { id = "obj_q846a", kind = "OBJECTIVE", questID = 846, name = "Revenge of Gann", x = 49.1, y = 84.3 },
+    { id = "obj_q857", kind = "OBJECTIVE", questID = 857, name = "The Tear of the Moons", x = 49.1, y = 84.3 },
+    { id = "obj_q846b", kind = "OBJECTIVE", questID = 846, name = "Revenge of Gann", x = 49.2, y = 84.1 },
+    { id = "obj_q846c", kind = "OBJECTIVE", questID = 846, name = "Revenge of Gann", x = 49.4, y = 83.9 },
+    { id = "turnin_q98093", kind = "TURNIN", questID = 98093, name = "Field to Clear", x = 47.9, y = 77.6 },
+    { id = "obj_q97250", kind = "OBJECTIVE", questID = 97250, name = "Wrongly Blamed", x = 48.5, y = 77.3 },
+    { id = "pickup_q3513", kind = "PICKUP", questID = 3513, name = "The Runed Scroll", x = 46.0, y = 71.6 },
+    { id = "turnin_q97250", kind = "TURNIN", questID = 97250, name = "Wrongly Blamed", x = 44.6, y = 59.3 },
+    { id = "obj_q1740", kind = "OBJECTIVE", questID = 1740, name = "The Orb of Soran'ruk", x = 49.2, y = 57.2 },
+}
+questLog = {
+    [98093] = { questID = 98093, title = "Field to Clear" },
+    [846] = { questID = 846, title = "Revenge of Gann" },
+}
+player.x, player.y = 47.9, 77.3
+local fresh = ZC.Router:Solve(1413, stops, player.x, player.y, {}, nil, { current = 21, max = 40 })
+eq(fresh[1].id, "turnin_q98093", "fresh route from the turn-in starts at Field to Clear")
+ZC.QuestData.ScanZone = function()
+    local copy = {}
+    for i = 1, #stops do
+        local s = stops[i]
+        copy[i] = { id = s.id, kind = s.kind, questID = s.questID, name = s.name, x = s.x, y = s.y }
+    end
+    return {
+        mapID = 1413,
+        zoneName = "The Barrens",
+        stops = copy,
+        outboundStops = {},
+        slotInfo = { current = 21, max = 40 },
+        stats = { questsDone = 0, questsTotal = 2, secretsDone = 0, secretsTotal = 0, flightsDone = 0, flightsTotal = 0 },
+        flightPoints = {},
+        dbReady = true,
+        syncActive = { [98093] = true },
+        syncCompleted = {},
+    }
+end
+ZC.lockedTopID = "obj_q846a"
+ZC:Refresh()
+eq(topID(), "turnin_q98093", "held Revenge of Gann releases at the Field to Clear turn-in")
+eq(ZC.lastRoute[2] and (ZC.lastRoute[2].questID == 846 or ZC.lastRoute[2].questID == 857), true, "after releasing the hold the route goes to the keep")
+
 print(string.format("hold_top_stop_test: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end
