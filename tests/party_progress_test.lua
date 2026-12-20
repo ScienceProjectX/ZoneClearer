@@ -141,13 +141,28 @@ Sync.peers = {
         hasProgress = true,
     },
 }
-local panel = Sync.BuildPartyProgress()
+local arrowQuest = { id = "obj_q3513", kind = "OBJECTIVE", questID = 3513, name = "The Runed Scroll" }
+local panel = Sync.BuildPartyProgress(arrowQuest)
 eq(panel.visible, true, "panel visible with a peer")
-eq(#panel.quests, 1, "one differing quest")
+eq(#panel.quests, 1, "only the arrow quest is listed")
 eq(panel.quests[1].title, "Kobold Camp Cleanup", "quest title")
 eq(panel.quests[1].members[1].self, true, "self listed first")
 eq(panel.quests[1].members[1].status, "3/8 collected", "self fraction")
 eq(panel.quests[1].members[2].status, "Complete", "ally complete")
+
+-- A different differing quest must not appear when the arrow is on 3513.
+Sync.myActive[897] = true
+Sync.peers["Ally One"].completed[897] = true
+panel = Sync.BuildPartyProgress(arrowQuest)
+eq(#panel.quests, 1, "does not list other differing quests")
+eq(panel.quests[1].questID, 3513, "arrow quest stays selected")
+
+-- Secret / book stops hide the panel and do not fall back to other quests.
+panel = Sync.BuildPartyProgress({ id = "secret_csb_barrens", kind = "SECRET", name = "Cozy Sleeping Bag" })
+eq(#panel.quests, 0, "secret stop hides panel")
+panel = Sync.BuildPartyProgress({ id = "book_11", kind = "BOOK", questID = 78145, name = "Arcanic Systems Manual" })
+eq(#panel.quests, 0, "book stop hides panel")
+eq(Sync.ArrowQuestID({ kind = "FLIGHT", questID = 1 }), nil, "flight stop is not a quest")
 
 Sync.peers["Ally One"] = {
     active = { [3513] = true },
@@ -155,7 +170,7 @@ Sync.peers["Ally One"] = {
     progress = {},
     hasProgress = false,
 }
-panel = Sync.BuildPartyProgress()
+panel = Sync.BuildPartyProgress(arrowQuest)
 eq(#panel.quests, 1, "older peer still listed")
 eq(panel.quests[1].members[2].status, "in progress", "older peer omits fraction")
 
@@ -166,7 +181,7 @@ Sync.peers["Ally One"] = {
     progress = { [3513] = { { index = 1, numFulfilled = 3, numRequired = 8, type = "item" } } },
     hasProgress = true,
 }
-panel = Sync.BuildPartyProgress()
+panel = Sync.BuildPartyProgress(arrowQuest)
 eq(#panel.quests, 0, "identical progress hidden")
 
 -- 9) Visibility rules.

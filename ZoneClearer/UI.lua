@@ -477,8 +477,7 @@ function UI:CreateTracker()
     return f
 end
 
-local MAX_PARTY_QUESTS = 6
-local MAX_PARTY_MEMBER_ROWS = 30
+local MAX_PARTY_MEMBER_ROWS = 5
 
 -- v1.7.9: party objective panel sits directly under the tracker and moves with it.
 function UI:CreatePartyPanel()
@@ -504,15 +503,13 @@ function UI:CreatePartyPanel()
     title:SetText("|cFFFFD100Party Progress|r")
     f.title = title
 
-    self.partyQuestTitles = {}
+    local qt = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    qt:SetJustifyH("LEFT")
+    qt:SetWordWrap(false)
+    qt:Hide()
+    self.partyQuestTitle = qt
+    self.partyQuestTitles = { qt }
     self.partyMemberRows = {}
-    for i = 1, MAX_PARTY_QUESTS do
-        local qt = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        qt:SetJustifyH("LEFT")
-        qt:SetWordWrap(false)
-        qt:Hide()
-        self.partyQuestTitles[i] = qt
-    end
     for i = 1, MAX_PARTY_MEMBER_ROWS do
         local row = CreateFrame("Frame", nil, f)
         row:SetSize(UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16)
@@ -531,11 +528,6 @@ function UI:CreatePartyPanel()
         row:Hide()
         self.partyMemberRows[i] = row
     end
-
-    local more = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    more:SetJustifyH("LEFT")
-    more:Hide()
-    f.more = more
 
     f:Hide()
     self.partyPanel = f
@@ -564,67 +556,51 @@ function UI:UpdatePartyPanel()
         return false
     end
 
-    local data = Sync.BuildPartyProgress and Sync.BuildPartyProgress() or { quests = {} }
-    local quests = data.quests or {}
-    if #quests == 0 then
+    local arrowStop = ZC.lastArrowTarget or (ZC.lastRoute and ZC.lastRoute[1]) or nil
+    local data = Sync.BuildPartyProgress and Sync.BuildPartyProgress(arrowStop) or { quests = {} }
+    local quest = data.quests and data.quests[1]
+    if not quest then
         panel:Hide()
         return false
     end
 
     local y = -30
-    local qShown = math.min(#quests, MAX_PARTY_QUESTS)
+    local qt = self.partyQuestTitle
+    qt:ClearAllPoints()
+    qt:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, y)
+    qt:SetPoint("RIGHT", panel, "RIGHT", -14, 0)
+    qt:SetText("|cFFFFE8A3" .. (quest.title or "Quest") .. "|r")
+    qt:Show()
+    y = y - 16
     local memberIdx = 0
-    for i = 1, MAX_PARTY_QUESTS do
-        local qt = self.partyQuestTitles[i]
-        if i <= qShown then
-            qt:ClearAllPoints()
-            qt:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, y)
-            qt:SetPoint("RIGHT", panel, "RIGHT", -14, 0)
-            qt:SetText("|cFFFFE8A3" .. (quests[i].title or "Quest") .. "|r")
-            qt:Show()
-            y = y - 16
-            for _, member in ipairs(quests[i].members or {}) do
-                memberIdx = memberIdx + 1
-                local row = self.partyMemberRows[memberIdx]
-                if row then
-                    row:ClearAllPoints()
-                    row:SetPoint("TOPLEFT", panel, "TOPLEFT", UI_LAYOUT.MARGIN, y)
-                    local label = member.display or member.name or "?"
-                    if member.self then
-                        row.name:SetText("|cFFFFD100" .. label .. "|r")
-                    else
-                        row.name:SetText("|cFF7FB4FF" .. label .. "|r")
-                    end
-                    local status = member.status or "—"
-                    if status == "Complete" then
-                        row.status:SetText("|cFF40EE55Complete|r")
-                    elseif status == "in progress" then
-                        row.status:SetText("|cFFAAAAAAin progress|r")
-                    elseif status == "—" then
-                        row.status:SetText("|cFF777777—|r")
-                    else
-                        row.status:SetText("|cFFFFFFFF" .. status .. "|r")
-                    end
-                    row:Show()
-                    y = y - 16
-                end
+    for _, member in ipairs(quest.members or {}) do
+        memberIdx = memberIdx + 1
+        local row = self.partyMemberRows[memberIdx]
+        if row then
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", panel, "TOPLEFT", UI_LAYOUT.MARGIN, y)
+            local label = member.display or member.name or "?"
+            if member.self then
+                row.name:SetText("|cFFFFD100" .. label .. "|r")
+            else
+                row.name:SetText("|cFF7FB4FF" .. label .. "|r")
             end
-            y = y - 4
-        else
-            qt:Hide()
+            local status = member.status or "—"
+            if status == "Complete" then
+                row.status:SetText("|cFF40EE55Complete|r")
+            elseif status == "in progress" then
+                row.status:SetText("|cFFAAAAAAin progress|r")
+            elseif status == "—" then
+                row.status:SetText("|cFF777777—|r")
+            else
+                row.status:SetText("|cFFFFFFFF" .. status .. "|r")
+            end
+            row:Show()
+            y = y - 16
         end
     end
     for i = memberIdx + 1, MAX_PARTY_MEMBER_ROWS do
         self.partyMemberRows[i]:Hide()
-    end
-    if #quests > qShown then
-        panel.more:ClearAllPoints()
-        panel.more:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, y)
-        panel.more:SetText("|cFFAAAAAA+" .. (#quests - qShown) .. " more|r")
-        panel.more:Show()
-        y = y - 16
-    else
-        panel.more:Hide()
     end
     panel:SetHeight(math.max(48, -y + 10))
     panel:Show()

@@ -205,6 +205,7 @@ function ZC:Refresh()
     self.lastScan = scan
     self.lastRoute = route
     self.lastDeferred = deferred
+    self.lastArrowTarget = arrowTarget
     self:NoteQuestLogSnapshot()
 
     self.UI:UpdateTracker(scan, route, deferred)

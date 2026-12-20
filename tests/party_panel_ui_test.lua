@@ -95,12 +95,15 @@ local ZC = {
         end,
         InPartyNotRaid = function() return true end,
         PeerCount = function() return 1 end,
-        BuildPartyProgress = function()
+        BuildPartyProgress = function(stop)
+            if not stop or stop.kind == "SECRET" or stop.kind == "BOOK" or not stop.questID then
+                return { visible = true, quests = {} }
+            end
             return {
                 visible = true,
                 quests = {
                     {
-                        questID = 3513,
+                        questID = stop.questID,
                         title = "Kobold Camp Cleanup",
                         members = {
                             { display = "Shaun", self = true, status = "3/8 collected" },
@@ -132,11 +135,17 @@ eq(UI.partyPanel.points[1][2], UI.tracker, "panel top is tracker bottom")
 eq(UI.partyPanel.points[1][3], "BOTTOMLEFT", "panel sits directly under tracker")
 
 UI.tracker:Show()
+ZC.lastArrowTarget = { id = "obj_q3513", kind = "OBJECTIVE", questID = 3513 }
 UI:UpdatePartyPanel()
 eq(UI.partyPanel:IsShown(), true, "panel shown in party")
-eq(UI.partyQuestTitles[1]:GetText(), "|cFFFFE8A3Kobold Camp Cleanup|r", "quest grouped")
+eq(UI.partyQuestTitle:GetText(), "|cFFFFE8A3Kobold Camp Cleanup|r", "shows the arrow quest")
 eq(UI.partyMemberRows[1].status:GetText(), "|cFFFFFFFF3/8 collected|r", "fraction shown")
 eq(UI.partyMemberRows[2].status:GetText(), "|cFF40EE55Complete|r", "complete shown")
+eq(UI.partyPanel.more, nil, "no +N more line")
+
+ZC.lastArrowTarget = { id = "secret_csb_barrens", kind = "SECRET" }
+UI:UpdatePartyPanel()
+eq(UI.partyPanel:IsShown(), false, "hidden when arrow is on a secret")
 
 ZoneClearerDB.collapsed = true
 UI:ApplyCollapsed()

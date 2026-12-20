@@ -1300,58 +1300,59 @@ function Sync.PartyProgressMembers()
     return members
 end
 
--- Quests where at least two members have the quest (active or completed) and their status differs.
-function Sync.BuildPartyProgress()
+-- Quest ID for the stop the arrow is heading to. Secrets, books, and flights are not quests.
+function Sync.ArrowQuestID(stop)
+    if type(stop) ~= "table" then return nil end
+    local kind = stop.kind
+    if kind == "SECRET" or kind == "BOOK" or kind == "FLIGHT" then return nil end
+    local qid = tonumber(stop.questID)
+    if qid and qid > 0 then return qid end
+    return nil
+end
+
+-- Progress for the quest the arrow is currently heading to.
+-- Hidden when that stop is not a quest, or when party progress on it does not differ.
+function Sync.BuildPartyProgress(arrowStop)
     local out = { visible = false, quests = {} }
     if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return out end
     if Sync.PeerCount() == 0 then return out end
+    local qid = Sync.ArrowQuestID(arrowStop)
+    if not qid and type(arrowStop) == "number" then qid = arrowStop end
+    if not qid then return out end
     out.visible = true
     local members = Sync.PartyProgressMembers()
-    local questSet = {}
+    local involved = 0
+    local signatures = {}
+    local rows = {}
     for i = 1, #members do
         local m = members[i]
-        for q in pairs(m.active or {}) do questSet[tonumber(q) or q] = true end
-        for q in pairs(m.completed or {}) do questSet[tonumber(q) or q] = true end
-    end
-    local qids = SortedKeys(questSet)
-    for _, qid in ipairs(qids) do
-        local involved = 0
-        local signatures = {}
-        local rows = {}
-        for i = 1, #members do
-            local m = members[i]
-            local completed = HasQ(m.completed, qid)
-            local active = (not completed) and HasQ(m.active, qid)
-            if completed or active then involved = involved + 1 end
-            local row = {
-                name = m.name,
-                display = m.display,
-                self = m.self,
-                completed = completed,
-                active = active,
-                hasProgress = m.hasProgress,
-                progress = active and ProgressFor(m.progress, qid) or nil,
-            }
-            row.status = Sync.FormatMemberQuestStatus(row)
-            rows[#rows + 1] = row
-            if completed or active then
-                signatures[row.status] = true
-            end
-        end
-        local distinct = 0
-        for _ in pairs(signatures) do distinct = distinct + 1 end
-        if involved >= 2 and distinct >= 2 then
-            out.quests[#out.quests + 1] = {
-                questID = qid,
-                title = Sync.QuestTitle(qid),
-                members = rows,
-            }
+        local completed = HasQ(m.completed, qid)
+        local active = (not completed) and HasQ(m.active, qid)
+        if completed or active then involved = involved + 1 end
+        local row = {
+            name = m.name,
+            display = m.display,
+            self = m.self,
+            completed = completed,
+            active = active,
+            hasProgress = m.hasProgress,
+            progress = active and ProgressFor(m.progress, qid) or nil,
+        }
+        row.status = Sync.FormatMemberQuestStatus(row)
+        rows[#rows + 1] = row
+        if completed or active then
+            signatures[row.status] = true
         end
     end
-    table.sort(out.quests, function(a, b)
-        if a.title == b.title then return (a.questID or 0) < (b.questID or 0) end
-        return tostring(a.title) < tostring(b.title)
-    end)
+    local distinct = 0
+    for _ in pairs(signatures) do distinct = distinct + 1 end
+    if involved >= 2 and distinct >= 2 then
+        out.quests[1] = {
+            questID = qid,
+            title = Sync.QuestTitle(qid),
+            members = rows,
+        }
+    end
     return out
 end
 

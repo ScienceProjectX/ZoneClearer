@@ -8,6 +8,7 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 - A synced party member's state packet still recalculates the route, but it no longer clears the current top stop by itself.
 - The current top stop stays unless it is completed, skipped, pinned elsewhere, or another stop is at least 80 yards closer and keeping the current stop would make the remaining route more than 90 yards longer.
 - The route still recalculates about once a second, and still recalculates immediately on quest pickup, turn-in, and abandon.
+- The Party Progress box now shows only the quest the tracking arrow is currently heading to, with one line per party member. It hides when the arrow is on a secret, book, or other non-quest stop, and when nobody in the party has differing progress on that quest. The multi-quest list and "+N more" line are gone.
 
 ## v1.7.9
 - When you are in a party and Sync Group is on, a Party Progress box appears directly under the tracker.
