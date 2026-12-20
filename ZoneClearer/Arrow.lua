@@ -10,6 +10,7 @@ Arrow.ICONS = {
     BOOK      = "Interface\\Icons\\INV_Misc_Book_09",
     SECRET    = "Interface\\Icons\\INV_Misc_Map_01",
     FLIGHT    = "Interface\\MINIMAP\\TRACKING\\FlightMaster",
+    CORPSE    = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
 }
 
 Arrow.COLORS = {
@@ -20,6 +21,7 @@ Arrow.COLORS = {
     SECRET    = { 0.86, 0.62, 1.00 }, -- Mystic Secret Violet
     FLIGHT    = { 0.40, 0.90, 0.85 }, -- Flight Path Teal
     CLOSE     = { 0.25, 0.92, 0.35 }, -- Arrived / Close Green
+    CORPSE    = { 0.75, 0.85, 1.00 }, -- Corpse / ghost run
 }
 
 Arrow.BADGES = {
@@ -29,6 +31,7 @@ Arrow.BADGES = {
     BOOK      = "BOOK",
     SECRET    = "SECRET",
     FLIGHT    = "FLIGHT",
+    CORPSE    = "RESURRECT",
 }
 
 function Arrow:Create()
@@ -71,7 +74,11 @@ function Arrow:Create()
         if not Arrow.currentStop then return end
         GameTooltip:SetOwner(selfFrame, "ANCHOR_BOTTOM")
         GameTooltip:AddLine(Arrow.currentStop.name or "Waypoint", 1, 0.82, 0)
-        if Arrow.currentStop.sublabel then
+        if Arrow.objectiveLines and #Arrow.objectiveLines > 1 then
+            for i = 1, #Arrow.objectiveLines do
+                GameTooltip:AddLine(Arrow.objectiveLines[i], 0.95, 0.92, 0.82, true)
+            end
+        elseif Arrow.currentStop.sublabel then
             GameTooltip:AddLine(Arrow.currentStop.sublabel, 0.95, 0.92, 0.82, true)
         end
         if Arrow.currentStop.notes then
@@ -160,6 +167,33 @@ function Arrow:Create()
     subText:SetWordWrap(false)
     self.subText = subText
 
+    -- v1.7.14: unfinished objectives live in a matching frame under the arrow box.
+    local objFrame = CreateFrame("Frame", "ZoneClearerArrowObjectives", f, "BackdropTemplate")
+    objFrame:SetWidth(272)
+    objFrame:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -4)
+    objFrame:SetPoint("TOPRIGHT", f, "BOTTOMRIGHT", 0, -4)
+    objFrame:SetFrameStrata("MEDIUM")
+    objFrame:EnableMouse(false)
+    objFrame:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 16, edgeSize = 14,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    objFrame:SetBackdropColor(0.08, 0.06, 0.04, 0.90)
+    objFrame:SetBackdropBorderColor(0.82, 0.66, 0.24, 0.95)
+    objFrame:Hide()
+    self.objectiveFrame = objFrame
+
+    self.objLines = {}
+    for i = 1, 6 do
+        local line = objFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        line:SetJustifyH("LEFT")
+        line:SetWordWrap(false)
+        line:Hide()
+        self.objLines[i] = line
+    end
+
     local distText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     distText:SetPoint("TOPLEFT", subText, "BOTTOMLEFT", 0, -3)
     distText:SetPoint("RIGHT", f, "RIGHT", -8, 0)
@@ -214,8 +248,10 @@ function Arrow:SetTarget(stop)
     self.currentStop = stop
     if not self.frame then self:Create() end
 
-    if not stop or (ZoneClearerDB and ZoneClearerDB.showArrow == false) or self:IsPlayerInInstance() then
+    local corpse = stop and stop.kind == "CORPSE"
+    if not stop or (ZoneClearerDB and ZoneClearerDB.showArrow == false) or (self:IsPlayerInInstance() and not corpse) then
         self.frame:Hide()
+        if self.objectiveFrame then self.objectiveFrame:Hide() end
         return
     end
 
@@ -226,10 +262,58 @@ function Arrow:SetTarget(stop)
         title = title .. " |cFF40EE55(Nearby!)|r"
     end
     self.titleText:SetText(title)
-    self.subText:SetText(stop.sublabel or (self.BADGES[stop.kind] or ""))
+    self:SetObjectiveLines(stop)
     self.frame:Show()
     self:UpdateNavigation()
     self:UpdateTimer()
+end
+
+-- Keep the same target stop and the compact arrow box. When that quest still has
+-- more than one unfinished objective, list them in the matching frame underneath.
+function Arrow:SetObjectiveLines(stop)
+    local lines = nil
+    if stop and stop.kind == "OBJECTIVE" and stop.questID and not stop.secretEntry
+        and ZC.QuestData and ZC.QuestData.GetUnfinishedObjectiveLines then
+        local ok, got = pcall(ZC.QuestData.GetUnfinishedObjectiveLines, ZC.QuestData, stop.questID)
+        if ok then lines = got end
+    end
+    self.subText:SetText((stop and stop.sublabel) or (stop and self.BADGES[stop.kind]) or "")
+    self.distText:ClearAllPoints()
+    self.distText:SetPoint("TOPLEFT", self.subText, "BOTTOMLEFT", 0, -3)
+    self.distText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
+
+    local showList = type(lines) == "table" and #lines > 1 and self.objectiveFrame
+    if showList then
+        local anchor = nil
+        local shown = 0
+        for i = 1, math.min(#lines, #(self.objLines or {})) do
+            local fs = self.objLines[i]
+            fs:ClearAllPoints()
+            if anchor then
+                fs:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+            else
+                fs:SetPoint("TOPLEFT", self.objectiveFrame, "TOPLEFT", 10, -8)
+            end
+            fs:SetPoint("RIGHT", self.objectiveFrame, "RIGHT", -10, 0)
+            fs:SetText(lines[i])
+            fs:Show()
+            anchor = fs
+            shown = shown + 1
+        end
+        for i = shown + 1, #(self.objLines or {}) do
+            self.objLines[i]:Hide()
+        end
+        self.objectiveFrame:SetHeight(12 + shown * 14)
+        self.objectiveFrame:Show()
+    else
+        for i = 1, #(self.objLines or {}) do
+            self.objLines[i]:Hide()
+        end
+        if self.objectiveFrame then self.objectiveFrame:Hide() end
+    end
+    self.extraObjectiveCount = 0
+    self.objectiveLines = showList and lines or nil
+    self:LayoutLines()
 end
 
 -- v1.6.0: inside the objective area?
@@ -276,13 +360,16 @@ end
 function Arrow:UpdateNavigation()
     local stop = self.currentStop
     if not stop or not self.frame then return end
-    local wantShow = not (ZoneClearerDB and ZoneClearerDB.showArrow == false) and not self:IsPlayerInInstance()
+    local corpse = stop.kind == "CORPSE"
+    local wantShow = not (ZoneClearerDB and ZoneClearerDB.showArrow == false) and (corpse or not self:IsPlayerInInstance())
     if not wantShow then
         if self.frame:IsShown() then self.frame:Hide() end
+        if self.objectiveFrame then self.objectiveFrame:Hide() end
         self:UpdateTimer()
         return
     elseif not self.frame:IsShown() then
         self.frame:Show()
+        if self.objectiveLines and self.objectiveFrame then self.objectiveFrame:Show() end
     end
 
     local curMap, px, py

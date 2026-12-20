@@ -462,6 +462,97 @@ function QuestData:GetEntityCoordInMap(entityType, entityID, targetMapID, refX, 
     return nil, nil, nil
 end
 
+-- v1.7.8: join up to three drop-source names into a readable list.
+local function JoinDropSourceNames(names)
+    if type(names) ~= "table" then return nil end
+    local n = #names
+    if n <= 0 then return nil end
+    if n == 1 then return names[1] end
+    if n == 2 then return names[1] .. " and " .. names[2] end
+    return names[1] .. ", " .. names[2] .. ", and " .. names[3]
+end
+
+local function LabelMentionsDropSource(label, names)
+    if type(label) ~= "string" or label == "" or type(names) ~= "table" then return false end
+    local low = string.lower(label)
+    for i = 1, #names do
+        local name = names[i]
+        if type(name) == "string" and name ~= "" and string.find(low, string.lower(name), 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+-- v1.7.8: unique NPC/object names that drop this item and spawn in the target zone.
+function QuestData:GetItemDropSourceNamesInMap(itemID, targetMapID, refX, refY)
+    local names = {}
+    local seen = {}
+    if not itemID or not _G.ItemDB or not _G.ItemDB.Get then return names end
+
+    local function addFrom(entityType, ids)
+        if type(ids) ~= "table" then return end
+        for i = 1, #ids do
+            if #names >= 3 then return end
+            local id = ids[i]
+            if type(id) == "table" then id = id[1] end
+            local x, y, name = self:GetEntityCoordInMap(entityType, id, targetMapID, refX, refY)
+            if x and y and type(name) == "string" and name ~= "" and not seen[name] then
+                seen[name] = true
+                names[#names + 1] = name
+            end
+        end
+    end
+
+    addFrom("npc", _G.ItemDB.Get(itemID, "npcDrops"))
+    if #names < 3 then
+        addFrom("object", _G.ItemDB.Get(itemID, "objectDrops"))
+    end
+    return names
+end
+
+function QuestData:GetItemDropSourceTextInMap(itemID, targetMapID, refX, refY, fallbackName)
+    local names = self:GetItemDropSourceNamesInMap(itemID, targetMapID, refX, refY)
+    local text = JoinDropSourceNames(names)
+    if (not text or text == "") and type(fallbackName) == "string" and fallbackName ~= "" then
+        return fallbackName, { fallbackName }
+    end
+    return text, names
+end
+
+function QuestData:FormatPickupSublabel(sType, sName, dropFrom)
+    if sType == "item" then
+        local text = "Drop: " .. (sName or "Quest Giver")
+        if type(dropFrom) == "string" and dropFrom ~= "" then
+            text = text .. " from " .. dropFrom
+        end
+        return text
+    end
+    return "Accept from " .. (sName or "Quest Giver")
+end
+
+function QuestData:FormatCollectSublabel(label, itemName, srcName, dropFrom, dropNames)
+    if type(dropFrom) ~= "string" or dropFrom == "" then
+        dropFrom = nil
+    end
+    if type(dropNames) ~= "table" or #dropNames == 0 then
+        dropNames = dropFrom and { dropFrom } or nil
+    end
+    if type(label) == "string" and label ~= "" then
+        if dropFrom and not LabelMentionsDropSource(label, dropNames) then
+            return label .. " from " .. dropFrom
+        end
+        return label
+    end
+    if itemName then
+        if dropFrom then
+            return "Collect " .. itemName .. " from " .. dropFrom
+        end
+        return "Collect " .. itemName
+    end
+    return srcName or "Collect Item"
+end
+
 function QuestData:GetStarterInMap(questID, targetMapID, refX, refY)
     local startedBy = _G.QuestDB.Get(questID, "startedBy")
     if type(startedBy) ~= "table" then return nil, nil, nil end
@@ -483,7 +574,8 @@ function QuestData:GetStarterInMap(questID, targetMapID, refX, refY)
             local x, y, name = self:GetEntityCoordInMap("item", itemID, targetMapID, refX, refY)
             if x and y then
                 local itemName = _G.ItemDB.Get(itemID, "name") or name
-                return x, y, itemName, "item"
+                local dropFrom = self:GetItemDropSourceTextInMap(itemID, targetMapID, refX, refY, name)
+                return x, y, itemName, "item", dropFrom
             end
         end
     end
@@ -578,13 +670,14 @@ function QuestData:GetObjectiveStopsInMap(questID, targetMapID, logObjectives, r
                 if not IsLabelDone(label or itemName) then
                     local x, y, srcName = self:GetEntityCoordInMap("item", itemID, targetMapID, refX, refY)
                     if x and y then
+                        local dropFrom, dropNames = self:GetItemDropSourceTextInMap(itemID, targetMapID, refX, refY, srcName)
                         stops[#stops + 1] = {
                             id = "obj_q" .. questID .. "_i" .. tostring(itemID),
                             kind = "OBJECTIVE",
                             questID = questID,
                             questLevel = qLevel,
                             name = qName,
-                            sublabel = label or (itemName and ("Collect " .. itemName) or (srcName or "Collect Item")),
+                            sublabel = self:FormatCollectSublabel(label, itemName, srcName, dropFrom, dropNames),
                             x = x, y = y,
                             mapID = targetMapID,
                         }
@@ -644,6 +737,57 @@ local function IsDoneFlag(v)
     return v == true or v == 1
 end
 
+-- v1.7.13: 7/7 counts as done even if the client leaves finished false.
+local function IsObjectiveDone(finished, fulfilled, required)
+    if IsDoneFlag(finished) then return true end
+    fulfilled, required = tonumber(fulfilled), tonumber(required)
+    return fulfilled ~= nil and required ~= nil and required > 0 and fulfilled >= required
+end
+
+-- v1.7.9: pull numFulfilled/numRequired from the API, or from "3/8" in the objective text.
+local function ObjectiveCounts(raw, text)
+    local fulfilled = raw and tonumber(raw.numFulfilled) or nil
+    local required = raw and tonumber(raw.numRequired) or nil
+    if (not fulfilled or not required) and type(text) == "string" then
+        local a, b = text:match("(%d+)%s*/%s*(%d+)")
+        fulfilled = fulfilled or tonumber(a)
+        required = required or tonumber(b)
+    end
+    return fulfilled, required
+end
+
+-- v1.7.12: one arrow line per unfinished objective, with 4/7 when counts exist.
+function QuestData:FormatArrowObjectiveLine(obj)
+    if type(obj) ~= "table" then return nil end
+    local text = type(obj.text) == "string" and obj.text or "Objective"
+    local name = text:gsub("^%s*%d+%s*/%s*%d+%s*", "")
+    name = name:gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then name = text end
+    local fulfilled = tonumber(obj.numFulfilled)
+    local required = tonumber(obj.numRequired)
+    if fulfilled and required and required > 0 then
+        return string.format("%s (%d/%d)", name, math.floor(fulfilled), math.floor(required))
+    end
+    return name
+end
+
+function QuestData:GetUnfinishedObjectiveLines(questID)
+    local qid = tonumber(questID)
+    if not qid then return nil end
+    local log = self:GetActiveQuestLog()
+    local q = log and (log[qid] or log[tostring(qid)])
+    if not q or type(q.objectives) ~= "table" then return nil end
+    local lines = {}
+    for i = 1, #q.objectives do
+        local obj = q.objectives[i]
+        if obj and not obj.finished then
+            local line = self:FormatArrowObjectiveLine(obj)
+            if line then lines[#lines + 1] = line end
+        end
+    end
+    return lines
+end
+
 function QuestData:GetActiveQuestLog()
     local active = {}
     if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
@@ -662,8 +806,15 @@ function QuestData:GetActiveQuestLog()
                             local allDone = (#rawObjs > 0)
                             for j = 1, #rawObjs do
                                 local ro = rawObjs[j]
-                                local fin = IsDoneFlag(ro.finished)
-                                objs[#objs + 1] = { text = ro.text, finished = fin }
+                                local fulfilled, required = ObjectiveCounts(ro, ro.text)
+                                local fin = IsObjectiveDone(ro.finished, fulfilled, required)
+                                objs[#objs + 1] = {
+                                    text = ro.text,
+                                    finished = fin,
+                                    numFulfilled = fulfilled,
+                                    numRequired = required,
+                                    type = ro.type,
+                                }
                                 if not fin then allDone = false end
                             end
                             if #rawObjs > 0 then
@@ -694,8 +845,14 @@ function QuestData:GetActiveQuestLog()
                 local allDone = (numObj > 0)
                 for j = 1, numObj do
                     local text, _, finished = GetQuestLogLeaderBoard(j, i)
-                    local fin = IsDoneFlag(finished)
-                    objs[#objs + 1] = { text = text, finished = fin }
+                    local fulfilled, required = ObjectiveCounts(nil, text)
+                    local fin = IsObjectiveDone(finished, fulfilled, required)
+                    objs[#objs + 1] = {
+                        text = text,
+                        finished = fin,
+                        numFulfilled = fulfilled,
+                        numRequired = required,
+                    }
                     if not fin then allDone = false end
                 end
                 local complete
@@ -1196,7 +1353,7 @@ function QuestData:ScanZone(targetMapID, opts)
     if not targetMapID then return result end
 
     local ctx = self:GetPlayerContext()
-    local activeLogForBooks = self:IsQuestieDBReady() and self:GetActiveQuestLog() or {}
+    local activeLogForBooks = self:GetActiveQuestLog() or {}
     local curMap, px, py = self:GetPlayerPosOnMap(targetMapID)
     local refX, refY = (curMap == targetMapID and px) or 50, (curMap == targetMapID and py) or 50
 
@@ -1314,7 +1471,7 @@ function QuestData:ScanZone(targetMapID, opts)
                         }
                     end
                 elseif self:IsQuestEligibleForPlayer(qid, ctx, opts, activeLog) then
-                    local sx, sy, sName, sType = self:GetStarterInMap(qid, targetMapID, refX, refY)
+                    local sx, sy, sName, sType, sDropFrom = self:GetStarterInMap(qid, targetMapID, refX, refY)
                     if sx and sy then
                         local isBreadcrumb = self:IsOutOfZoneBreadcrumb(qid, targetMapID)
                         if isBreadcrumb then
@@ -1355,7 +1512,7 @@ function QuestData:ScanZone(targetMapID, opts)
                                 questID = qid,
                                 questLevel = qLevel,
                                 name = qName,
-                                sublabel = (sType == "item" and "Drop: " or "Accept from ") .. (sName or "Quest Giver"),
+                                sublabel = self:FormatPickupSublabel(sType, sName, sDropFrom),
                                 x = sx, y = sy,
                                 mapID = targetMapID,
                             }
@@ -1404,10 +1561,14 @@ function QuestData:ScanZone(targetMapID, opts)
     for i = 1, #secrets do
         local e = secrets[i]
         local collected = ZC.SecretsData:IsCollected(e)
-        local carrying = (not collected) and e.kind == "BOOK" and ZC.SecretsData:IsCarrying(e, activeLogForBooks)
-        if carrying then
+        local carrying = (not collected) and ZC.SecretsData:IsCarrying(e, activeLogForBooks)
+        if carrying and e.kind == "BOOK" then
             booksInBags = booksInBags + 1
             carryingBooks[#carryingBooks + 1] = e
+        end
+        if e.chain == "CSB" and ZC.SecretsData.IsCSBStopDone and ZC.SecretsData:IsCSBStopDone(e, activeLogForBooks, ctx.faction) then
+            collected = true
+            carrying = ZC.SecretsData:CSBNeedsOutbound(e, activeLogForBooks, ctx.faction)
         end
         result.stats.secretsTotal = result.stats.secretsTotal + 1
         if collected then
@@ -1438,6 +1599,62 @@ function QuestData:ScanZone(targetMapID, opts)
         end
     end
     result.booksInBags = booksInBags
+
+    -- Cozy Sleeping Bag: if this zone's object is done and the next click is elsewhere,
+    -- add an outbound stop the same way a carried book points at the librarian.
+    if opts.includeSecrets and ZC.SecretsData.GetCSBCurrentTarget then
+        local target = ZC.SecretsData:GetCSBCurrentTarget(activeLogForBooks, ctx.faction)
+        local dest = target and ZC.SecretsData:CSBEntryForStop(target.stop)
+        if dest and dest.mapID ~= targetMapID then
+            local already = false
+            for i = 1, #result.outboundStops do
+                if result.outboundStops[i].questID and target.questID and result.outboundStops[i].questID == target.questID then
+                    already = true
+                end
+            end
+            local zoneHasCSB = false
+            for i = 1, #secrets do
+                if secrets[i].chain == "CSB" then zoneHasCSB = true end
+            end
+            if zoneHasCSB and not already then
+                local destZone = self:GetZoneName(dest.mapID)
+                local verb = (target.action == "turnin") and "Turn in" or "Continue"
+                result.outboundStops[#result.outboundStops + 1] = {
+                    id = "csb_outbound_" .. dest.id,
+                    kind = "SECRET",
+                    isOutbound = true,
+                    secretEntry = dest,
+                    questID = target.questID,
+                    name = dest.name,
+                    destMapID = dest.mapID,
+                    destZoneName = destZone,
+                    sublabel = verb .. " [-> " .. destZone .. "]",
+                    x = dest.x, y = dest.y,
+                    mapID = dest.mapID,
+                }
+            end
+        elseif dest and dest.mapID == targetMapID and opts.includeSecrets then
+            -- Current chain click is in this zone: make sure that object is a local stop
+            -- even if an older pickup entry was marked done.
+            local present = false
+            for i = 1, #result.stops do
+                if result.stops[i].secretEntry and result.stops[i].secretEntry.id == dest.id then present = true end
+            end
+            if not present then
+                result.stops[#result.stops + 1] = {
+                    id = "secret_" .. dest.id,
+                    kind = "SECRET",
+                    secretEntry = dest,
+                    questID = target.questID,
+                    name = dest.name,
+                    sublabel = dest.subzone or "Zone Secret",
+                    notes = dest.notes,
+                    x = dest.x, y = dest.y,
+                    mapID = targetMapID,
+                }
+            end
+        end
+    end
 
     -- Books already picked up but not handed in -> remind via Outbound (faction librarian)
     if booksInBags > 0 and opts.includeSecrets then
@@ -1746,13 +1963,13 @@ function QuestData:ApplyPartySync(scan, peers, opts)
                             end
                         else
                             -- Peer hasn't picked it up: route to its pickup in this zone
-                            local sx, sy, sName, sType = self:GetStarterInMap(qid, targetMapID, refX, refY)
+                            local sx, sy, sName, sType, sDropFrom = self:GetStarterInMap(qid, targetMapID, refX, refY)
                             if sx and sy and not (opts.noBreadcrumbs and self:IsOutOfZoneBreadcrumb(qid, targetMapID)) then
                                 local st = {
                                     id = "party_pickup_q" .. qid, kind = "PICKUP", questID = qid,
                                     questLevel = _G.QuestDB.Get(qid, "questLevel") or 0,
                                     name = _G.QuestDB.Get(qid, "name") or ("Quest #" .. qid),
-                                    sublabel = (sType == "item" and "Drop: " or "Accept from ") .. (sName or "Quest Giver"),
+                                    sublabel = self:FormatPickupSublabel(sType, sName, sDropFrom),
                                     x = sx, y = sy, mapID = targetMapID, partyCatchUp = true,
                                 }
                                 TagStop(st, peer.display or peer.name)
