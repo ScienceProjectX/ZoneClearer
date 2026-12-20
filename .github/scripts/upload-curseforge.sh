@@ -94,7 +94,7 @@ METADATA="$(jq -nc \
   --arg display_name "${DISPLAY_NAME}" \
   --argjson game_versions "${GAME_VERSIONS_JSON}" \
   --arg slug "${QUESTIEDB_SLUG}" \
-  --arg project_id "${QUESTIEDB_PROJECT_ID}" \
+  --argjson project_id "${QUESTIEDB_PROJECT_ID}" \
   '{
     changelog: $changelog,
     changelogType: "markdown",
