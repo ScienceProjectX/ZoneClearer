@@ -1072,19 +1072,21 @@ function Sync.BroadcastState(zoneId, activeSet, completedSet, level, force, prog
         for _, m in ipairs(Sync.EncodeQuestProgress(seq, qid, objs)) do msgs[#msgs + 1] = m end
     end
     msgs[#msgs + 1] = "2|E|" .. seq
+    -- Always drop older queued state. A loot or turn-in must not wait behind
+    -- stale H/A/C/Q/E snapshots. Replacing those packets also keeps the queue
+    -- from growing, so this does not add sends. force still marks a ping reply.
+    local keep = {}
+    for _, it in ipairs(Sync.queue) do
+        if it.msg:sub(1, 4) == "2|R|" or it.msg:sub(1, 4) == "2|T|" or it.msg:sub(1, 3) == "2|P" then keep[#keep + 1] = it end
+    end
+    Sync.queue = keep
+    for i = #msgs, 1, -1 do Sync.Enqueue(msgs[i], true) end
     if force then
-        -- Drop older queued state chunks so the reply goes out promptly.
-        local keep = {}
-        for _, it in ipairs(Sync.queue) do
-            if it.msg:sub(1, 4) == "2|R|" or it.msg:sub(1, 4) == "2|T|" or it.msg:sub(1, 3) == "2|P" then keep[#keep + 1] = it end
-        end
-        Sync.queue = keep
-        for i = #msgs, 1, -1 do Sync.Enqueue(msgs[i], true) end
+        Log("TX state zone " .. tostring(zoneId) .. " (reply)")
     else
-        for _, m in ipairs(msgs) do Sync.Enqueue(m) end
+        Log("TX state zone " .. tostring(zoneId))
     end
     Sync.lastStateBroadcastAt = Now()
-    Log("TX state zone " .. tostring(zoneId) .. (force and " (reply)" or ""))
     return true
 end
 
@@ -1249,9 +1251,17 @@ function Sync.OnMessage(prefix, msg, channel, sender)
     end
     if kind == "Q" and parts[3] == peer.pendingSeq then
         peer.pendingProgress = peer.pendingProgress or {}
-        Sync.ParseQuestProgress(parts, peer.pendingProgress)
+        local qid = Sync.ParseQuestProgress(parts, peer.pendingProgress)
         peer.pendingHasProgress = true
-        return nil
+        -- Show loot counts as soon as they arrive. The panel used to keep the
+        -- previous fraction until the handshake end packet.
+        if qid then
+            peer.progress = peer.progress or {}
+            peer.progress[qid] = peer.pendingProgress[qid]
+            peer.hasProgress = true
+            peer.lastSeen = Now()
+        end
+        return "refresh"
     end
     if kind == "E" and parts[3] == peer.pendingSeq then
         peer.zone = peer.pendingZone
