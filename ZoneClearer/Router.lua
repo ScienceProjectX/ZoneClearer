@@ -193,16 +193,19 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
         end
     end
 
-    -- If the cheap route starts at a pickup while an objective is already nearby,
-    -- keep the pickup only when that full route is actually shorter.
+    -- If the cheap route starts at a pickup while an unfinished objective is
+    -- within 45 yards and closer than that pickup, start at the objective unless
+    -- the pickup-first route is shorter by at least 80 yards. A few yards of
+    -- savings must not send the player away from the objective they are standing at.
     if not lockedStopID and route[1] and route[1].kind == "PICKUP" then
         local nearObj, nearDist = nil, 45
         local px, py = startX or 50, startY or 50
+        local pickupDist = dist(px, py, route[1].x, route[1].y)
         for i = 1, n do
             local s = active[i]
             if s.kind == "OBJECTIVE" then
                 local d = dist(px, py, s.x, s.y)
-                if d <= nearDist then
+                if d <= nearDist and d < pickupDist then
                     nearDist = d
                     nearObj = s
                 end
@@ -218,7 +221,7 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
                 return total
             end
             local alt, altDeferred = self:Solve(uiMapID, rawStops, startX, startY, ignoredMap, nearObj.id, slotInfo)
-            if alt and alt[1] and alt[1].id == nearObj.id and yardsOf(alt) <= yardsOf(route) then
+            if alt and alt[1] and alt[1].id == nearObj.id and yardsOf(route) + 80 > yardsOf(alt) then
                 return alt, altDeferred
             end
         end

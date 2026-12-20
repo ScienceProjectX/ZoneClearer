@@ -132,12 +132,9 @@ local gannFree = ZC.Router:Solve(map, copyStops(gannStops), sx, sy, {}, nil, { c
 local gannFirst = ZC.Router:Solve(map, copyStops(gannStops), sx, sy, {}, "obj_q846a", { current = 20, max = 40 })
 local pickupFirst = ZC.Router:Solve(map, copyStops(gannStops), sx, sy, {}, "pickup_q857", { current = 20, max = 40 })
 eq(ZC.Router:DistanceYards(map, sx, sy, 48.70, 84.35) < 25, true, "Revenge of Gann objective is about 23 yards away")
-if routeYards(gannFirst, sx, sy) <= routeYards(pickupFirst, sx, sy) then
-    eq(gannFree[1].kind, "OBJECTIVE", "nearby Revenge of Gann goes first when that route is not longer")
-else
-    eq(gannFree[1].id, "pickup_q857", "pickup stays first only when that full route is shorter")
-    eq(routeYards(pickupFirst, sx, sy) + 1 < routeYards(gannFirst, sx, sy), true, "pickup-first route is the shorter full route")
-end
+eq(routeYards(pickupFirst, sx, sy) + 80 > routeYards(gannFirst, sx, sy), true, "pickup-first saves less than 80 yards")
+eq(gannFree[1].questID, 846, "from 48.5, 84.2 the first stop is a Revenge of Gann objective")
+eq(gannFree[1].kind, "OBJECTIVE", "from 48.5, 84.2 the first stop is not the Tear of the Moons pickup")
 
 -- A nearby objective whose route is shorter must be chosen ahead of a pickup.
 local shortGann = {

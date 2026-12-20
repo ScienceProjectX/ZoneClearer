@@ -267,5 +267,26 @@ ZC:Refresh()
 eq(topID(), "turnin_q98093", "held Revenge of Gann releases at the Field to Clear turn-in")
 eq(ZC.lastRoute[2] and (ZC.lastRoute[2].questID == 846 or ZC.lastRoute[2].questID == 857), true, "after releasing the hold the route goes to the keep")
 
+-- Standing at the Revenge of Gann objectives, a held Tear of the Moons pickup
+-- must not keep sending the player away for a few yards of route savings.
+stops = {
+    { id = "obj_q846a", kind = "OBJECTIVE", questID = 846, name = "Revenge of Gann", x = 48.70, y = 84.35 },
+    { id = "obj_q846b", kind = "OBJECTIVE", questID = 846, name = "Revenge of Gann", x = 48.70, y = 84.35 },
+    { id = "obj_q846c", kind = "OBJECTIVE", questID = 846, name = "Revenge of Gann", x = 48.70, y = 84.35 },
+    { id = "pickup_q857", kind = "PICKUP", questID = 857, name = "The Tear of the Moons", x = 49.0, y = 86.3 },
+    { id = "obj_q3513", kind = "OBJECTIVE", questID = 3513, name = "The Runed Scroll", x = 48.5, y = 69.5 },
+    { id = "pickup_q1740", kind = "PICKUP", questID = 1740, name = "The Orb of Soran'ruk", x = 49.31, y = 57.21 },
+    { id = "obj_q852", kind = "OBJECTIVE", questID = 852, name = "Hezrul Bloodmark", x = 46.04, y = 41.14 },
+    { id = "pickup_q1486", kind = "PICKUP", questID = 1486, name = "Deviate Hides", x = 45.99, y = 35.66 },
+    { id = "pickup_q4021", kind = "PICKUP", questID = 4021, name = "Counterattack!", x = 45.34, y = 28.41 },
+    { id = "obj_q862", kind = "OBJECTIVE", questID = 862, name = "Dig Rat Stew", x = 48.73, y = 83.85 },
+    { id = "pickup_q924", kind = "PICKUP", questID = 924, name = "The Demon Seed", x = 62.34, y = 20.07 },
+}
+player.x, player.y = 48.5, 84.2
+ZC.lockedTopID = "pickup_q857"
+ZC:Refresh()
+eq(ZC.lastRoute[1] and ZC.lastRoute[1].questID, 846, "held Tear of the Moons pickup yields to the nearby Revenge of Gann objective")
+eq(ZC.lastRoute[1] and ZC.lastRoute[1].kind, "OBJECTIVE", "held pickup does not stay first at the Revenge of Gann objectives")
+
 print(string.format("hold_top_stop_test: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

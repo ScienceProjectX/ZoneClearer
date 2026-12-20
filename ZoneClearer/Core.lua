@@ -163,6 +163,7 @@ function ZC:Refresh()
     local route, deferred = self.Router:Solve(targetMapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, lockID, scan.slotInfo)
     if not self.pinnedStopID then
         route = self:KeepTopWithinMargin(targetMapID, scan, route, startX, startY, prevTopID)
+        route = self:PreferNearbyObjective(targetMapID, scan, route, startX, startY)
         local locked
         route, locked = self:LockPartyRoute(scan, route)
         scan.routeLockedBy = locked
@@ -646,6 +647,40 @@ function ZC:KeepTopWithinMargin(mapID, scan, route, startX, startY, prevTopID)
     end
     -- Two nearby stops: keep the current top so ordinary movement does not flicker.
     return alt
+end
+
+-- A held pickup must not keep sending the player away from an unfinished
+-- objective they are already standing at, unless that pickup route is shorter
+-- by at least SWITCH_CLOSER_YARDS.
+function ZC:PreferNearbyObjective(mapID, scan, route, startX, startY)
+    if not route or not route[1] or route[1].kind ~= "PICKUP" then return route end
+    local pickupDist = self.Router:DistanceYards(mapID, startX, startY, route[1].x, route[1].y)
+    local nearObj, nearDist = nil, 45
+    for i = 1, #(scan.stops or {}) do
+        local s = scan.stops[i]
+        if s.kind == "OBJECTIVE" and type(s.x) == "number" and type(s.y) == "number" then
+            local d = self.Router:DistanceYards(mapID, startX, startY, s.x, s.y)
+            if d <= nearDist and d < pickupDist then
+                nearDist = d
+                nearObj = s
+            end
+        end
+    end
+    if not nearObj then return route end
+    local alt = self.Router:Solve(mapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, nearObj.id, scan.slotInfo)
+    if not alt or not alt[1] or alt[1].id ~= nearObj.id then return route end
+    local function yards(r)
+        local total, cx, cy = 0, startX or 50, startY or 50
+        for i = 1, #r do
+            total = total + self.Router:DistanceYards(mapID, cx, cy, r[i].x, r[i].y)
+            cx, cy = r[i].x, r[i].y
+        end
+        return total
+    end
+    if yards(route) + (self.SWITCH_CLOSER_YARDS or 80) > yards(alt) then
+        return alt
+    end
+    return route
 end
 
 -- Called after routing. Leader broadcasts ordered stops; followers adopt the leader's order.
