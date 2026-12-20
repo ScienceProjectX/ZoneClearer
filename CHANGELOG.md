@@ -2,6 +2,10 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.21
+- When local stops are cleared and outbound quests remain, the Zone Cleared title and next-zone buttons no longer overlap the Outbound / Leaving Zone header. The flight hint, if shown, and the outbound section sit below the cleared panel.
+- The tracker height includes the cleared panel plus any outbound section under it, so Refresh and Restore Skipped stay below the content.
+
 ## v1.7.20
 - After a quest turn-in, the other synced party member sees that completion in about a second. The completed list is applied as soon as it arrives, and the handshake end is sent before objective-count packets.
 - Inviting someone to the party establishes sync in about a second or two. The first snapshot no longer waits behind one progress packet per logged quest, and a handshake is retried until the peer's zone is committed.
