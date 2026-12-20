@@ -749,6 +749,38 @@ local function ObjectiveCounts(raw, text)
     return fulfilled, required
 end
 
+-- v1.7.12: one arrow line per unfinished objective, with 4/7 when counts exist.
+function QuestData:FormatArrowObjectiveLine(obj)
+    if type(obj) ~= "table" then return nil end
+    local text = type(obj.text) == "string" and obj.text or "Objective"
+    local name = text:gsub("^%s*%d+%s*/%s*%d+%s*", "")
+    name = name:gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then name = text end
+    local fulfilled = tonumber(obj.numFulfilled)
+    local required = tonumber(obj.numRequired)
+    if fulfilled and required and required > 0 then
+        return string.format("%s (%d/%d)", name, math.floor(fulfilled), math.floor(required))
+    end
+    return name
+end
+
+function QuestData:GetUnfinishedObjectiveLines(questID)
+    local qid = tonumber(questID)
+    if not qid then return nil end
+    local log = self:GetActiveQuestLog()
+    local q = log and (log[qid] or log[tostring(qid)])
+    if not q or type(q.objectives) ~= "table" then return nil end
+    local lines = {}
+    for i = 1, #q.objectives do
+        local obj = q.objectives[i]
+        if obj and not obj.finished then
+            local line = self:FormatArrowObjectiveLine(obj)
+            if line then lines[#lines + 1] = line end
+        end
+    end
+    return lines
+end
+
 function QuestData:GetActiveQuestLog()
     local active = {}
     if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then

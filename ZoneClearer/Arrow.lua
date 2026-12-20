@@ -71,7 +71,11 @@ function Arrow:Create()
         if not Arrow.currentStop then return end
         GameTooltip:SetOwner(selfFrame, "ANCHOR_BOTTOM")
         GameTooltip:AddLine(Arrow.currentStop.name or "Waypoint", 1, 0.82, 0)
-        if Arrow.currentStop.sublabel then
+        if Arrow.objectiveLines and #Arrow.objectiveLines > 1 then
+            for i = 1, #Arrow.objectiveLines do
+                GameTooltip:AddLine(Arrow.objectiveLines[i], 0.95, 0.92, 0.82, true)
+            end
+        elseif Arrow.currentStop.sublabel then
             GameTooltip:AddLine(Arrow.currentStop.sublabel, 0.95, 0.92, 0.82, true)
         end
         if Arrow.currentStop.notes then
@@ -160,6 +164,16 @@ function Arrow:Create()
     subText:SetWordWrap(false)
     self.subText = subText
 
+    -- v1.7.12: extra unfinished objectives, one per line under the first objective.
+    self.objLines = {}
+    for i = 1, 5 do
+        local line = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        line:SetJustifyH("LEFT")
+        line:SetWordWrap(false)
+        line:Hide()
+        self.objLines[i] = line
+    end
+
     local distText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     distText:SetPoint("TOPLEFT", subText, "BOTTOMLEFT", 0, -3)
     distText:SetPoint("RIGHT", f, "RIGHT", -8, 0)
@@ -226,10 +240,55 @@ function Arrow:SetTarget(stop)
         title = title .. " |cFF40EE55(Nearby!)|r"
     end
     self.titleText:SetText(title)
-    self.subText:SetText(stop.sublabel or (self.BADGES[stop.kind] or ""))
+    self:SetObjectiveLines(stop)
     self.frame:Show()
     self:UpdateNavigation()
     self:UpdateTimer()
+end
+
+-- Keep the same target stop. When that quest still has more than one unfinished
+-- objective, list each one on its own line and grow the box downward.
+function Arrow:SetObjectiveLines(stop)
+    local lines = nil
+    if stop and stop.kind == "OBJECTIVE" and stop.questID and not stop.secretEntry
+        and ZC.QuestData and ZC.QuestData.GetUnfinishedObjectiveLines then
+        local ok, got = pcall(ZC.QuestData.GetUnfinishedObjectiveLines, ZC.QuestData, stop.questID)
+        if ok then lines = got end
+    end
+    local extra = 0
+    if type(lines) == "table" and #lines > 1 then
+        self.subText:SetText(lines[1])
+        local anchor = self.subText
+        for i = 2, #lines do
+            local fs = self.objLines[i - 1]
+            if fs then
+                fs:ClearAllPoints()
+                fs:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+                fs:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
+                fs:SetText(lines[i])
+                fs:Show()
+                anchor = fs
+                extra = extra + 1
+            end
+        end
+        for i = extra + 1, #(self.objLines or {}) do
+            self.objLines[i]:Hide()
+        end
+        self.distText:ClearAllPoints()
+        self.distText:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -3)
+        self.distText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
+    else
+        self.subText:SetText((stop and stop.sublabel) or (stop and self.BADGES[stop.kind]) or "")
+        for i = 1, #(self.objLines or {}) do
+            self.objLines[i]:Hide()
+        end
+        self.distText:ClearAllPoints()
+        self.distText:SetPoint("TOPLEFT", self.subText, "BOTTOMLEFT", 0, -3)
+        self.distText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
+    end
+    self.extraObjectiveCount = extra
+    self.objectiveLines = (type(lines) == "table" and #lines > 1) and lines or nil
+    self:LayoutLines()
 end
 
 -- v1.6.0: inside the objective area?
@@ -544,6 +603,8 @@ function Arrow:LayoutLines()
     end
     self.hintText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
     local h = 70
+    local extra = tonumber(self.extraObjectiveCount) or 0
+    if extra > 0 then h = h + extra * 13 end
     if hintShown then h = h + 14 end
     if timerShown then h = h + self.TIMER_LINE_HEIGHT end
     self.frame:SetHeight(h)

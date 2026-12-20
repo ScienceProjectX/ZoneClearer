@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.12
+- When the quest the arrow is heading to has more than one unfinished objective, the arrow box grows downward and lists each unfinished objective on its own line, with progress such as `4/7` when it is known.
+- Finished objectives are left out. If only one objective is unfinished, the arrow box keeps its current single-objective label.
+- The arrow still points at the same stop it chooses now. This is a label change only.
+
 ## v1.7.11
 - The Party Progress box shows the quest the tracking arrow is currently heading to, and lists every synced party member with a clear status for that step.
 - A member who has not picked the quest up and has not completed it shows Needs quest. Active progress uses a fraction such as `3/8 collected` when counts are known, or in progress when counts are unknown. A finished member shows Complete.
