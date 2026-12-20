@@ -1314,7 +1314,7 @@ function QuestData:ScanZone(targetMapID, opts)
     if not targetMapID then return result end
 
     local ctx = self:GetPlayerContext()
-    local activeLogForBooks = self:IsQuestieDBReady() and self:GetActiveQuestLog() or {}
+    local activeLogForBooks = self:GetActiveQuestLog() or {}
     local curMap, px, py = self:GetPlayerPosOnMap(targetMapID)
     local refX, refY = (curMap == targetMapID and px) or 50, (curMap == targetMapID and py) or 50
 
@@ -1522,10 +1522,14 @@ function QuestData:ScanZone(targetMapID, opts)
     for i = 1, #secrets do
         local e = secrets[i]
         local collected = ZC.SecretsData:IsCollected(e)
-        local carrying = (not collected) and e.kind == "BOOK" and ZC.SecretsData:IsCarrying(e, activeLogForBooks)
-        if carrying then
+        local carrying = (not collected) and ZC.SecretsData:IsCarrying(e, activeLogForBooks)
+        if carrying and e.kind == "BOOK" then
             booksInBags = booksInBags + 1
             carryingBooks[#carryingBooks + 1] = e
+        end
+        if e.chain == "CSB" and ZC.SecretsData.IsCSBStopDone and ZC.SecretsData:IsCSBStopDone(e, activeLogForBooks, ctx.faction) then
+            collected = true
+            carrying = ZC.SecretsData:CSBNeedsOutbound(e, activeLogForBooks, ctx.faction)
         end
         result.stats.secretsTotal = result.stats.secretsTotal + 1
         if collected then
@@ -1556,6 +1560,62 @@ function QuestData:ScanZone(targetMapID, opts)
         end
     end
     result.booksInBags = booksInBags
+
+    -- Cozy Sleeping Bag: if this zone's object is done and the next click is elsewhere,
+    -- add an outbound stop the same way a carried book points at the librarian.
+    if opts.includeSecrets and ZC.SecretsData.GetCSBCurrentTarget then
+        local target = ZC.SecretsData:GetCSBCurrentTarget(activeLogForBooks, ctx.faction)
+        local dest = target and ZC.SecretsData:CSBEntryForStop(target.stop)
+        if dest and dest.mapID ~= targetMapID then
+            local already = false
+            for i = 1, #result.outboundStops do
+                if result.outboundStops[i].questID and target.questID and result.outboundStops[i].questID == target.questID then
+                    already = true
+                end
+            end
+            local zoneHasCSB = false
+            for i = 1, #secrets do
+                if secrets[i].chain == "CSB" then zoneHasCSB = true end
+            end
+            if zoneHasCSB and not already then
+                local destZone = self:GetZoneName(dest.mapID)
+                local verb = (target.action == "turnin") and "Turn in" or "Continue"
+                result.outboundStops[#result.outboundStops + 1] = {
+                    id = "csb_outbound_" .. dest.id,
+                    kind = "SECRET",
+                    isOutbound = true,
+                    secretEntry = dest,
+                    questID = target.questID,
+                    name = dest.name,
+                    destMapID = dest.mapID,
+                    destZoneName = destZone,
+                    sublabel = verb .. " [-> " .. destZone .. "]",
+                    x = dest.x, y = dest.y,
+                    mapID = dest.mapID,
+                }
+            end
+        elseif dest and dest.mapID == targetMapID and opts.includeSecrets then
+            -- Current chain click is in this zone: make sure that object is a local stop
+            -- even if an older pickup entry was marked done.
+            local present = false
+            for i = 1, #result.stops do
+                if result.stops[i].secretEntry and result.stops[i].secretEntry.id == dest.id then present = true end
+            end
+            if not present then
+                result.stops[#result.stops + 1] = {
+                    id = "secret_" .. dest.id,
+                    kind = "SECRET",
+                    secretEntry = dest,
+                    questID = target.questID,
+                    name = dest.name,
+                    sublabel = dest.subzone or "Zone Secret",
+                    notes = dest.notes,
+                    x = dest.x, y = dest.y,
+                    mapID = targetMapID,
+                }
+            end
+        end
+    end
 
     -- Books already picked up but not handed in -> remind via Outbound (faction librarian)
     if booksInBags > 0 and opts.includeSecrets then

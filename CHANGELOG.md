@@ -9,6 +9,7 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 - The current top stop stays unless it is completed, skipped, pinned elsewhere, or another stop is at least 80 yards closer and keeping the current stop would make the remaining route more than 90 yards longer.
 - The route still recalculates about once a second, and still recalculates immediately on quest pickup, turn-in, and abandon.
 - The Party Progress box now shows only the quest the tracking arrow is currently heading to, with one line per party member. It hides when the arrow is on a secret, book, or other non-quest stop, and when nobody in the party has differing progress on that quest. The multi-quest list and "+N more" line are gone.
+- Cozy Sleeping Bag stops now follow the quest chain. If Horde quest 79007, "... and that note you found", is already in the log, the Barrens Burned-Out Remains stop is no longer offered as a pickup. The route points at the current chain object instead, including an outbound stop to Westfall when that is the next click. Later steps use Stepping Stones 79192, Scramble 79980, Wet Job 79974, Eagle's Fist 79975, and This Must Be the Place 79976. Alliance quest 79008 uses the same chain with the Westfall and Barrens starts reversed.
 
 ## v1.7.9
 - When you are in a party and Sync Group is on, a Party Progress box appears directly under the tracker.

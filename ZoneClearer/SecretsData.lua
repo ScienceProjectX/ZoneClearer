@@ -82,9 +82,15 @@ SecretsData.ENTRIES = {
     -- VERIFIED WOW: FOREVER ZONE SECRETS
     -------------------------------------------------------------------------
     -- Cozy Sleeping Bag Secret Chain (+3% XP buff + 12-slot bag + Student Fodder)
-    { id = "secret_csb_barrens", kind = "SECRET", mapID = 1413, x = 46.0, y = 74.0, name = "Cozy Sleeping Bag: Burned-Out Remains", subzone = "South of Camp Taurajo", faction = "ALL", minLevel = 14, notes = "Secret chain step (Horde start / Alliance step 2). Click the Burned-Out Remains by the burnt tower." },
-    { id = "secret_csb_westfall", kind = "SECRET", mapID = 1436, x = 37.0, y = 50.0, name = "Cozy Sleeping Bag: Nailed Plank", subzone = "Alexston Farmstead", faction = "ALL", minLevel = 14, notes = "Secret chain step (Alliance start / Horde step 2). Click the Nailed Plank." },
-    { id = "secret_csb_lochmodan", kind = "SECRET", mapID = 1432, x = 49.0, y = 12.0, name = "Cozy Sleeping Bag: Carved Figurine", subzone = "Stonewrought Dam", faction = "ALL", minLevel = 14, notes = "Secret chain step 4 (Wet Job). Click the Carved Figurine on Stonewrought Dam." },
+    -- Horde starts 79007 at the Barrens remains and turns it in at the Westfall remains.
+    -- Alliance starts 79008 at the Westfall remains and turns it in at the Barrens remains.
+    -- Stepping Stones 79192 starts at the Nailed Plank beside the turn-in remains.
+    { id = "secret_csb_barrens", chain = "CSB", csbStop = "barrens", kind = "SECRET", mapID = 1413, x = 46.0, y = 74.0, name = "Cozy Sleeping Bag: Burned-Out Remains", subzone = "South of Camp Taurajo", faction = "ALL", minLevel = 14, notes = "Horde: click the Burned-Out Remains to start ... and that note you found (79007). Alliance: turn in 79008 here, then click the nearby Nailed Plank for Stepping Stones (79192)." },
+    { id = "secret_csb_westfall", chain = "CSB", csbStop = "westfall", kind = "SECRET", mapID = 1436, x = 37.0, y = 50.0, name = "Cozy Sleeping Bag: Westfall Remains", subzone = "Alexston Farmstead", faction = "ALL", minLevel = 14, notes = "Alliance: click the Burned-Out Remains to start ... and that note you found (79008). Horde: turn in 79007 here, then click the nearby Nailed Plank for Stepping Stones (79192)." },
+    { id = "secret_csb_stonetalon_litter", chain = "CSB", csbStop = "stonetalon_litter", kind = "SECRET", mapID = 1442, x = 40.6, y = 52.4, name = "Cozy Sleeping Bag: Pocket Litter", subzone = "Abandoned camp northeast of Sun Rock Retreat", faction = "ALL", minLevel = 14, notes = "Turn in Stepping Stones (79192) and accept Scramble (79980) from the Pocket Litter." },
+    { id = "secret_csb_stonetalon_dirt", chain = "CSB", csbStop = "stonetalon_dirt", kind = "SECRET", mapID = 1442, x = 39.6, y = 49.9, name = "Cozy Sleeping Bag: Mound of Dirt", subzone = "Ledge north of the abandoned camp", faction = "ALL", minLevel = 14, notes = "Turn in Scramble (79980) and accept Wet Job (79974) from the Mound of Dirt." },
+    { id = "secret_csb_lochmodan", chain = "CSB", csbStop = "lochmodan", kind = "SECRET", mapID = 1432, x = 49.0, y = 12.0, name = "Cozy Sleeping Bag: Carved Figurine", subzone = "Stonewrought Dam", faction = "ALL", minLevel = 14, notes = "Turn in Wet Job (79974) and accept Eagle's Fist (79975) from the Carved Figurine." },
+    { id = "secret_csb_arathi", chain = "CSB", csbStop = "arathi", kind = "SECRET", mapID = 1417, x = 22.5, y = 24.2, name = "Cozy Sleeping Bag: Messenger Bag", subzone = "Thoradin's Wall", faction = "ALL", minLevel = 14, notes = "Turn in Eagle's Fist (79975) at the Messenger Bag, then open the Hastily Rolled-Up Satchel for This Must Be the Place (79976)." },
 
     -- The Dawn Waker Secret Chain (Zephras Isle / Darkshore / Ashenvale)
     { id = "secret_dw_ring", kind = "SECRET", mapID = 2521, x = 41.7, y = 23.4, name = "Dawn Waker: Ancient Heirloom Ring", subzone = "Zephras Isle (Top Floor)", faction = "ALL", minLevel = 10, notes = "Part 1 of the Dawn Waker secret chain on Zephras Isle." },
@@ -344,13 +350,185 @@ function SecretsData:IsCollected(entry)
         local ok, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, entry.questID)
         if ok and done then return true end
     end
+    -- v1.7.10: a Cozy Sleeping Bag stop is done once its start quest is in the log
+    -- or the chain has moved past that object. These entries had no questID, so an
+    -- accepted quest such as Horde 79007 left secret_csb_barrens on the route.
+    if entry.chain == "CSB" and self:IsCSBStopDone(entry) then
+        return true
+    end
     return false
 end
 
 -- "carrying": the book quest is in the quest log (book picked up, not yet handed in).
+-- For the sleeping-bag chain, carrying means this zone's object is done and the next
+-- click is in another zone.
 function SecretsData:IsCarrying(entry, activeLog)
-    if not entry or not entry.questID or type(activeLog) ~= "table" then return false end
+    if not entry then return false end
+    if entry.chain == "CSB" then
+        return self:IsCSBStopDone(entry, activeLog) and self:CSBNeedsOutbound(entry, activeLog)
+    end
+    if not entry.questID or type(activeLog) ~= "table" then return false end
     return activeLog[entry.questID] ~= nil
+end
+
+SecretsData.CSB_QUESTS = {
+    hordeStart = 79007,      -- ... and that note you found
+    allianceStart = 79008,
+    stepping = 79192,        -- Stepping Stones
+    scramble = 79980,        -- Scramble
+    wetJob = 79974,          -- Wet Job
+    eagle = 79975,           -- Eagle's Fist
+    place = 79976,           -- This Must Be the Place
+}
+
+function SecretsData:CSBActiveLog(activeLog)
+    if type(activeLog) == "table" then return activeLog end
+    if ZC.QuestData and ZC.QuestData.GetActiveQuestLog then
+        local ok, log = pcall(ZC.QuestData.GetActiveQuestLog, ZC.QuestData)
+        if ok and type(log) == "table" then return log end
+    end
+    return {}
+end
+
+function SecretsData:CSBFaction(faction)
+    if faction == "Alliance" or faction == "Horde" then return faction end
+    if UnitFactionGroup then
+        local ok, f = pcall(UnitFactionGroup, "player")
+        if ok and (f == "Alliance" or f == "Horde") then return f end
+    end
+    return "Horde"
+end
+
+function SecretsData:CSBQuestFlagged(qid)
+    if not qid or not C_QuestLog or not C_QuestLog.IsQuestFlaggedCompleted then return false end
+    local ok, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, qid)
+    return ok and done and true or false
+end
+
+function SecretsData:CSBQuestInLog(qid, activeLog)
+    if not qid or type(activeLog) ~= "table" then return false end
+    return activeLog[qid] ~= nil or activeLog[tostring(qid)] ~= nil
+end
+
+function SecretsData:CSBOrder(faction)
+    local startQ = (faction == "Alliance") and self.CSB_QUESTS.allianceStart or self.CSB_QUESTS.hordeStart
+    return { startQ, self.CSB_QUESTS.stepping, self.CSB_QUESTS.scramble, self.CSB_QUESTS.wetJob, self.CSB_QUESTS.eagle, self.CSB_QUESTS.place }
+end
+
+-- A chain quest counts as finished if it is flagged, or if any later chain quest
+-- is already in the log or flagged.
+function SecretsData:CSBQuestDone(qid, activeLog, faction)
+    activeLog = self:CSBActiveLog(activeLog)
+    faction = self:CSBFaction(faction)
+    local order = self:CSBOrder(faction)
+    local seen = false
+    for i = 1, #order do
+        if order[i] == qid then seen = true end
+        if seen and order[i] ~= qid then
+            if self:CSBQuestInLog(order[i], activeLog) or self:CSBQuestFlagged(order[i]) then
+                return true
+            end
+        end
+    end
+    return self:CSBQuestFlagged(qid)
+end
+
+-- Next object the player should click for the sleeping-bag chain.
+function SecretsData:GetCSBCurrentTarget(activeLog, faction)
+    activeLog = self:CSBActiveLog(activeLog)
+    faction = self:CSBFaction(faction)
+    local Q = self.CSB_QUESTS
+    local startQ = (faction == "Alliance") and Q.allianceStart or Q.hordeStart
+    local startStop = (faction == "Alliance") and "westfall" or "barrens"
+    local turnStop = (faction == "Alliance") and "barrens" or "westfall"
+
+    if not self:CSBQuestDone(startQ, activeLog, faction) then
+        if self:CSBQuestInLog(startQ, activeLog) then
+            return { stop = turnStop, questID = startQ, action = "turnin" }
+        end
+        return { stop = startStop, questID = startQ, action = "pickup" }
+    end
+    if not self:CSBQuestDone(Q.stepping, activeLog, faction) then
+        if self:CSBQuestInLog(Q.stepping, activeLog) then
+            return { stop = "stonetalon_litter", questID = Q.stepping, action = "turnin" }
+        end
+        return { stop = turnStop, questID = Q.stepping, action = "pickup" }
+    end
+    if not self:CSBQuestDone(Q.scramble, activeLog, faction) then
+        if self:CSBQuestInLog(Q.scramble, activeLog) then
+            return { stop = "stonetalon_dirt", questID = Q.scramble, action = "turnin" }
+        end
+        return { stop = "stonetalon_litter", questID = Q.scramble, action = "pickup" }
+    end
+    if not self:CSBQuestDone(Q.wetJob, activeLog, faction) then
+        if self:CSBQuestInLog(Q.wetJob, activeLog) then
+            return { stop = "lochmodan", questID = Q.wetJob, action = "turnin" }
+        end
+        return { stop = "stonetalon_dirt", questID = Q.wetJob, action = "pickup" }
+    end
+    if not self:CSBQuestDone(Q.eagle, activeLog, faction) then
+        if self:CSBQuestInLog(Q.eagle, activeLog) then
+            return { stop = "arathi", questID = Q.eagle, action = "turnin" }
+        end
+        return { stop = "lochmodan", questID = Q.eagle, action = "pickup" }
+    end
+    if not self:CSBQuestDone(Q.place, activeLog, faction) then
+        return { stop = "arathi", questID = Q.place, action = self:CSBQuestInLog(Q.place, activeLog) and "turnin" or "pickup" }
+    end
+    return nil
+end
+
+function SecretsData:CSBEntryForStop(stopKey)
+    if not stopKey then return nil end
+    for i = 1, #self.ENTRIES do
+        local e = self.ENTRIES[i]
+        if e.chain == "CSB" and e.csbStop == stopKey then return e end
+    end
+    return nil
+end
+
+function SecretsData:IsCSBStopDone(entry, activeLog, faction)
+    if not entry or entry.chain ~= "CSB" then return false end
+    local target = self:GetCSBCurrentTarget(activeLog, faction)
+    if not target then return true end
+    -- Past this object once the current click is a later stop. The same object can
+    -- still be current for a turn-in or the next pickup (Barrens remains, then plank).
+    local order = { barrens = 1, westfall = 1, stonetalon_litter = 2, stonetalon_dirt = 3, lochmodan = 4, arathi = 5 }
+    -- Faction start/turn-in order: Horde barrens then westfall; Alliance westfall then barrens.
+    faction = self:CSBFaction(faction)
+    if faction == "Alliance" then
+        order.westfall, order.barrens = 1, 2
+    else
+        order.barrens, order.westfall = 1, 2
+    end
+    local here = order[entry.csbStop]
+    local now = order[target.stop]
+    if not here or not now then return false end
+    return here < now
+end
+
+function SecretsData:CSBNeedsOutbound(entry, activeLog, faction)
+    if not entry or entry.chain ~= "CSB" then return false end
+    local target = self:GetCSBCurrentTarget(activeLog, faction)
+    if not target then return false end
+    local dest = self:CSBEntryForStop(target.stop)
+    return dest and dest.mapID ~= entry.mapID
+end
+
+function SecretsData:GetCSBOutbound(entry, activeLog, faction)
+    if not self:CSBNeedsOutbound(entry, activeLog, faction) then return nil end
+    local target = self:GetCSBCurrentTarget(activeLog, faction)
+    local dest = target and self:CSBEntryForStop(target.stop)
+    if not dest then return nil end
+    return {
+        entry = dest,
+        questID = target.questID,
+        action = target.action,
+        mapID = dest.mapID,
+        x = dest.x,
+        y = dest.y,
+        name = dest.name,
+    }
 end
 
 function SecretsData:SetCollected(entry, val)
