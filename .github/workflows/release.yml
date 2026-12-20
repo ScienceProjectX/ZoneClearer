@@ -1,0 +1,170 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  pull_request:
+    paths:
+      - "ZoneClearer/**"
+      - "CHANGELOG.md"
+      - ".github/workflows/release.yml"
+      - ".github/scripts/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CF_PROJECT_ID: "1888239"
+
+jobs:
+  package:
+    name: Package addon zips
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: meta
+        run: |
+          set -euo pipefail
+          TOC_VERSION="$(sed -n 's/^## Version:[[:space:]]*//p' ZoneClearer/ZoneClearer.toc | head -n1 | tr -d '\r')"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Tag '${TAG}' is not a version tag like v1.7.7." >&2
+              exit 1
+            fi
+            VERSION="${TAG#v}"
+            if [[ "${TOC_VERSION}" != "${VERSION}" ]]; then
+              echo "Tag ${TAG} does not match TOC Version ${TOC_VERSION}." >&2
+              exit 1
+            fi
+          else
+            TAG=""
+            VERSION="${TOC_VERSION}"
+          fi
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "Packaging ZoneClearer ${VERSION}"
+
+      - name: Build and verify release zips
+        run: |
+          set -euo pipefail
+          bash .github/scripts/package-addon.sh dist "${{ steps.meta.outputs.version }}"
+          echo "Forever zip contents:"
+          zipinfo -1 "dist/ZoneClearer-v${{ steps.meta.outputs.version }}-forever.zip"
+          echo "Plain zip contents:"
+          zipinfo -1 "dist/ZoneClearer-v${{ steps.meta.outputs.version }}.zip"
+
+      - name: Extract changelog for this version
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if bash .github/scripts/extract-changelog.sh "${{ steps.meta.outputs.version }}" > dist/changelog.md; then
+            echo "Using CHANGELOG.md notes for ${{ steps.meta.outputs.version }}."
+          else
+            echo "ZoneClearer v${{ steps.meta.outputs.version }}" > dist/changelog.md
+            echo "CHANGELOG.md had no section for this version; using a short fallback note."
+          fi
+          {
+            echo "ZoneClearer v${{ steps.meta.outputs.version }}"
+            echo
+            cat dist/changelog.md
+          } > dist/release-notes.md
+
+      - name: Upload packaging artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: zoneclearer-release-zips
+          path: dist/
+          if-no-files-found: error
+
+  github-release:
+    name: Publish GitHub release
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download packaging artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: zoneclearer-release-zips
+          path: dist
+
+      - name: Create or update GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.package.outputs.tag }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          FOREVER_ZIP="dist/ZoneClearer-v${VERSION}-forever.zip"
+          PLAIN_ZIP="dist/ZoneClearer-v${VERSION}.zip"
+          test -f "${FOREVER_ZIP}"
+          test -f "${PLAIN_ZIP}"
+
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "GitHub release ${TAG} already exists; updating notes and assets."
+            gh release edit "${TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "ZoneClearer ${TAG}" \
+              --notes-file dist/release-notes.md
+            gh release upload "${TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --clobber \
+              "${FOREVER_ZIP}" \
+              "${PLAIN_ZIP}"
+          else
+            echo "Creating GitHub release ${TAG}."
+            gh release create "${TAG}" \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "ZoneClearer ${TAG}" \
+              --notes-file dist/release-notes.md \
+              "${FOREVER_ZIP}" \
+              "${PLAIN_ZIP}"
+          fi
+
+          echo "GitHub release assets:"
+          gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name'
+
+  curseforge:
+    name: Upload to CurseForge
+    if: github.ref_type == 'tag'
+    needs:
+      - package
+      - github-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Download packaging artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: zoneclearer-release-zips
+          path: dist
+
+      - name: Upload Forever zip to CurseForge
+        env:
+          CF_API_KEY: ${{ secrets.CF_API_KEY }}
+          CF_PROJECT_ID: ${{ env.CF_PROJECT_ID }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CF_API_KEY}" ]]; then
+            echo "::warning::CF_API_KEY is not set. Skipping CurseForge upload. The GitHub release was still published with both zip assets."
+            echo "Add the repository secret CF_API_KEY to enable CurseForge uploads on later tags."
+            exit 0
+          fi
+
+          ZIP_PATH="dist/ZoneClearer-v${VERSION}-forever.zip"
+          test -f "${ZIP_PATH}"
+          bash .github/scripts/upload-curseforge.sh "${ZIP_PATH}" "${VERSION}" dist/changelog.md
