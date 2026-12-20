@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.23
+- A quest that is ready for turn-in is no longer routed to an objective of that quest. The Longwalkers, after the escort out of Palemane Rock, now leaves the local route and is listed as a Thunder Bluff turn-in.
+- If that turn-in is in the current zone, the arrow and route go to the turn-in. Outbound turn-ins still stay off the arrow until the current zone is cleared.
+- A counted objective that still shows partial progress, such as `3/8`, continues to override a complete flag, so an unfinished quest is not sent to its turn-in.
+
 ## v1.7.22
 - While you are inside the tracked objective's drop area, the arrow becomes the green orb even when you are farther than 45 yards from every recorded spawn. The old check only counted a player as in area near the stop or near one spawn, so standing inside a wide drop area still showed the directional arrow.
 - Single-point stops, including books and secrets, still use the 35-yard in-area distance.
