@@ -2,6 +2,14 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.6
+- The route is fully recalculated from your current position whenever you pick up, turn in, or abandon a quest, and the best first stop is chosen again.
+- A synced party member's completed state update also triggers a full recalculation.
+- While playing, the route is recomputed about once a second from your current position. The previous top stop is no longer held just because it was the last one chosen.
+- To avoid the arrow flickering between two nearly equal stops, the current top stop is kept only if it is still a routed stop and keeping it first makes the remaining route at most 40 yards longer. A quest change skips this margin.
+- A stop you pinned by left-clicking it stays first.
+- If a refresh is already scheduled, a later quest change now gets its own follow-up refresh, and a scheduled refresh that never runs is retried after about a second.
+
 ## v1.7.5
 
 - Added a timer line under the distance line on the tracking arrow. It shows the time left on active timed quests and on timed quest items in your bags, with the quest or item name.

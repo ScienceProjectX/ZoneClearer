@@ -155,10 +155,14 @@ function ZC:Refresh()
             end
         end
     end
-    local followerLock = self.partyPeersInZone and self.partyRouteLeader and self.Sync and self.partyRouteLeader ~= self.Sync.MyName()
-    local lockID = self.pinnedStopID or (not followerLock and self.lockedTopID) or nil
+    -- v1.7.6: the previous top stop is no longer forced first. Every refresh solves freely from the
+    -- player's current position; only a manual pin is forced first. The previous top is kept only by
+    -- the small anti-flicker margin below (see KeepTopWithinMargin).
+    local prevTopID = self.lockedTopID
+    local lockID = self.pinnedStopID or nil
     local route, deferred = self.Router:Solve(targetMapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, lockID, scan.slotInfo)
     if not self.pinnedStopID then
+        route = self:KeepTopWithinMargin(targetMapID, scan, route, startX, startY, prevTopID)
         local locked
         route, locked = self:LockPartyRoute(scan, route)
         scan.routeLockedBy = locked
@@ -211,13 +215,46 @@ end
 
 -- Debounced refresh scheduler
 local refreshPending = false
-local function ScheduleRefresh(delay)
-    if refreshPending then return end
+local refreshAgain = false
+local refreshSeq = 0
+local function RunScheduledRefresh()
+    refreshPending = false
+    refreshAgain = false
+    local ok, err = pcall(ZC.Refresh, ZC)
+    if not ok then pcall(ZC.Log, ZC, "Refresh error: " .. tostring(err)) end
+    -- v1.7.6: a request that arrived while this refresh was running gets its own pass,
+    -- so a quest change can never be swallowed.
+    if refreshAgain and not refreshPending then
+        refreshAgain = false
+        ScheduleRefresh(0.1)
+    end
+end
+function ScheduleRefresh(delay)
+    if refreshPending then
+        refreshAgain = true
+        return
+    end
     refreshPending = true
-    C_Timer.After(delay or 0.35, function()
-        refreshPending = false
-        ZC:Refresh()
+    refreshSeq = refreshSeq + 1
+    local mySeq = refreshSeq
+    local d = delay or 0.35
+    C_Timer.After(d, function()
+        if refreshPending and mySeq == refreshSeq then RunScheduledRefresh() end
     end)
+    -- Safety net: if the scheduled timer never fires, run shortly after its delay.
+    C_Timer.After(d + 1.0, function()
+        if refreshPending and mySeq == refreshSeq then RunScheduledRefresh() end
+    end)
+end
+ZC.ScheduleRefresh = ScheduleRefresh
+
+-- v1.7.6: quest state changed for the player (picked up, turned in, abandoned) or a synced
+-- party member's state packet completed. Drop the previous top so the next refresh picks the
+-- best first stop from the current position with no anti-flicker margin.
+function ZC:QuestStateChanged(reason)
+    self.lockedTopID = nil
+    self.fullRecalcReason = reason
+    ScheduleRefresh(0.2)
 end
 
 local eventFrame = CreateFrame("Frame")
@@ -243,7 +280,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
         if ZC.Sync then ZC.Sync.Register() end
-        ZC:Log("Addon loaded v1.7.5")
+        ZC:Log("Addon loaded v1.7.6")
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         ZC.UI:CreateTracker()
@@ -252,7 +289,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
-        ZC:Print("Loaded v1.7.5. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
+        ZC:Print("Loaded v1.7.6. Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
         if ZC.UI and ZC.UI.minimapButton then pcall(ZC.UI.PlaceMinimapButton, ZC.UI) end
@@ -301,14 +338,18 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
                 -- Always answer a ping with our full state, even if that peer is new.
                 ZC.syncForceState = true
                 ScheduleRefresh(0.1)
-            elseif action == "refresh" or action == "route" then
+            elseif action == "refresh" then
+                -- v1.7.6: a peer's completed state packet (or sync off) can change the party's stops.
+                ZC:QuestStateChanged("peer state")
+            elseif action == "route" then
                 ScheduleRefresh(0.15)
             end
         end
-    elseif event == "QUEST_ACCEPTED" and ZC.Sync and ZC.Sync.OnQuestAccepted then
-        pcall(ZC.Sync.OnQuestAccepted, arg1)
-        ZC.lockedTopID = nil
-        ScheduleRefresh(0.35)
+    elseif event == "QUEST_ACCEPTED" then
+        if ZC.Sync and ZC.Sync.OnQuestAccepted then pcall(ZC.Sync.OnQuestAccepted, arg1) end
+        ZC:QuestStateChanged(event)
+    elseif event == "QUEST_TURNED_IN" or event == "QUEST_REMOVED" then
+        ZC:QuestStateChanged(event)
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_MEMBERS_CHANGED" then
         ZC:Log(event)
         ZC:OnRosterUpdate()
@@ -319,9 +360,10 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         else
             ScheduleRefresh(0.6)
         end
+    elseif event == "QUEST_LOG_UPDATE" or event == "BAG_UPDATE_DELAYED" then
+        -- Quest log changed (covers clients where accept/turn-in only show up here).
+        ZC:QuestStateChanged(event)
     else
-        -- Clear anti-jitter lock when quests change so completed/accepted stops advance immediately
-        ZC.lockedTopID = nil
         ScheduleRefresh(0.35)
     end
 end)
@@ -511,6 +553,40 @@ function ZC:ApplyPartyAndBroadcast(scan, opts)
     end
 end
 
+-- v1.7.6 anti-flicker margin.
+-- The previous top stop is kept only if it is still a routed stop and forcing it first makes the
+-- whole remaining route at most TOP_MARGIN_YARDS longer than the freely solved route.
+-- (Only yards are used: a percentage of a short route would be just a few yards and still flicker.) Otherwise the new best first stop wins. Quest pick-up / turn-in / abandon
+-- and a synced party member's completed state packet clear lockedTopID, so those always take the
+-- freely solved best first stop.
+ZC.TOP_MARGIN_YARDS = 40
+
+function ZC:RouteYards(mapID, route, startX, startY)
+    local total, cx, cy = 0, startX or 50, startY or 50
+    for i = 1, #(route or {}) do
+        local s = route[i]
+        total = total + self.Router:DistanceYards(mapID, cx, cy, s.x, s.y)
+        cx, cy = s.x, s.y
+    end
+    return total
+end
+
+function ZC:KeepTopWithinMargin(mapID, scan, route, startX, startY, prevTopID)
+    if not prevTopID or not route or not route[1] or route[1].id == prevTopID then return route end
+    local present = false
+    for i = 2, #route do if route[i].id == prevTopID then present = true break end end
+    if not present then return route end
+    local alt = self.Router:Solve(mapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, prevTopID, scan.slotInfo)
+    if not alt or not alt[1] or alt[1].id ~= prevTopID then return route end
+    local freeCost = self:RouteYards(mapID, route, startX, startY)
+    local altCost = self:RouteYards(mapID, alt, startX, startY)
+    local extra = altCost - freeCost
+    if extra <= self.TOP_MARGIN_YARDS then
+        return alt
+    end
+    return route
+end
+
 -- Called after routing. Leader broadcasts ordered stops; followers adopt the leader's order.
 function ZC:LockPartyRoute(scan, route)
     local Sync = self.Sync
@@ -611,6 +687,25 @@ syncTicker:SetScript("OnUpdate", function(_, elapsed)
     syncAccum = 0
     if ZC.SyncTick then
         ZC:SyncTick()
+    end
+end)
+
+---------------------------------------------------------------------------
+-- v1.7.6: recompute the route about once a second from the player's current position.
+-- The previous top stop is not forced; it is kept only within the anti-flicker margin.
+-- A manual pin (pinnedStopID) is still forced first.
+---------------------------------------------------------------------------
+ZC.PERIODIC_RECALC = 1.0
+local periodicFrame = CreateFrame("Frame")
+local periodicAccum = 0
+periodicFrame:SetScript("OnUpdate", function(_, elapsed)
+    periodicAccum = periodicAccum + (elapsed or 0)
+    if periodicAccum < ZC.PERIODIC_RECALC then return end
+    periodicAccum = 0
+    if not ZoneClearerDB then return end
+    if not refreshPending then
+        local ok, err = pcall(ZC.Refresh, ZC)
+        if not ok then pcall(ZC.Log, ZC, "Periodic refresh error: " .. tostring(err)) end
     end
 end)
 
