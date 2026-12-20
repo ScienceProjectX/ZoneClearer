@@ -915,17 +915,8 @@ function QuestData:GetObjectiveStopsInMap(questID, targetMapID, logObjectives, r
     end
 
     if #stops == 0 and type(triggerEnd) == "table" and type(triggerEnd[2]) == "table" then
-        local triggerDone = IsLabelDone(triggerEnd[1])
-        if not triggerDone and logObjectives and #logObjectives > 0 then
-            triggerDone = true
-            for i = 1, #logObjectives do
-                if not logObjectives[i] or not logObjectives[i].finished then
-                    triggerDone = false
-                    break
-                end
-            end
-        end
-        if not triggerDone then
+        local triggerLabel = triggerEnd[1] or "Complete Objective"
+        if not IsLabelDone(triggerLabel) then
             local x, y = self:FindCoordsInMap(triggerEnd[2], targetMapID, refX, refY)
             if x and y then
                 stops[#stops + 1] = {
@@ -934,7 +925,7 @@ function QuestData:GetObjectiveStopsInMap(questID, targetMapID, logObjectives, r
                     questID = questID,
                     questLevel = qLevel,
                     name = qName,
-                    sublabel = triggerEnd[1] or "Complete Objective",
+                    sublabel = triggerLabel,
                     x = x, y = y,
                     mapID = targetMapID,
                 }
@@ -957,41 +948,6 @@ local function IsObjectiveDone(finished, fulfilled, required)
     return fulfilled ~= nil and required ~= nil and required > 0 and fulfilled >= required
 end
 
--- v1.7.23: 3/8 is remaining work even if the quest flag says complete.
--- 0/1 and uncounted escort/event objectives can stay unfinished after the
--- quest is already ready for turn-in, so those do not override the flag.
-local function HasPartialCountedProgress(objectives)
-    if type(objectives) ~= "table" then return false end
-    for i = 1, #objectives do
-        local obj = objectives[i]
-        if obj and not obj.finished then
-            local fulfilled = tonumber(obj.numFulfilled)
-            local required = tonumber(obj.numRequired)
-            if required and required > 0 and fulfilled and fulfilled > 0 and fulfilled < required then
-                return true
-            end
-        end
-    end
-    return false
-end
-
-local function ResolveQuestComplete(clientComplete, objectives)
-    local allDone = type(objectives) == "table" and #objectives > 0
-    if allDone then
-        for i = 1, #objectives do
-            if not objectives[i] or not objectives[i].finished then
-                allDone = false
-                break
-            end
-        end
-    end
-    if clientComplete then
-        if HasPartialCountedProgress(objectives) then return false end
-        return true
-    end
-    return allDone
-end
-
 -- v1.7.9: pull numFulfilled/numRequired from the API, or from "3/8" in the objective text.
 local function ObjectiveCounts(raw, text)
     local fulfilled = raw and tonumber(raw.numFulfilled) or nil
@@ -1002,6 +958,47 @@ local function ObjectiveCounts(raw, text)
         required = required or tonumber(b)
     end
     return fulfilled, required
+end
+
+-- v1.7.23: escort/event objectives often leave finished false after the quest is
+-- already ready to turn in. A counted kill or collect that is not full still
+-- means the quest is not ready (v1.6.6).
+local function IsEventObjective(obj)
+    return type(obj) == "table" and obj.type == "event"
+end
+
+local function HasCountedUnfinished(objs)
+    if type(objs) ~= "table" then return false end
+    for i = 1, #objs do
+        local obj = objs[i]
+        if obj and not obj.finished and not IsEventObjective(obj) then
+            local fulfilled = tonumber(obj.numFulfilled)
+            local required = tonumber(obj.numRequired)
+            if required and required > 0 and (not fulfilled or fulfilled < required) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function ResolveQuestComplete(rawComplete, objs)
+    local raw = (rawComplete == true or rawComplete == 1)
+    if type(objs) ~= "table" or #objs == 0 then
+        return raw
+    end
+    if HasCountedUnfinished(objs) then
+        return false
+    end
+    if raw then
+        return true
+    end
+    for i = 1, #objs do
+        if objs[i] and not objs[i].finished then
+            return false
+        end
+    end
+    return true
 end
 
 -- v1.7.12: one arrow line per unfinished objective, with 4/7 when counts exist.
@@ -1051,7 +1048,6 @@ function QuestData:GetActiveQuestLog()
                     if C_QuestLog.GetQuestObjectives then
                         local okO, rawObjs = pcall(C_QuestLog.GetQuestObjectives, qid)
                         if okO and type(rawObjs) == "table" then
-                            local allDone = (#rawObjs > 0)
                             for j = 1, #rawObjs do
                                 local ro = rawObjs[j]
                                 local fulfilled, required = ObjectiveCounts(ro, ro.text)
@@ -1063,11 +1059,10 @@ function QuestData:GetActiveQuestLog()
                                     numRequired = required,
                                     type = ro.type,
                                 }
-                                if not fin then allDone = false end
                             end
                             if #rawObjs > 0 then
-                                -- v1.6.6 / v1.7.23: partial counted progress overrides the flag.
-                                -- A ready escort can still list an unfinished event objective.
+                                -- v1.6.6: a counted unfinished objective means the quest is NOT ready to turn in
+                                -- v1.7.23: a ready-for-turn-in flag wins when the leftover objective is an escort
                                 isComplete = ResolveQuestComplete(isComplete, objs)
                             end
                         end
@@ -1091,7 +1086,6 @@ function QuestData:GetActiveQuestLog()
             if not isHeader and questID and questID > 0 then
                 local objs = {}
                 local numObj = GetNumQuestLeaderBoards and GetNumQuestLeaderBoards(i) or 0
-                local allDone = (numObj > 0)
                 for j = 1, numObj do
                     local text, _, finished = GetQuestLogLeaderBoard(j, i)
                     local fulfilled, required = ObjectiveCounts(nil, text)
@@ -1102,12 +1096,12 @@ function QuestData:GetActiveQuestLog()
                         numFulfilled = fulfilled,
                         numRequired = required,
                     }
-                    if not fin then allDone = false end
                 end
-                local clientComplete = (isComplete == 1 or isComplete == true)
-                local complete = ResolveQuestComplete(clientComplete, objs)
-                if numObj == 0 then
-                    complete = clientComplete
+                local complete
+                if numObj > 0 then
+                    complete = ResolveQuestComplete(isComplete, objs)
+                else
+                    complete = (isComplete == 1 or isComplete == true)
                 end
                 active[questID] = {
                     questID = questID,

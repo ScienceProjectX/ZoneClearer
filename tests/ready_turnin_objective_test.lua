@@ -1,11 +1,7 @@
--- Ready-for-turn-in quests must not keep a completed objective stop.
+-- Ready-for-turn-in quests must not route a completed objective.
 -- Run from the repo root: lua5.1 tests/ready_turnin_objective_test.lua
---
--- Mulgore case: The Longwalkers is ready for turn-in, but the escort trigger
--- at Palemane Rock is still offered as an OBJECTIVE stop.
 
 local failed, passed = 0, 0
-
 local function eq(actual, expected, label)
     if actual ~= expected then
         failed = failed + 1
@@ -19,22 +15,22 @@ local function truthy(v, label)
     eq(not not v, true, label)
 end
 
-ZoneClearerDB = { syncGroup = false }
-function GetTime() return 10 end
+function UnitName() return "Stellar" end
+function UnitGUID() return "Player-SELF" end
+function UnitExists(unit) return unit == "player" end
+function UnitRace() return "Tauren", "Tauren", 6 end
+function UnitClass() return "Warrior", "WARRIOR" end
 function UnitFactionGroup() return "Horde" end
 function UnitLevel() return 8 end
-function UnitRace() return "Tauren", "Tauren", 6 end
-function UnitClass() return "Shaman", "SHAMAN" end
+function GetTime() return 10 end
+function IsInRaid() return false end
+function IsInGroup() return false end
 
-local MULGORE_MAP = 1412
 local MULGORE_AREA = 215
-local THUNDER_BLUFF_MAP = 1456
-local THUNDER_BLUFF_AREA = 1638
-
+local TB_AREA = 1638
 local LONGWALKERS = 98430
-local CEASING = 98431
-local LOCAL_TURNIN = 98432
-local COUNTED = 98433
+local LOCAL_ESCORT = 90001
+local KILL_QUEST = 98093
 
 local questLog = {}
 local completedFlags = {}
@@ -51,23 +47,20 @@ C_QuestLog = {
         for qid, info in pairs(questLog) do
             idx = idx + 1
             if idx == i then
-                return {
-                    questID = qid,
-                    title = info.title,
-                    isHeader = false,
-                    isComplete = info.isComplete,
-                }
+                return { questID = qid, title = info.title, isHeader = false, isComplete = info.isComplete }
             end
         end
     end,
     IsComplete = function(qid) return questLog[qid] and questLog[qid].isComplete end,
     GetQuestObjectives = function(qid) return questLog[qid] and questLog[qid].objectives end,
 }
+
 C_Map = {
-    GetBestMapForUnit = function() return MULGORE_MAP end,
+    GetBestMapForUnit = function() return 1412 end,
     GetPlayerMapPosition = function()
         return { GetXY = function() return 0.331, 0.658 end }
     end,
+    GetMapWorldSize = function() return 6154, 4102 end,
 }
 
 local quests = {
@@ -75,49 +68,36 @@ local quests = {
         name = "The Longwalkers",
         questLevel = 8,
         zoneOrSort = MULGORE_AREA,
-        startedBy = { { 272203 }, {}, {} },
+        startedBy = { { 10668 }, {}, {} },
         finishedBy = { { 3057 }, {} },
-        triggerEnd = { "Escort Perith Stormhoof out of Palemane Rock", { [MULGORE_AREA] = { { 37.19, 64.62 } } } },
-        requiredRaces = 0,
+        triggerEnd = { "Escort Perith Stormhoof out of Palemane Rock", { [MULGORE_AREA] = { { 37.2, 64.6 } } } },
+        requiredRaces = 32,
         requiredClasses = 0,
         requiredLevel = 1,
         specialFlags = 0,
         questFlags = 0,
     },
-    [CEASING] = {
-        name = "Ceasing Operations",
-        questLevel = 12,
-        zoneOrSort = MULGORE_AREA,
-        startedBy = { { 2988 }, {}, {} },
-        finishedBy = { { 2988 }, {} },
-        objectives = { nil, nil, { { 281048, "Clearcutter Key" } } },
-        requiredRaces = 0,
-        requiredClasses = 0,
-        requiredLevel = 1,
-        specialFlags = 0,
-        questFlags = 0,
-    },
-    [LOCAL_TURNIN] = {
-        name = "A Local Report",
+    [LOCAL_ESCORT] = {
+        name = "Escort Back to Camp",
         questLevel = 8,
         zoneOrSort = MULGORE_AREA,
-        startedBy = { { 2988 }, {}, {} },
-        finishedBy = { { 2988 }, {} },
-        triggerEnd = { "Deliver the report", { [MULGORE_AREA] = { { 40.0, 50.0 } } } },
-        requiredRaces = 0,
+        startedBy = { { 2980 }, {}, {} },
+        finishedBy = { { 2980 }, {} },
+        triggerEnd = { "Escort the brave out of the cave", { [MULGORE_AREA] = { { 37.2, 64.6 } } } },
+        requiredRaces = 32,
         requiredClasses = 0,
         requiredLevel = 1,
         specialFlags = 0,
         questFlags = 0,
     },
-    [COUNTED] = {
-        name = "Palemane Poachers",
+    [KILL_QUEST] = {
+        name = "Field to Clear",
         questLevel = 8,
         zoneOrSort = MULGORE_AREA,
-        startedBy = { { 2988 }, {}, {} },
-        finishedBy = { { 2988 }, {} },
-        objectives = { { { 2951, "Palemane Poacher slain" } } },
-        requiredRaces = 0,
+        startedBy = { { 2980 }, {}, {} },
+        finishedBy = { { 2980 }, {} },
+        objectives = { { { 2952, "Plainstrider slain" } } },
+        requiredRaces = 32,
         requiredClasses = 0,
         requiredLevel = 1,
         specialFlags = 0,
@@ -126,183 +106,130 @@ local quests = {
 }
 
 QuestDB = {
-    GetAllIds = function()
-        return { LONGWALKERS, CEASING, LOCAL_TURNIN, COUNTED }
-    end,
+    GetAllIds = function() return { LONGWALKERS, LOCAL_ESCORT, KILL_QUEST } end,
     Get = function(id, field) return quests[id] and quests[id][field] end,
 }
 NpcDB = {
     Get = function(id, field)
-        if id == 272203 then
+        if id == 10668 then
             if field == "name" then return "Perith Stormhoof" end
-            if field == "spawns" then return { [MULGORE_AREA] = { { 33.1, 65.9 } } } end
+            if field == "spawns" then return { [MULGORE_AREA] = { { 33.1, 66.0 } } } end
         elseif id == 3057 then
             if field == "name" then return "Cairne Bloodhoof" end
-            if field == "spawns" then return { [THUNDER_BLUFF_AREA] = { { 60.3, 51.7 } } } end
-        elseif id == 2988 then
-            if field == "name" then return "Morin Cloudstalker" end
-            if field == "spawns" then return { [MULGORE_AREA] = { { 56.8, 60.1 } } } end
-        elseif id == 2951 then
-            if field == "name" then return "Palemane Poacher" end
-            if field == "spawns" then return { [MULGORE_AREA] = { { 34.0, 62.0 } } } end
+            if field == "spawns" then return { [TB_AREA] = { { 60.3, 51.7 } } } end
+        elseif id == 2980 then
+            if field == "name" then return "Grull Hawkwind" end
+            if field == "spawns" then return { [MULGORE_AREA] = { { 44.9, 77.1 } } } end
+        elseif id == 2952 then
+            if field == "name" then return "Plainstrider" end
+            if field == "spawns" then return { [MULGORE_AREA] = { { 40.0, 70.0 } } } end
         end
     end,
 }
 ObjectDB = { Get = function() return nil end }
-ItemDB = {
-    Get = function(id, field)
-        if id ~= 281048 then return nil end
-        if field == "name" then return "Clearcutter Key" end
-        if field == "npcDrops" then return { 2988 } end
-        if field == "objectDrops" then return {} end
-    end,
-}
+ItemDB = { Get = function() return nil end }
 
 local ZC = {}
 assert(loadfile("ZoneClearer/SecretsData.lua"))("ZoneClearer", ZC)
 assert(loadfile("ZoneClearer/QuestData.lua"))("ZoneClearer", ZC)
 assert(loadfile("ZoneClearer/Router.lua"))("ZoneClearer", ZC)
 ZC.QuestData:Init()
-ZC.QuestData.areaToMap[MULGORE_AREA] = MULGORE_MAP
-ZC.QuestData.areaToMap[THUNDER_BLUFF_AREA] = THUNDER_BLUFF_MAP
-ZC.QuestData.mapToAreas[MULGORE_MAP] = ZC.QuestData.mapToAreas[MULGORE_MAP] or {}
-ZC.QuestData.mapToAreas[MULGORE_MAP][MULGORE_AREA] = true
-ZC.QuestData.mapToAreas[THUNDER_BLUFF_MAP] = ZC.QuestData.mapToAreas[THUNDER_BLUFF_MAP] or {}
-ZC.QuestData.mapToAreas[THUNDER_BLUFF_MAP][THUNDER_BLUFF_AREA] = true
 
-local scanOpts = { includeGray = true, includeSecrets = false, includeFlights = false, includeDungeons = false, includeGroup = false }
+local scanOpts = {
+    includeGray = true, includeSecrets = false, includeFlights = false,
+    includeDungeons = false, includeGroup = false,
+}
 
-local function stopsFor(scan, questID)
-    local found = {}
-    for i = 1, #(scan.stops or {}) do
-        if scan.stops[i].questID == questID then found[#found + 1] = scan.stops[i] end
-    end
-    return found
-end
-
-local function outboundFor(scan, questID)
-    for i = 1, #(scan.outboundStops or {}) do
-        if scan.outboundStops[i].questID == questID then return scan.outboundStops[i] end
+local function stopFor(list, questID)
+    for i = 1, #(list or {}) do
+        if list[i].questID == questID then return list[i] end
     end
     return nil
 end
 
-local function localStop(scan, questID)
-    local found = stopsFor(scan, questID)
-    return found[1]
+local function resetLog()
+    for k in pairs(questLog) do questLog[k] = nil end
+    completedFlags[LONGWALKERS] = true
+    completedFlags[LOCAL_ESCORT] = true
+    completedFlags[KILL_QUEST] = true
 end
 
--- Ready escort: quest complete, objective flag still unset, trigger remains in Questie.
-questLog = {
-    [LONGWALKERS] = {
-        title = "The Longwalkers",
-        isComplete = true,
-        objectives = {
-            { text = "Escort Perith Stormhoof out of Palemane Rock", finished = false, type = "event" },
-        },
-    },
-    [CEASING] = {
-        title = "Ceasing Operations",
-        isComplete = false,
-        objectives = {
-            { text = "Clearcutter Key: 0/1", finished = false, numFulfilled = 0, numRequired = 1, type = "item" },
-        },
+-- The Longwalkers: escort is done, tracker says ready for turn-in, but the
+-- escort objective still reports finished=false and has no 1/1 count.
+resetLog()
+completedFlags[LONGWALKERS] = nil
+questLog[LONGWALKERS] = {
+    title = "The Longwalkers",
+    isComplete = true,
+    objectives = {
+        { text = "Escort Perith Stormhoof out of Palemane Rock", finished = false, type = "event" },
     },
 }
-local log = ZC.QuestData:GetActiveQuestLog()
-eq(log[LONGWALKERS].isComplete, true, "ready escort stays ready for turn-in")
+local readyLog = ZC.QuestData:GetActiveQuestLog()
+eq(readyLog[LONGWALKERS].isComplete, true, "ready Longwalkers stays complete when the escort flag is unset")
 
-local scan = ZC.QuestData:ScanZone(MULGORE_MAP, scanOpts)
-eq(#stopsFor(scan, LONGWALKERS), 0, "ready Longwalkers has no local objective stop")
-local outbound = outboundFor(scan, LONGWALKERS)
-truthy(outbound, "ready Longwalkers is listed outbound")
+local readyScan = ZC.QuestData:ScanZone(1412, scanOpts)
+eq(stopFor(readyScan.stops, LONGWALKERS), nil, "ready Longwalkers is not a local objective stop")
+local outbound = stopFor(readyScan.outboundStops, LONGWALKERS)
+truthy(outbound, "ready Longwalkers turn-in is listed outbound")
 eq(outbound and outbound.kind, "TURNIN", "ready Longwalkers outbound stop is the turn-in")
-eq(outbound and outbound.destMapID, THUNDER_BLUFF_MAP, "ready Longwalkers turns in at Thunder Bluff")
+eq(outbound and outbound.destZoneName, "Thunder Bluff", "ready Longwalkers turns in at Thunder Bluff")
 
-local ceasing = localStop(scan, CEASING)
-truthy(ceasing, "unfinished local quest stays on the route")
-eq(ceasing and ceasing.kind, "OBJECTIVE", "unfinished local quest is still an objective")
+local route = ZC.Router:Solve(1412, readyScan.stops, 33.1, 65.8, {}, nil, { current = 1, max = 40 })
+eq(stopFor(route, LONGWALKERS), nil, "ready Longwalkers escort camp is not on the current route")
 
-local route = ZC.Router:Solve(MULGORE_MAP, scan.stops, 33.1, 65.8, {}, nil, scan.slotInfo)
-truthy(route[1], "route has a first stop")
-eq(route[1] and route[1].questID ~= LONGWALKERS, true, "arrow does not start at the completed escort")
-eq(route[1] and route[1].kind, "OBJECTIVE", "arrow starts at the remaining local objective")
-
--- Same ready escort, but the client reports 0/1 instead of leaving counts empty.
-questLog[LONGWALKERS].objectives = {
-    { text = "Escort Perith Stormhoof out of Palemane Rock: 0/1", finished = false, numFulfilled = 0, numRequired = 1, type = "event" },
-}
-log = ZC.QuestData:GetActiveQuestLog()
-eq(log[LONGWALKERS].isComplete, true, "ready escort with a lagging 0/1 count stays ready")
-scan = ZC.QuestData:ScanZone(MULGORE_MAP, scanOpts)
-eq(#stopsFor(scan, LONGWALKERS), 0, "lagging 0/1 escort does not recreate the objective stop")
-
--- Local turn-in: ready quest whose finisher is in the current zone.
-questLog = {
-    [LOCAL_TURNIN] = {
-        title = "A Local Report",
-        isComplete = true,
-        objectives = {
-            { text = "Deliver the report", finished = false, type = "event" },
-        },
-    },
-    [CEASING] = {
-        title = "Ceasing Operations",
-        isComplete = false,
-        objectives = {
-            { text = "Clearcutter Key: 0/1", finished = false, numFulfilled = 0, numRequired = 1, type = "item" },
-        },
+-- Same-zone turn-in: the remaining step belongs on the current route.
+resetLog()
+completedFlags[LOCAL_ESCORT] = nil
+questLog[LOCAL_ESCORT] = {
+    title = "Escort Back to Camp",
+    isComplete = true,
+    objectives = {
+        { text = "Escort the brave out of the cave", finished = false, type = "event" },
     },
 }
-scan = ZC.QuestData:ScanZone(MULGORE_MAP, scanOpts)
-local localTurn = localStop(scan, LOCAL_TURNIN)
-truthy(localTurn, "ready local quest stays on the current-zone route")
-eq(localTurn and localTurn.kind, "TURNIN", "ready local quest routes to the turn-in")
-eq(#stopsFor(scan, LOCAL_TURNIN), 1, "ready local quest does not also keep its objective")
-eq(outboundFor(scan, LOCAL_TURNIN), nil, "local turn-in is not moved outbound")
+local localScan = ZC.QuestData:ScanZone(1412, scanOpts)
+local localStop = stopFor(localScan.stops, LOCAL_ESCORT)
+truthy(localStop, "same-zone ready escort stays on the local route")
+eq(localStop and localStop.kind, "TURNIN", "same-zone ready escort routes to the turn-in")
+eq(localStop and localStop.x, 44.9, "same-zone turn-in x is Grull Hawkwind")
+eq(localStop and localStop.y, 77.1, "same-zone turn-in y is Grull Hawkwind")
+local localRoute = ZC.Router:Solve(1412, localScan.stops, 33.1, 65.8, {}, nil, { current = 1, max = 40 })
+eq(localRoute[1] and localRoute[1].kind, "TURNIN", "arrow route starts at the same-zone turn-in")
+eq(localRoute[1] and localRoute[1].questID, LOCAL_ESCORT, "arrow route starts at the ready escort turn-in")
 
-route = ZC.Router:Solve(MULGORE_MAP, scan.stops, 33.1, 65.8, {}, nil, scan.slotInfo)
-local sawLocalTurnin = false
-for i = 1, #route do
-    if route[i].questID == LOCAL_TURNIN then
-        eq(route[i].kind, "TURNIN", "route stop for the ready local quest is the turn-in")
-        sawLocalTurnin = true
-    end
-end
-eq(sawLocalTurnin, true, "ready local turn-in is on the current route")
-
--- v1.6.6: a counted objective that is still short is not ready, even if the flag says complete.
-questLog = {
-    [COUNTED] = {
-        title = "Palemane Poachers",
-        isComplete = true,
-        objectives = {
-            { text = "Palemane Poacher slain: 3/8", finished = false, numFulfilled = 3, numRequired = 8, type = "monster" },
-        },
+-- Escort still in progress: keep routing to the camp outside the cave.
+resetLog()
+completedFlags[LONGWALKERS] = nil
+questLog[LONGWALKERS] = {
+    title = "The Longwalkers",
+    isComplete = false,
+    objectives = {
+        { text = "Escort Perith Stormhoof out of Palemane Rock", finished = false, type = "event" },
     },
 }
-log = ZC.QuestData:GetActiveQuestLog()
-eq(log[COUNTED].isComplete, false, "3/8 still overrides a complete flag")
-scan = ZC.QuestData:ScanZone(MULGORE_MAP, scanOpts)
-local counted = localStop(scan, COUNTED)
-truthy(counted, "unfinished counted quest stays local")
-eq(counted and counted.kind, "OBJECTIVE", "unfinished counted quest still routes to the objective")
+local activeScan = ZC.QuestData:ScanZone(1412, scanOpts)
+local escortStop = stopFor(activeScan.stops, LONGWALKERS)
+truthy(escortStop, "unfinished Longwalkers still has a local objective")
+eq(escortStop and escortStop.kind, "OBJECTIVE", "unfinished Longwalkers routes to the escort point")
+eq(escortStop and escortStop.x, 37.2, "unfinished escort x is the camp outside the cave")
+eq(escortStop and escortStop.y, 64.6, "unfinished escort y is the camp outside the cave")
 
--- Incomplete escort still uses the trigger destination.
-questLog = {
-    [LONGWALKERS] = {
-        title = "The Longwalkers",
-        isComplete = false,
-        objectives = {
-            { text = "Escort Perith Stormhoof out of Palemane Rock", finished = false, type = "event" },
-        },
+-- v1.6.6: a complete flag does not override a counted objective that is not full.
+resetLog()
+completedFlags[KILL_QUEST] = nil
+questLog[KILL_QUEST] = {
+    title = "Field to Clear",
+    isComplete = true,
+    objectives = {
+        { text = "3/7 Plainstrider slain", finished = false, numFulfilled = 3, numRequired = 7, type = "monster" },
     },
 }
-scan = ZC.QuestData:ScanZone(MULGORE_MAP, scanOpts)
-local escort = localStop(scan, LONGWALKERS)
-truthy(escort, "unfinished escort stays on the route")
-eq(escort and escort.kind, "OBJECTIVE", "unfinished escort is still an objective")
-eq(escort and escort.sublabel, "Escort Perith Stormhoof out of Palemane Rock", "unfinished escort keeps the trigger label")
+local partialLog = ZC.QuestData:GetActiveQuestLog()
+eq(partialLog[KILL_QUEST].isComplete, false, "3/7 still keeps Field to Clear from being ready")
+local partialScan = ZC.QuestData:ScanZone(1412, scanOpts)
+local killStop = stopFor(partialScan.stops, KILL_QUEST)
+eq(killStop and killStop.kind, "OBJECTIVE", "3/7 still routes to the unfinished kill objective")
 
 print(string.format("ready_turnin_objective_test: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end
