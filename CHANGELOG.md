@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.7
+- The Addon List now shows the ZoneClearer icon instead of a question mark because the TOC now sets IconTexture.
+
 ## v1.7.6
 - The route is fully recalculated from your current position whenever you pick up, turn in, or abandon a quest, and the best first stop is chosen again.
 - A synced party member's completed state update also triggers a full recalculation.
