@@ -737,6 +737,13 @@ local function IsDoneFlag(v)
     return v == true or v == 1
 end
 
+-- v1.7.13: 7/7 counts as done even if the client leaves finished false.
+local function IsObjectiveDone(finished, fulfilled, required)
+    if IsDoneFlag(finished) then return true end
+    fulfilled, required = tonumber(fulfilled), tonumber(required)
+    return fulfilled ~= nil and required ~= nil and required > 0 and fulfilled >= required
+end
+
 -- v1.7.9: pull numFulfilled/numRequired from the API, or from "3/8" in the objective text.
 local function ObjectiveCounts(raw, text)
     local fulfilled = raw and tonumber(raw.numFulfilled) or nil
@@ -799,8 +806,8 @@ function QuestData:GetActiveQuestLog()
                             local allDone = (#rawObjs > 0)
                             for j = 1, #rawObjs do
                                 local ro = rawObjs[j]
-                                local fin = IsDoneFlag(ro.finished)
                                 local fulfilled, required = ObjectiveCounts(ro, ro.text)
+                                local fin = IsObjectiveDone(ro.finished, fulfilled, required)
                                 objs[#objs + 1] = {
                                     text = ro.text,
                                     finished = fin,
@@ -838,8 +845,8 @@ function QuestData:GetActiveQuestLog()
                 local allDone = (numObj > 0)
                 for j = 1, numObj do
                     local text, _, finished = GetQuestLogLeaderBoard(j, i)
-                    local fin = IsDoneFlag(finished)
                     local fulfilled, required = ObjectiveCounts(nil, text)
+                    local fin = IsObjectiveDone(finished, fulfilled, required)
                     objs[#objs + 1] = {
                         text = text,
                         finished = fin,

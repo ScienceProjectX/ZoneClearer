@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.13
+- A quest objective that shows full progress, such as `7/7`, now counts as finished even if the client leaves the finished flag unset. The quest can then become ready to turn in.
+- The route chooses the first stop of the lowest-yard route it finds, instead of letting a nearby turn-in or pickup discount start a longer tour.
+- From the Barrens position in the report, about 49.0, 81.0, finishing the keep objectives before turning in Field to Clear is the shorter overall route. The turn-in at Sulhasa is about 88 yards away, and the Bael Modan objectives are about 77 yards away.
+- The anti-flicker hold on the current top stop is unchanged.
+
 ## v1.7.12
 - When the quest the arrow is heading to has more than one unfinished objective, the arrow box grows downward and lists each unfinished objective on its own line, with progress such as `4/7` when it is known.
 - Finished objectives are left out. If only one objective is unfinished, the arrow box keeps its current single-objective label.

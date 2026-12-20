@@ -193,6 +193,30 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
         end
     end
 
+    -- v1.7.13: greedy turn-in discounts can start a longer tour. When no stop is
+    -- pinned, keep the first stop whose forced route has the lowest yard cost.
+    if not lockedStopID and #active > 1 and #active <= 40 then
+        local function routeYards(r)
+            local total, cx, cy = 0, startX or 50, startY or 50
+            for i = 1, #r do
+                total = total + dist(cx, cy, r[i].x, r[i].y)
+                cx, cy = r[i].x, r[i].y
+            end
+            return total
+        end
+        local bestRoute, bestCost = route, routeYards(route)
+        for i = 1, #active do
+            local cand = self:Solve(uiMapID, rawStops, startX, startY, ignoredMap, active[i].id, slotInfo)
+            if cand and cand[1] then
+                local cost = routeYards(cand)
+                if cost + 1 < bestCost then
+                    bestRoute, bestCost = cand, cost
+                end
+            end
+        end
+        route = bestRoute
+    end
+
     -- Attach live distance from player
     for i = 1, #route do
         route[i].distYards = dist(startX or 50, startY or 50, route[i].x, route[i].y)
