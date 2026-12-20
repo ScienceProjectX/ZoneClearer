@@ -614,12 +614,26 @@ function UI:CollapsibleWidgets()
     return list
 end
 
+-- v1.7.4: widgets that are always shown while the tracker is expanded.
+-- Conditional widgets (party status, Share, flight hint, outbound, stop rows,
+-- cleared panel) are deliberately left out; UpdateTracker decides those.
+function UI:ExpandedPermanentWidgets()
+    return { self.zoneText, self.zoneBtn, self.hereBtn, self.listBtn, self.arrowBtn,
+        self.cbSecrets, self.cbGray, self.cbGroup, self.cbNoBread, self.cbFlights, self.flightText,
+        self.cbSync, self.cbDungeons, self.div1, self.routeHeader,
+        self.footerDiv, self.refreshBtn, self.restoreBtn }
+end
+
 function UI:ApplyCollapsed()
     if not self.tracker then return end
     local collapsed = ZoneClearerDB and ZoneClearerDB.collapsed == true
     if self.collapseBtn then self.collapseBtn:SetText(collapsed and "+" or "-") end
     if collapsed then
-        self.collapsedHidden = {}
+        -- v1.7.4: keep the list from an earlier collapse. UpdateTracker can re-show
+        -- stop rows, outbound, party status and Share while collapsed and then call
+        -- ApplyCollapsed again; resetting the list here would forget the controls
+        -- that are still hidden from the first collapse.
+        if not self.collapsedHidden then self.collapsedHidden = {} end
         for _, w in ipairs(self:CollapsibleWidgets()) do
             if w and w.IsShown and w:IsShown() then
                 self.collapsedHidden[w] = true
@@ -629,7 +643,20 @@ function UI:ApplyCollapsed()
         -- title bar (~34) + two progress bars (17 + 4 + 17) + padding
         self.tracker:SetHeight(86)
     else
+        -- v1.7.4: expanding restores exactly the widgets collapse hid, then
+        -- UpdateTracker below re-applies each conditional widget's own state.
+        local hidden = self.collapsedHidden
         self.collapsedHidden = nil
+        if hidden then
+            for w in pairs(hidden) do
+                if w and w.Show then w:Show() end
+            end
+        end
+        -- Permanent controls are always visible while expanded. Show them even if
+        -- the restore list is missing (for example after a /reload while collapsed).
+        for _, w in ipairs(self:ExpandedPermanentWidgets()) do
+            if w and w.Show then w:Show() end
+        end
         if self.lastLayoutScan then
             self:UpdateTracker(self.lastLayoutScan, self.lastLayoutRoute or {}, self.lastLayoutDeferred or {})
         end

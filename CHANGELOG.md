@@ -2,6 +2,13 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.4
+
+- Fixed the tracker controls disappearing after collapsing and expanding the tracker with the -/+ button. Expanding hid the "Zone:" line, the Set Zone / Here / Checklist / Arrow buttons, the filter checkboxes, the flight points text, the dividers, the Next Stops header, and the Refresh / Restore Skipped footer buttons, leaving a blank gap.
+- Expanding now shows again exactly the widgets that collapsing hid. Widgets that were hidden for their own reasons, such as the flight hint, an empty Outbound section, Share with no synced party members, unused stop rows, and the Zone Cleared panel, stay hidden.
+- A refresh while the tracker is collapsed no longer forgets which widgets to restore, and the collapsed bar stays collapsed.
+- If the list of hidden widgets is missing, for example after a /reload while collapsed, expanding still shows the permanent controls.
+
 ## v1.7.3
 
 - Class quests whose QuestieDB entry has no class requirement are now filtered by their class quest category (zoneOrSort). This hides the Forever warrior quests Dragonslayer's Helm, Dragonslayer's Shield, and Dragonslayer's Lance (given by Alonso) unless you are a warrior.
