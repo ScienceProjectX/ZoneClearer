@@ -69,6 +69,7 @@ eq(Sync.FormatMemberQuestStatus({
 eq(Sync.FormatMemberQuestStatus({ completed = false, active = true, hasProgress = false }), "in progress", "older peer active")
 eq(Sync.FormatMemberQuestStatus({ completed = true, active = false, hasProgress = false }), "Complete", "older peer complete")
 eq(Sync.FormatMemberQuestStatus({ completed = false, active = false }), "Needs quest", "member needs the quest")
+eq(Sync.FormatMemberQuestStatus({ completed = false, active = false, eligible = false }), "Not eligible", "ineligible member is not marked as needing the quest")
 
 -- 4) Encode / parse Q packets. Protocol version stays 2.
 local encoded = Sync.EncodeQuestProgress(7, 3513, {

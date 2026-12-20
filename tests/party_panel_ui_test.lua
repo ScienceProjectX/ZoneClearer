@@ -99,6 +99,21 @@ local ZC = {
             if not stop or stop.kind == "SECRET" or stop.kind == "BOOK" or not stop.questID then
                 return { visible = true, quests = {} }
             end
+            if stop.questID == 1740 then
+                return {
+                    visible = true,
+                    quests = {
+                        {
+                            questID = 1740,
+                            title = "The Orb of Soran'ruk",
+                            members = {
+                                { display = "Stellar", self = true, status = "Needs quest" },
+                                { display = "Jinx", self = false, status = "Not eligible" },
+                            },
+                        },
+                    },
+                }
+            end
             return {
                 visible = true,
                 quests = {
@@ -142,6 +157,12 @@ eq(UI.partyQuestTitle:GetText(), "|cFFFFE8A3Kobold Camp Cleanup|r", "shows the a
 eq(UI.partyMemberRows[1].status:GetText(), "|cFFFFFFFF3/8 collected|r", "fraction shown")
 eq(UI.partyMemberRows[2].status:GetText(), "|cFF40EE55Complete|r", "complete shown")
 eq(UI.partyPanel.more, nil, "no +N more line")
+
+ZC.lastArrowTarget = { id = "pickup_q1740", kind = "PICKUP", questID = 1740, name = "The Orb of Soran'ruk" }
+UI:UpdatePartyPanel()
+eq(UI.partyQuestTitle:GetText(), "|cFFFFE8A3The Orb of Soran'ruk|r", "shows the warlock quest")
+eq(UI.partyMemberRows[1].status:GetText(), "|cFFFFE8A3Needs quest|r", "warlock still needs the quest")
+eq(UI.partyMemberRows[2].status:GetText(), "|cFFAAAAAANot eligible|r", "priest shows Not eligible")
 
 ZC.lastArrowTarget = { id = "secret_csb_barrens", kind = "SECRET" }
 UI:UpdatePartyPanel()

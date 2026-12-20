@@ -726,7 +726,7 @@ end
 -- files are needed; Core.lua drives it.
 --
 -- Protocol (prefix ZCLEAR, channel PARTY or INSTANCE_CHAT), <= 250 bytes:
---   2|H|zone|level|seq|leaderFlag     handshake start
+--   2|H|zone|level|seq|leaderFlag|guid|classFile  handshake start
 --   2|A|seq|ids                      active quest ids (chunked)
 --   2|C|seq|ids                      completed quest ids (chunked)
 --   2|Q|seq|questID|idx:fulfilled:required[:type]|...  objective progress (v1.7.9, optional)
@@ -734,7 +734,7 @@ end
 --   2|P                              ping: please send me your state
 --   2|O                              sync turned off
 --   2|R|zone|seq|stopIds             route leader's ordered stop ids (chunked)
--- Older peers ignore unknown Q packets. New clients still accept H/A/C/E without Q.
+-- Older peers ignore unknown Q packets and extra H fields. New clients still accept H/A/C/E without Q.
 ---------------------------------------------------------------------------
 local Sync = {}
 ZC.Sync = Sync
@@ -1063,7 +1063,12 @@ function Sync.BroadcastState(zoneId, activeSet, completedSet, level, force, prog
     Sync.seq = Sync.seq + 1
     local seq = Sync.seq
     local leader = Sync.ImGroupLeader() and 1 or 0
-    local msgs = { "2|H|" .. tostring(zoneId or 0) .. "|" .. tostring(level or 0) .. "|" .. tostring(seq) .. "|" .. leader .. "|" .. tostring(Sync.MyGUID() or "") }
+    local classFile = ""
+    if UnitClass then
+        local ok, _, cf = pcall(UnitClass, "player")
+        if ok and type(cf) == "string" then classFile = cf end
+    end
+    local msgs = { "2|H|" .. tostring(zoneId or 0) .. "|" .. tostring(level or 0) .. "|" .. tostring(seq) .. "|" .. leader .. "|" .. tostring(Sync.MyGUID() or "") .. "|" .. classFile }
     for _, m in ipairs(ChunkList("2|A|" .. seq .. "|", SortedKeys(activeSet))) do msgs[#msgs + 1] = m end
     for _, m in ipairs(ChunkList("2|C|" .. seq .. "|", SortedKeys(completedSet))) do msgs[#msgs + 1] = m end
     local prog = progress or Sync.myProgress or {}
@@ -1205,6 +1210,7 @@ function Sync.OnMessage(prefix, msg, channel, sender)
         peer.pendingSeq = parts[5]
         peer.pendingLeader = parts[6] == "1"
         if parts[7] and parts[7] ~= "" then peer.guid = parts[7] end
+        if parts[8] and parts[8] ~= "" then peer.classFile = parts[8] end
         peer.pendingActive = {}
         peer.pendingCompleted = {}
         peer.pendingProgress = {}
@@ -1334,7 +1340,7 @@ function Sync.GetPeersInZone(zoneId)
     if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return out end
     for name, p in pairs(Sync.peers) do
         if p.zone and zoneId and tonumber(p.zone) == tonumber(zoneId) then
-            out[#out + 1] = { name = name, display = Sync.DisplayName(name), active = p.active or {}, completed = p.completed or {}, progress = p.progress, hasProgress = p.hasProgress, leader = p.leader, guid = p.guid }
+            out[#out + 1] = { name = name, display = Sync.DisplayName(name), active = p.active or {}, completed = p.completed or {}, progress = p.progress, hasProgress = p.hasProgress, leader = p.leader, guid = p.guid, classFile = p.classFile, level = p.level }
         end
     end
     table.sort(out, function(a, b) return a.name < b.name end)
@@ -1385,10 +1391,14 @@ end
 -- active with counts -> "3/8 collected"
 -- active without counts (older peer) -> "in progress"
 -- neither accepted nor completed -> "Needs quest"
+-- class/race/level cannot take the quest -> "Not eligible"
 function Sync.FormatMemberQuestStatus(member)
     if type(member) ~= "table" then return "Needs quest" end
     if member.completed then return "Complete" end
-    if not member.active then return "Needs quest" end
+    if not member.active then
+        if member.eligible == false then return "Not eligible" end
+        return "Needs quest"
+    end
     if member.hasProgress then
         local formatted = Sync.FormatObjectiveList(member.progress)
         if formatted then return formatted end
@@ -1463,10 +1473,17 @@ end
 function Sync.PartyProgressMembers()
     local members = {}
     local me = Sync.MyName()
+    local myClass = nil
+    if UnitClass then
+        local ok, _, cf = pcall(UnitClass, "player")
+        if ok then myClass = cf end
+    end
     members[1] = {
         name = me,
         display = Sync.DisplayName(me),
         self = true,
+        guid = Sync.MyGUID(),
+        classFile = myClass,
         active = Sync.myActive or {},
         completed = Sync.myCompleted or {},
         progress = Sync.myProgress or {},
@@ -1482,6 +1499,9 @@ function Sync.PartyProgressMembers()
             name = name,
             display = Sync.DisplayName(name),
             self = false,
+            guid = p.guid,
+            classFile = p.classFile,
+            level = p.level,
             active = p.active or {},
             completed = p.completed or {},
             progress = p.progress or {},
@@ -1532,6 +1552,14 @@ function Sync.BuildPartyProgress(arrowStop)
         -- stays "in progress" instead of hiding the panel.
         if active and (not row.progress or #row.progress == 0) then
             row.hasProgress = false
+        end
+        row.eligible = true
+        if row.needs then
+            local QD = ZC.QuestData
+            if QD and QD.IsMemberQuestEligible then
+                local ok, elig = pcall(QD.IsMemberQuestEligible, QD, qid, m)
+                if ok and elig == false then row.eligible = false end
+            end
         end
         row.status = Sync.FormatMemberQuestStatus(row)
         rows[#rows + 1] = row
