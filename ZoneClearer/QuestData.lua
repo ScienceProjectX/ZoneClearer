@@ -55,7 +55,7 @@ QuestData.FOREVER_ZONES = {
     { mapID = 1458, areaID = 1497,  name = "Undercity",              continent = "Eastern Kingdoms" },
     -- WoW: Forever Zones
     { mapID = 2521, areaID = 16593, name = "Zephras Isle",           continent = "WoW: Forever" },
-    { mapID = 2524, areaID = 16606, name = "Darkspear Islands",      continent = "WoW: Forever" },
+    { mapID = 2524, areaID = 16606, name = "Darkspear Islands",      continent = "WoW: Forever", isBattleground = true },
     { mapID = 2548, areaID = 16591, name = "Riverglades",            continent = "WoW: Forever" },
     { mapID = 2652, areaID = 16651, name = "Shen'dralas",            continent = "WoW: Forever" },
     { mapID = 2482, areaID = 616,   name = "Mount Hyjal",            continent = "WoW: Forever" },
@@ -801,6 +801,18 @@ function QuestData:GetFinisherInMap(questID, targetMapID, refX, refY)
     return nil, nil, nil
 end
 
+local function NormalizeObjectiveLabel(s)
+    if type(s) ~= "string" then return "" end
+    s = string.lower(s)
+    s = s:gsub("^%s*%d+%s*/%s*%d+%s+", "")
+    s = s:gsub("%s*:?%s*%d+%s*/%s*%d+%s*$", "")
+    s = s:gsub("%s*%(%d+%s*/%s*%d+%)%s*$", "")
+    s = s:gsub("%s+slain$", "")
+    s = s:gsub("%s+collected$", "")
+    s = s:gsub("^%s+", ""):gsub("%s+$", "")
+    return s
+end
+
 function QuestData:GetObjectiveStopsInMap(questID, targetMapID, logObjectives, refX, refY)
     local stops = {}
     local obj = _G.QuestDB.Get(questID, "objectives")
@@ -808,14 +820,62 @@ function QuestData:GetObjectiveStopsInMap(questID, targetMapID, logObjectives, r
     local qName = _G.QuestDB.Get(questID, "name") or ("Quest #" .. tostring(questID))
     local qLevel = _G.QuestDB.Get(questID, "questLevel") or 0
 
+    local siblingNames = {}
+    local function NoteSibling(label)
+        local n = NormalizeObjectiveLabel(label)
+        if n ~= "" then siblingNames[n] = true end
+    end
+    if type(obj) == "table" then
+        if type(obj[1]) == "table" then
+            for i = 1, #obj[1] do
+                local e = obj[1][i]
+                local id = type(e) == "table" and e[1] or e
+                NoteSibling((type(e) == "table" and e[2]) or (_G.NpcDB and _G.NpcDB.Get and _G.NpcDB.Get(id, "name")))
+            end
+        end
+        if type(obj[2]) == "table" then
+            for i = 1, #obj[2] do
+                local e = obj[2][i]
+                local id = type(e) == "table" and e[1] or e
+                NoteSibling((type(e) == "table" and e[2]) or (_G.ObjectDB and _G.ObjectDB.Get and _G.ObjectDB.Get(id, "name")))
+            end
+        end
+        if type(obj[3]) == "table" then
+            for i = 1, #obj[3] do
+                local e = obj[3][i]
+                local id = type(e) == "table" and e[1] or e
+                NoteSibling((type(e) == "table" and e[2]) or (_G.ItemDB and _G.ItemDB.Get and _G.ItemDB.Get(id, "name")))
+            end
+        end
+        if type(obj[5]) == "table" then
+            for i = 1, #obj[5] do
+                local e = obj[5][i]
+                if type(e) == "table" then NoteSibling(e[3]) end
+            end
+        end
+    end
+
     local function IsLabelDone(label)
         if not logObjectives or #logObjectives == 0 then return false end
         if not label or label == "" then return false end
+        local want = NormalizeObjectiveLabel(label)
+        if want == "" then return false end
+        -- Pass 1: exact normalized name match ("night web spider" ~= "young night web spider").
+        for i = 1, #logObjectives do
+            local lo = logObjectives[i]
+            if lo.text and NormalizeObjectiveLabel(lo.text) == want then
+                return lo.finished == true
+            end
+        end
+        -- Pass 2: fallback substring match, skipping leaderboard lines that belong to a sibling objective.
         local low = string.lower(label)
         for i = 1, #logObjectives do
             local lo = logObjectives[i]
-            if lo.text and string.find(string.lower(lo.text), low, 1, true) then
-                return lo.finished == true
+            if lo.text then
+                local normLo = NormalizeObjectiveLabel(lo.text)
+                if not (normLo ~= want and siblingNames[normLo]) and string.find(string.lower(lo.text), low, 1, true) then
+                    return lo.finished == true
+                end
             end
         end
         return false
@@ -1016,10 +1076,10 @@ function QuestData:FormatArrowObjectiveLine(obj)
     return name
 end
 
-function QuestData:GetUnfinishedObjectiveLines(questID)
+function QuestData:GetUnfinishedObjectiveLines(questID, activeLog)
     local qid = tonumber(questID)
     if not qid then return nil end
-    local log = self:GetActiveQuestLog()
+    local log = type(activeLog) == "table" and activeLog or self:GetActiveQuestLog()
     local q = log and (log[qid] or log[tostring(qid)])
     if not q or type(q.objectives) ~= "table" then return nil end
     local lines = {}
@@ -1228,24 +1288,9 @@ QuestData.SKILL_NAMES = {
 -- v1.7.2: WoW: Forever replaced the global skill line API with C_SkillInfo (Questie does the same in
 -- QuestieCompat). C_SkillInfo.GetSkillLineInfo(index) returns a table {name, isHeader, isCollapsed, rank, skillID}.
 -- Classic globals are used only when C_SkillInfo is absent.
-local function ScanCSkillInfo(skillID, want)
-    local csi = _G.C_SkillInfo
-    -- Collapsed headers hide the skills under them. Expand back to front like Questie, because
-    -- expanding a header adds lines after it and shifts later indices.
-    local canExpand = type(csi.ExpandSkillHeader) == "function"
-    if canExpand then
-        local okN, n = pcall(csi.GetNumSkillLines)
-        if okN and type(n) == "number" then
-            for i = n, 1, -1 do
-                local ok, info = pcall(csi.GetSkillLineInfo, i)
-                if ok and type(info) == "table" and info.isHeader and info.isCollapsed then
-                    pcall(csi.ExpandSkillHeader, i)
-                end
-            end
-        end
-    end
+local function ReadCSkillLines(csi, skillID, want)
     local okN, n = pcall(csi.GetNumSkillLines)
-    if not okN or type(n) ~= "number" then return nil end
+    if not okN or type(n) ~= "number" then return nil, false, false end
     local unreadCollapsed = false
     local sawEntry = false
     for i = 1, n do
@@ -1257,54 +1302,110 @@ local function ScanCSkillInfo(skillID, want)
             else
                 local id = tonumber(info.skillID)
                 if (id and id == skillID) or (not id and want and info.name == want) then
-                    return tonumber(info.rank) or 0
+                    return tonumber(info.rank) or 0, true, false
                 end
             end
         end
     end
+    return nil, sawEntry, unreadCollapsed
+end
+
+local function ScanCSkillInfo(skillID, want)
+    local csi = _G.C_SkillInfo
+    -- First pass: read without touching collapsed headers so an open Skills UI is undisturbed.
+    local rank, sawEntry, unreadCollapsed = ReadCSkillLines(csi, skillID, want)
+    if rank ~= nil then return rank end
     if not sawEntry then return nil end
-    -- A collapsed header we could not open may hide the profession: unknown, not "not learned".
-    if unreadCollapsed then return nil end
+    if not unreadCollapsed then return 0 end
+
+    if type(csi.ExpandSkillHeader) ~= "function" then return nil end
+    local openedNames = {}
+    local okN, n = pcall(csi.GetNumSkillLines)
+    if okN and type(n) == "number" then
+        for i = n, 1, -1 do
+            local ok, info = pcall(csi.GetSkillLineInfo, i)
+            if ok and type(info) == "table" and info.isHeader and info.isCollapsed then
+                if type(info.name) == "string" then openedNames[info.name] = true end
+                pcall(csi.ExpandSkillHeader, i)
+            end
+        end
+    end
+    rank, sawEntry, unreadCollapsed = ReadCSkillLines(csi, skillID, want)
+    if type(csi.CollapseSkillHeader) == "function" and next(openedNames) then
+        local okN2, n2 = pcall(csi.GetNumSkillLines)
+        if okN2 and type(n2) == "number" then
+            for i = n2, 1, -1 do
+                local ok, info = pcall(csi.GetSkillLineInfo, i)
+                if ok and type(info) == "table" and info.isHeader and not info.isCollapsed and openedNames[info.name] then
+                    pcall(csi.CollapseSkillHeader, i)
+                end
+            end
+        end
+    end
+    if rank ~= nil then return rank end
+    if not sawEntry or unreadCollapsed then return nil end
     return 0
+end
+
+local function ReadClassicSkillLines(want)
+    local okN, n = pcall(GetNumSkillLines)
+    if not okN or type(n) ~= "number" then return nil, false, false end
+    local unreadCollapsed = false
+    local sawEntry = false
+    for i = 1, n do
+        local ok, name, isHeader, isExpanded, rank = pcall(GetSkillLineInfo, i)
+        if ok then
+            sawEntry = true
+            if isHeader then
+                if not isExpanded then unreadCollapsed = true end
+            elseif name == want then
+                return tonumber(rank) or 0, true, false
+            end
+        end
+    end
+    return nil, sawEntry, unreadCollapsed
 end
 
 local function ScanClassicSkills(skillID, want)
     if not want or type(GetNumSkillLines) ~= "function" or type(GetSkillLineInfo) ~= "function" then return nil end
-    -- Classic: GetSkillLineInfo returns name, isHeader, isExpanded, rank. ExpandSkillHeader(0) opens all.
-    if type(ExpandSkillHeader) == "function" then
-        local okN, n = pcall(GetNumSkillLines)
-        if okN and type(n) == "number" then
-            for i = 1, n do
-                local ok, _, isHeader, isExpanded = pcall(GetSkillLineInfo, i)
-                if ok and isHeader and not isExpanded then pcall(ExpandSkillHeader, 0); break end
-            end
-        end
-    end
-    local okN, n = pcall(GetNumSkillLines)
-    if not okN or type(n) ~= "number" then return nil end
-    local unreadCollapsed = false
-    for i = 1, n do
-        local ok, name, isHeader, isExpanded, rank = pcall(GetSkillLineInfo, i)
-        if ok then
-            if isHeader then
-                if not isExpanded then unreadCollapsed = true end
-            elseif name == want then
-                return tonumber(rank) or 0
-            end
-        end
-    end
+    local rank, sawEntry, unreadCollapsed = ReadClassicSkillLines(want)
+    if rank ~= nil then return rank end
+    if not sawEntry then return nil end
+    if not unreadCollapsed then return 0 end
+
+    if type(ExpandSkillHeader) ~= "function" then return nil end
+    pcall(ExpandSkillHeader, 0)
+    rank, sawEntry, unreadCollapsed = ReadClassicSkillLines(want)
+    if rank ~= nil then return rank end
     if unreadCollapsed then return nil end
     return 0
 end
 
+function QuestData:BeginSkillScan()
+    self._scanSkillCache = {}
+end
+
+function QuestData:EndSkillScan()
+    self._scanSkillCache = nil
+end
+
 function QuestData:GetPlayerSkillRank(skillID)
     if type(skillID) ~= "number" then return nil end
+    local cache = self._scanSkillCache
+    if cache and cache[skillID] ~= nil then
+        local entry = cache[skillID]
+        return entry.rank
+    end
     local want = self.SKILL_NAMES[skillID]
     local csi = _G.C_SkillInfo
+    local rank
     if type(csi) == "table" and type(csi.GetNumSkillLines) == "function" and type(csi.GetSkillLineInfo) == "function" then
-        return ScanCSkillInfo(skillID, want)
+        rank = ScanCSkillInfo(skillID, want)
+    else
+        rank = ScanClassicSkills(skillID, want)
     end
-    return ScanClassicSkills(skillID, want)
+    if cache then cache[skillID] = { rank = rank } end
+    return rank
 end
 
 -- Peer's synced profession rank. nil means the rank was not received.
@@ -1572,6 +1673,17 @@ function QuestData:GetObjectiveDestination(questID, targetMapID)
                 end
             end
         end
+        if type(obj[5]) == "table" then
+            for i = 1, #obj[5] do
+                local e = obj[5][i]
+                if type(e) == "table" and type(e[1]) == "table" then
+                    for j = 1, #e[1] do
+                        local m, x, y = npcMap(e[1][j])
+                        if m then return m, self:GetZoneName(m), x, y end
+                    end
+                end
+            end
+        end
     end
     local triggerEnd = _G.QuestDB.Get(questID, "triggerEnd")
     if type(triggerEnd) == "table" and type(triggerEnd[2]) == "table" then
@@ -1581,11 +1693,11 @@ function QuestData:GetObjectiveDestination(questID, targetMapID)
     return self:GetDestinationZone(questID, targetMapID)
 end
 
-function QuestData:ScanZone(targetMapID, opts)
+function QuestData:ScanZone(targetMapID, opts, preloadedLog)
     self:Init()
     opts = opts or {}
 
-    local activeLog = self:GetActiveQuestLog()
+    local activeLog = type(preloadedLog) == "table" and preloadedLog or self:GetActiveQuestLog()
     local slotInfo = self:GetQuestLogSlotInfo(activeLog)
 
     local result = {
@@ -1597,6 +1709,7 @@ function QuestData:ScanZone(targetMapID, opts)
         questsCompleted = {},
         secretsList = {},
         slotInfo = slotInfo,
+        activeLog = activeLog,
         stats = {
             questsDone = 0,
             questsTotal = 0,
@@ -1616,11 +1729,12 @@ function QuestData:ScanZone(targetMapID, opts)
     if not targetMapID then return result end
 
     local ctx = self:GetPlayerContext()
-    local activeLogForBooks = self:GetActiveQuestLog() or {}
+    local activeLogForBooks = activeLog or {}
     local curMap, px, py = self:GetPlayerPosOnMap(targetMapID)
     local refX, refY = (curMap == targetMapID and px) or 50, (curMap == targetMapID and py) or 50
 
     if result.dbReady then
+        self:BeginSkillScan()
         local candidateIDs = self:GetCandidateQuestIDsForZone(targetMapID)
         local candidateSet = {}
         for i = 1, #candidateIDs do candidateSet[candidateIDs[i]] = true end
@@ -1787,6 +1901,7 @@ function QuestData:ScanZone(targetMapID, opts)
                 end
             end
         end
+        self:EndSkillScan()
 
         -- v1.2.0: build sync sets for Party Sync
         for qid in pairs(activeLog) do
@@ -1822,50 +1937,59 @@ function QuestData:ScanZone(targetMapID, opts)
     end
 
     -- 3) WoW: Forever Library Books & Zone Secrets (linked to their QuestieDB book quests)
-    pcall(ZC.SecretsData.ScanBags, ZC.SecretsData)
+    if ZC.SecretsData.EnsureBagsScanned then
+        pcall(ZC.SecretsData.EnsureBagsScanned, ZC.SecretsData)
+    else
+        pcall(ZC.SecretsData.ScanBags, ZC.SecretsData)
+    end
     local secrets = ZC.SecretsData:GetEntriesForZone(targetMapID, ctx.faction)
-    local booksInBags = 0
     local carryingBooks = {}
     for i = 1, #secrets do
         local e = secrets[i]
         local collected = ZC.SecretsData:IsCollected(e)
         local carrying = (not collected) and ZC.SecretsData:IsCarrying(e, activeLogForBooks)
-        if carrying and e.kind == "BOOK" then
-            booksInBags = booksInBags + 1
-            carryingBooks[#carryingBooks + 1] = e
-        end
         if e.chain == "CSB" and ZC.SecretsData.IsCSBStopDone and ZC.SecretsData:IsCSBStopDone(e, activeLogForBooks, ctx.faction) then
             collected = true
             carrying = ZC.SecretsData:CSBNeedsOutbound(e, activeLogForBooks, ctx.faction)
         end
-        result.stats.secretsTotal = result.stats.secretsTotal + 1
-        if collected then
-            result.stats.secretsDone = result.stats.secretsDone + 1
-        end
-        result.secretsList[#result.secretsList + 1] = {
-            entry = e,
-            collected = collected,
-            carrying = carrying and true or false,
-        }
-        if opts.includeSecrets and not collected and not carrying then
-            local bx, by = e.x, e.y
-            if e.kind == "BOOK" and e.questID then
-                local qx, qy = self:GetBookQuestCoords(e.questID, targetMapID, e.x, e.y)
-                if qx and qy then bx, by = qx, qy end
+        local skipDungeonEntry = (e.inDungeon and not opts.includeDungeons and not collected and not carrying)
+        if not skipDungeonEntry then
+            if carrying and e.kind == "BOOK" then
+                carryingBooks[#carryingBooks + 1] = e
             end
-            result.stops[#result.stops + 1] = {
-                id = "secret_" .. e.id,
-                kind = e.kind,
-                secretEntry = e,
-                questID = e.questID,
-                name = e.name,
-                sublabel = e.subzone or (e.kind == "BOOK" and "Library Book" or "Zone Secret"),
-                notes = e.notes,
-                x = bx, y = by,
-                mapID = targetMapID,
+            result.stats.secretsTotal = result.stats.secretsTotal + 1
+            if collected then
+                result.stats.secretsDone = result.stats.secretsDone + 1
+            end
+            result.secretsList[#result.secretsList + 1] = {
+                entry = e,
+                collected = collected,
+                carrying = carrying and true or false,
             }
+            if opts.includeSecrets and not collected and not carrying then
+                local bx, by = e.x, e.y
+                if e.kind == "BOOK" and e.questID then
+                    local qx, qy = self:GetBookQuestCoords(e.questID, targetMapID, e.x, e.y)
+                    if qx and qy then bx, by = qx, qy end
+                end
+                result.stops[#result.stops + 1] = {
+                    id = "secret_" .. e.id,
+                    kind = e.kind,
+                    secretEntry = e,
+                    questID = e.questID,
+                    name = e.name,
+                    sublabel = e.subzone or (e.kind == "BOOK" and "Library Book" or "Zone Secret"),
+                    notes = e.notes,
+                    x = bx, y = by,
+                    mapID = targetMapID,
+                }
+            end
         end
     end
+    if ZC.SecretsData.GetCarryingBooks then
+        carryingBooks = ZC.SecretsData:GetCarryingBooks(activeLogForBooks, ctx.faction)
+    end
+    local booksInBags = #carryingBooks
     result.booksInBags = booksInBags
 
     -- Cozy Sleeping Bag: if this zone's object is done and the next click is elsewhere,
@@ -1924,7 +2048,8 @@ function QuestData:ScanZone(targetMapID, opts)
         end
     end
 
-    -- Books already picked up but not handed in -> remind via Outbound (faction librarian)
+    -- Books already picked up but not handed in -> route locally in the Librarian's city,
+    -- or remind via Outbound elsewhere.
     if booksInBags > 0 and opts.includeSecrets then
         local libMap, libX, libY, libName
         if ctx.faction == "Horde" then
@@ -1933,21 +2058,38 @@ function QuestData:ScanZone(targetMapID, opts)
             libMap, libX, libY, libName = 1453, 49.0, 86.4, "Garion Wendell"
         end
         local libZone = self:GetZoneName(libMap)
-        for i = 1, #carryingBooks do
-            local e = carryingBooks[i]
-            result.outboundStops[#result.outboundStops + 1] = {
-                id = "bookturnin_" .. e.id,
+        if targetMapID == libMap then
+            local firstBook = carryingBooks[1]
+            local label = (booksInBags == 1)
+                and ("Turn in Book: " .. (firstBook.name or "Library Book"))
+                or string.format("Turn in Library Books (%d in bags)", booksInBags)
+            result.stops[#result.stops + 1] = {
+                id = "bookturnin_librarian",
                 kind = "BOOK",
-                isOutbound = true,
-                secretEntry = e,
-                questID = e.questID,
-                name = "Book in bags: " .. (e.name or "Library Book"),
-                destMapID = libMap,
-                destZoneName = libZone,
-                sublabel = "Hand in to " .. libName .. " [-> " .. libZone .. "]",
+                secretEntry = firstBook,
+                questID = firstBook.questID,
+                name = label,
+                sublabel = "Hand in to " .. libName,
                 x = libX, y = libY,
                 mapID = libMap,
             }
+        else
+            for i = 1, #carryingBooks do
+                local e = carryingBooks[i]
+                result.outboundStops[#result.outboundStops + 1] = {
+                    id = "bookturnin_" .. e.id,
+                    kind = "BOOK",
+                    isOutbound = true,
+                    secretEntry = e,
+                    questID = e.questID,
+                    name = "Book in bags: " .. (e.name or "Library Book"),
+                    destMapID = libMap,
+                    destZoneName = libZone,
+                    sublabel = "Hand in to " .. libName .. " [-> " .. libZone .. "]",
+                    x = libX, y = libY,
+                    mapID = libMap,
+                }
+            end
         end
     end
 
@@ -2155,7 +2297,7 @@ function QuestData:ApplyPartySync(scan, peers, opts)
     local ctx = self:GetPlayerContext()
     local curMap, px, py = self:GetPlayerPosOnMap(targetMapID)
     local refX, refY = (curMap == targetMapID and px) or 50, (curMap == targetMapID and py) or 50
-    local activeLog = self:GetActiveQuestLog()
+    local activeLog = type(scan.activeLog) == "table" and scan.activeLog or self:GetActiveQuestLog()
     local candidates = self:GetCandidateQuestIDsForZone(targetMapID)
 
     local myCompleted = scan.syncCompleted or {}
@@ -2322,6 +2464,7 @@ function QuestData:ObjectiveAreaPoints(stop)
     local npcID = tonumber(id:match("_c(%d+)$"))
     local objID = tonumber(id:match("_o(%d+)$"))
     local itemID = tonumber(id:match("_i(%d+)$"))
+    local killIdx = tonumber(id:match("_k(%d+)$"))
     if npcID and _G.NpcDB then
         self:CollectSpawnsInMap(_G.NpcDB.Get(npcID, "spawns"), mapID, pts)
     elseif objID and _G.ObjectDB then
@@ -2336,6 +2479,14 @@ function QuestData:ObjectiveAreaPoints(stop)
                     local did = type(d) == "table" and d[1] or d
                     if did then self:CollectSpawnsInMap(db.Get(did, "spawns"), mapID, pts) end
                 end
+            end
+        end
+    elseif killIdx and _G.QuestDB and _G.NpcDB then
+        local obj = _G.QuestDB.Get(stop.questID, "objectives")
+        local entry = type(obj) == "table" and type(obj[5]) == "table" and obj[5][killIdx]
+        if type(entry) == "table" and type(entry[1]) == "table" then
+            for i = 1, math.min(#entry[1], 15) do
+                self:CollectSpawnsInMap(_G.NpcDB.Get(entry[1][i], "spawns"), mapID, pts)
             end
         end
     end

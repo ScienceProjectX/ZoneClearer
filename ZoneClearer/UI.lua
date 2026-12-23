@@ -7,7 +7,7 @@ local MAX_VISIBLE_STOPS = 7
 local MAX_OUTBOUND_ROWS = 3
 
 -- v1.1.0 tracker layout metrics (used by UI:LayoutTracker so nothing overlaps)
-UI_LAYOUT = {
+local UI_LAYOUT = {
     WIDTH = 320,
     MARGIN = 14,
     TOP_TO_STOPS = 198,    -- top edge -> first stop row (includes 3rd checkbox row)
@@ -17,6 +17,14 @@ UI_LAYOUT = {
     OUTBOUND_ROW = 19,
     FOOTER = 40,           -- divider + 20px buttons + padding
 }
+
+local function RegisterSpecialFrame(name)
+    if type(UISpecialFrames) ~= "table" or not name then return end
+    for i = 1, #UISpecialFrames do
+        if UISpecialFrames[i] == name then return end
+    end
+    table.insert(UISpecialFrames, name)
+end
 
 local function CreateClassicStatusBar(parent, width, height, r, g, b)
     local holder = CreateFrame("Frame", nil, parent, "BackdropTemplate")
@@ -360,7 +368,9 @@ function UI:CreateTracker()
                 GameTooltip:AddLine(stop.notes, 0.78, 0.88, 1.0, true)
             end
             GameTooltip:AddLine(string.format("Coords: (%.1f, %.1f)", stop.x or 0, stop.y or 0), 0.7, 0.7, 0.7)
-            if stop.secretEntry then
+            if stop.leaderSynth or stop.kind == "CORPSE" then
+                GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin)", 0.7, 0.7, 0.7)
+            elseif stop.secretEntry then
                 GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Skip", 0.55, 0.9, 0.55)
             else
                 GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Skip", 0.7, 0.7, 0.7)
@@ -408,6 +418,11 @@ function UI:CreateTracker()
         hl:SetAllPoints(row)
         hl:SetColorTexture(0.85, 0.68, 0.22, 0.16)
 
+        local bg = row:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints(row)
+        bg:SetColorTexture(0, 0, 0, 0)
+        row.bg = bg
+
         local text = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         text:SetPoint("LEFT", row, "LEFT", 2, 0)
         text:SetPoint("RIGHT", row, "RIGHT", -2, 0)
@@ -420,11 +435,21 @@ function UI:CreateTracker()
             if selfRow.stop then ZC:PinStop(selfRow.stop) end
         end)
         row:SetScript("OnEnter", function(selfRow)
-            if not selfRow.stop then return end
+            local stop = selfRow.stop
+            if not stop then return end
             GameTooltip:SetOwner(selfRow, "ANCHOR_LEFT")
-            GameTooltip:AddLine(selfRow.stop.name or "Outbound Quest", 1, 0.82, 0)
-            GameTooltip:AddLine(selfRow.stop.sublabel or "", 0.9, 0.9, 0.9, true)
-            GameTooltip:AddLine("Click to pin arrow manually.", 0.65, 0.85, 1.0)
+            GameTooltip:AddLine(stop.name or "Outbound Quest", 1, 0.82, 0)
+            if stop.sublabel and stop.sublabel ~= "" then
+                GameTooltip:AddLine(stop.sublabel, 0.9, 0.9, 0.9, true)
+            end
+            if stop.notes and stop.notes ~= "" then
+                GameTooltip:AddLine(stop.notes, 0.78, 0.88, 1.0, true)
+            end
+            if type(stop.x) == "number" and type(stop.y) == "number" then
+                GameTooltip:AddLine(string.format("Coords: (%.1f, %.1f)%s", stop.x, stop.y,
+                    stop.destZoneName and (" in " .. stop.destZoneName) or ""), 0.7, 0.7, 0.7)
+            end
+            GameTooltip:AddLine("Click to pin arrow manually (click again to unpin).", 0.65, 0.85, 1.0)
             GameTooltip:Show()
         end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -922,9 +947,6 @@ function UI:UpdateTracker(scan, route, deferredPickups)
     local partyText = nil
     if ZoneClearerDB.syncGroup == true then
         partyText = scan.partyStatus or "|cFF7FB4FFParty Sync:|r waiting for group..."
-        if scan.routeLockedBy and partyText then
-            partyText = partyText
-        end
     end
     self:SetPartyStatus(partyText)
 
@@ -973,8 +995,18 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         local ob = outbound[i]
         if ob and #outbound > 0 then
             row.stop = ob
+            local isPinned = (ZC.pinnedStopID == ob.id)
+            local pinPrefix = isPinned and "|cFFFFD100[PIN]|r " or ""
+            if row.bg then
+                if isPinned then
+                    row.bg:SetColorTexture(0.85, 0.68, 0.22, 0.35)
+                else
+                    row.bg:SetColorTexture(0, 0, 0, 0)
+                end
+            end
             local tag = ob.destZoneName and ("|cFFFFAA33[-> " .. ob.destZoneName .. "]|r ") or ""
-            row.text:SetText(tag .. "|cFFCCCCCC" .. (ob.name or "Quest") .. "|r")
+            local nameColor = isPinned and "|cFFFFFFFF" or "|cFFCCCCCC"
+            row.text:SetText(pinPrefix .. tag .. nameColor .. (ob.name or "Quest") .. "|r")
             row:Show()
         else
             row.stop = nil
@@ -1030,6 +1062,7 @@ function UI:CreateZonePicker()
     f:SetBackdropColor(0.08, 0.06, 0.04, 0.96)
     f:SetScript("OnDragStart", function(sf) sf:StartMoving() end)
     f:SetScript("OnDragStop", function(sf) sf:StopMovingOrSizing() end)
+    RegisterSpecialFrame("ZoneClearerZonePicker")
 
     local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
@@ -1123,6 +1156,7 @@ function UI:CreateChecklist()
     f:SetBackdropColor(0.08, 0.06, 0.04, 0.96)
     f:SetScript("OnDragStart", function(sf) sf:StartMoving() end)
     f:SetScript("OnDragStop", function(sf) sf:StopMovingOrSizing() end)
+    RegisterSpecialFrame("ZoneClearerChecklistFrame")
 
     local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
@@ -1140,6 +1174,7 @@ function UI:CreateChecklist()
         { key = "FLIGHTS",   label = "Flight Points", w = 96 },
         { key = "OUTBOUND",  label = "Outbound", w = 84 },
     }
+    self.clTabDefs = tabs
     self.clTabBtns = {}
     local prevBtn = nil
     for i = 1, #tabs do
@@ -1175,6 +1210,13 @@ function UI:CreateChecklist()
     return f
 end
 
+function UI:OpenChecklistTab(tabKey)
+    if not self.checklist then self:CreateChecklist() end
+    if tabKey then self.clTab = tabKey end
+    self:PopulateChecklist(ZC.lastScan)
+    self.checklist:Show()
+end
+
 function UI:ToggleChecklist()
     if not self.checklist then self:CreateChecklist() end
     if self.checklist:IsShown() then
@@ -1186,8 +1228,27 @@ function UI:ToggleChecklist()
 end
 
 function UI:PopulateChecklist(scan)
-    if ZC.SecretsData and ZC.SecretsData.ScanBags then pcall(ZC.SecretsData.ScanBags, ZC.SecretsData) end
-    if not self.checklist or not scan then return end
+    if ZC.SecretsData then
+        local scanFn = ZC.SecretsData.EnsureBagsScanned or ZC.SecretsData.ScanBags
+        if scanFn then pcall(scanFn, ZC.SecretsData) end
+    end
+    if not self.checklist then return end
+    if self.clTabDefs and self.clTabBtns then
+        for i = 1, #self.clTabDefs do
+            local t = self.clTabDefs[i]
+            local btn = self.clTabBtns[t.key]
+            if btn then
+                if self.clTab == t.key then
+                    btn:SetText("|cFFFFD100" .. t.label .. "|r")
+                    if btn.Disable then btn:Disable() end
+                else
+                    btn:SetText(t.label)
+                    if btn.Enable then btn:Enable() end
+                end
+            end
+        end
+    end
+    if not scan then return end
     self.clHeader:SetText("Zone Checklist - " .. (scan.zoneName or ""))
 
     for i = 1, #self.clRows do self.clRows[i]:Hide() end
@@ -1202,6 +1263,8 @@ function UI:PopulateChecklist(scan)
                     or ZC.Arrow.ICONS.PICKUP,
                 text = string.format("[%d] %s", q.level or 0, q.name or "Quest"),
                 right = q.status or "",
+                tooltipTitle = q.name or "Quest",
+                tooltipSub = string.format("Quest Level %d — %s (ID %s)", q.level or 0, q.status or "AVAILABLE", tostring(q.questID or q.id or "?")),
             }
         end
     elseif self.clTab == "COMPLETED" then
@@ -1211,12 +1274,15 @@ function UI:PopulateChecklist(scan)
                 icon = ZC.Arrow.ICONS.TURNIN,
                 text = string.format("|cFF77DD77[%d] %s|r", q.level or 0, q.name or "Quest"),
                 right = "|cFF77DD77Done|r",
+                tooltipTitle = q.name or "Quest",
+                tooltipSub = string.format("Quest Level %d — Completed (ID %s)", q.level or 0, tostring(q.questID or q.id or "?")),
             }
         end
     elseif self.clTab == "SECRETS" then
         for i = 1, #scan.secretsList do
             local s = scan.secretsList[i]
             local e = s.entry
+            local statusLabel = s.collected and "Collected" or (s.carrying and "In bags (turn in to Librarian)" or "Uncollected")
             items[#items + 1] = {
                 icon = (e.kind == "BOOK") and ZC.Arrow.ICONS.BOOK or ZC.Arrow.ICONS.SECRET,
                 text = string.format("%s%s|r  |cFFAAAAAA(%.1f, %.1f)|r%s", s.collected and "|cFF77DD77" or (s.carrying and "|cFF73E6D9" or "|cFFFFE8A3"), e.name, e.x, e.y,
@@ -1224,6 +1290,8 @@ function UI:PopulateChecklist(scan)
                 secretEntry = e,
                 collected = s.collected,
                 notes = e.notes,
+                tooltipTitle = e.name or e.id,
+                tooltipSub = string.format("%s — %s (%.1f, %.1f)", e.kind == "BOOK" and "Library Book" or "Secret", statusLabel, e.x or 0, e.y or 0),
             }
         end
     elseif self.clTab == "FLIGHTS" then
@@ -1238,6 +1306,8 @@ function UI:PopulateChecklist(scan)
                 text = string.format("%s%s|r  |cFFAAAAAA(%s, %.1f, %.1f)|r", fp.known and "|cFF77DD77" or "|cFFFFE8A3",
                     fp.hubName or fp.npcName or "Flight Master", fp.npcName or "Flight Master", fp.x or 0, fp.y or 0),
                 right = fp.known and "|cFF77DD77Unlocked|r" or "|cFFFFAA33Not yet|r",
+                tooltipTitle = fp.hubName or fp.npcName or "Flight Master",
+                tooltipSub = string.format("%s (%.1f, %.1f) — %s", fp.npcName or "Flight Master", fp.x or 0, fp.y or 0, fp.known and "Unlocked" or "Not yet discovered"),
             }
         end
     elseif self.clTab == "OUTBOUND" then
@@ -1248,6 +1318,11 @@ function UI:PopulateChecklist(scan)
                 text = (ob.name or "Quest"),
                 right = ob.destZoneName and ("|cFFFFAA33-> " .. ob.destZoneName .. "|r") or "",
                 outboundStop = ob,
+                notes = ob.notes,
+                tooltipTitle = ob.name or "Quest",
+                tooltipSub = ob.sublabel or (ob.destZoneName and ("Destination: " .. ob.destZoneName) or nil),
+                tooltipCoords = (type(ob.x) == "number" and type(ob.y) == "number")
+                    and string.format("Coords: (%.1f, %.1f)%s", ob.x, ob.y, ob.destZoneName and (" in " .. ob.destZoneName) or "") or nil,
             }
         end
     end
@@ -1263,6 +1338,7 @@ function UI:PopulateChecklist(scan)
         if not row then
             row = CreateFrame("Frame", nil, self.clContent)
             row:SetSize(436, 22)
+            row:EnableMouse(true)
             local icon = row:CreateTexture(nil, "ARTWORK")
             icon:SetSize(16, 16)
             icon:SetPoint("LEFT", row, "LEFT", 2, 0)
@@ -1285,9 +1361,28 @@ function UI:PopulateChecklist(scan)
             text:SetWordWrap(false)
             row.text = text
 
+            row:SetScript("OnEnter", function(selfRow)
+                local item = selfRow.item
+                if not item or not item.tooltipTitle then return end
+                GameTooltip:SetOwner(selfRow, "ANCHOR_LEFT")
+                GameTooltip:AddLine(item.tooltipTitle, 1, 0.82, 0)
+                if item.tooltipSub and item.tooltipSub ~= "" then
+                    GameTooltip:AddLine(item.tooltipSub, 0.9, 0.9, 0.9, true)
+                end
+                if item.notes and item.notes ~= "" then
+                    GameTooltip:AddLine(item.notes, 0.78, 0.88, 1.0, true)
+                end
+                if item.tooltipCoords and item.tooltipCoords ~= "" then
+                    GameTooltip:AddLine(item.tooltipCoords, 0.7, 0.7, 0.7)
+                end
+                GameTooltip:Show()
+            end)
+            row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
             self.clRows[i] = row
         end
 
+        row.item = it
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", self.clContent, "TOPLEFT", 0, -y)
         if it.icon then
@@ -1308,9 +1403,11 @@ function UI:PopulateChecklist(scan)
         elseif it.outboundStop then
             row.right:Hide()
             row.actionBtn:Show()
-            row.actionBtn:SetText("Pin Arrow")
+            local isPinned = (ZC.pinnedStopID == it.outboundStop.id)
+            row.actionBtn:SetText(isPinned and "Unpin" or "Pin Arrow")
             row.actionBtn:SetScript("OnClick", function()
                 ZC:PinStop(it.outboundStop)
+                UI:PopulateChecklist(ZC.lastScan)
             end)
         else
             row.actionBtn:Hide()
@@ -1432,9 +1529,7 @@ function UI:CreateDiagnostics()
     f:SetBackdropColor(0.08, 0.06, 0.04, 0.96)
     f:SetScript("OnDragStart", function(sf) sf:StartMoving() end)
     f:SetScript("OnDragStop", function(sf) sf:StopMovingOrSizing() end)
-    if UISpecialFrames then
-        table.insert(UISpecialFrames, "ZoneClearerDiagnosticsFrame")
-    end
+    RegisterSpecialFrame("ZoneClearerDiagnosticsFrame")
 
     local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
