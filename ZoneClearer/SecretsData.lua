@@ -68,15 +68,15 @@ SecretsData.ENTRIES = {
     { id = "book_33", questID = 84396, kind = "BOOK", mapID = 1428, x = 29.0, y = 37.5, name = "Magma or Lava?", subzone = "Blackrock Mountain", faction = "ALL", minLevel = 50, notes = "Library Book #33 (Burning Steppes / Blackrock Mountain, approximate pin)." },
     { id = "book_34", questID = 84402, kind = "BOOK", mapID = 1422, x = 69.4, y = 72.8, name = "Necromancy 101", subzone = "Caer Darrow", faction = "ALL", minLevel = 50, notes = "Library Book #34 (Western Plaguelands)." },
     { id = "book_35", questID = 84395, kind = "BOOK", mapID = 1422, x = 38.0, y = 54.0, name = "Undead Potatoes", subzone = "Felstone Field", faction = "ALL", minLevel = 50, notes = "Library Book #35 (Western Plaguelands)." },
-    { id = "book_36", questID = 81953, kind = "BOOK", mapID = 1428, x = 29.0, y = 37.5, name = "Stonewrought Design", subzone = "Inside Blackrock Depths", faction = "ALL", minLevel = 52, notes = "Library Book #36 (Inside Blackrock Depths; pin marks Blackrock Mountain entrance)." },
+    { id = "book_36", questID = 81953, kind = "BOOK", inDungeon = true, mapID = 1428, x = 29.0, y = 37.5, name = "Stonewrought Design", subzone = "Inside Blackrock Depths", faction = "ALL", minLevel = 52, notes = "Library Book #36 (Inside Blackrock Depths; pin marks Blackrock Mountain entrance)." },
     { id = "book_37", questID = 84398, kind = "BOOK", mapID = 1423, x = 71.8, y = 48.2, name = "A Study of the Light", subzone = "Light's Hope Chapel", faction = "ALL", minLevel = 53, notes = "Library Book #37 (Eastern Plaguelands)." },
-    { id = "book_38", questID = 84401, kind = "BOOK", mapID = 1423, x = 26.5, y = 15.0, name = "Scourge: Undead Menace or Misunderstood?", subzone = "Stratholme", faction = "ALL", minLevel = 55, notes = "Library Book #38 (Eastern Plaguelands / Stratholme)." },
+    { id = "book_38", questID = 84401, kind = "BOOK", inDungeon = true, mapID = 1423, x = 26.5, y = 15.0, name = "Scourge: Undead Menace or Misunderstood?", subzone = "Stratholme", faction = "ALL", minLevel = 55, notes = "Library Book #38 (Eastern Plaguelands / Stratholme)." },
     { id = "book_39", questID = 84400, kind = "BOOK", mapID = 1423, x = 47.3, y = 42.3, name = "The Knight and the Lady", subzone = "Blackwood Lake", faction = "ALL", minLevel = 53, notes = "Library Book #39 (Eastern Plaguelands)." },
     { id = "book_40", questID = 84399, kind = "BOOK", mapID = 1452, x = 61.0, y = 38.0, name = "Ka-Boom!", subzone = "Everlook", faction = "ALL", minLevel = 55, notes = "Library Book #40 (Winterspring)." },
 
     -- Faction Librarians (Book Turn-In NPCs)
-    { id = "librarian_alliance", kind = "SECRET", mapID = 1453, x = 49.0, y = 86.4, name = "Librarian: Garion Wendell (Book Turn-In)", subzone = "Mage Quarter, Wizard's Sanctum", faction = "Alliance", minLevel = 1, notes = "Turn in collected Library Books here (rewards at 10, 20, 25, 35 books)." },
-    { id = "librarian_horde", kind = "SECRET", mapID = 1458, x = 74.0, y = 32.4, name = "Librarian: Owen Thadd (Book Turn-In)", subzone = "The Magic Quarter", faction = "Horde", minLevel = 1, notes = "Turn in collected Library Books here (rewards at 10, 20, 25, 35 books)." },
+    { id = "librarian_alliance", kind = "LIBRARIAN", mapID = 1453, x = 49.0, y = 86.4, name = "Librarian: Garion Wendell (Book Turn-In)", subzone = "Mage Quarter, Wizard's Sanctum", faction = "Alliance", minLevel = 1, notes = "Turn in collected Library Books here (rewards at 10, 20, 25, 35 books)." },
+    { id = "librarian_horde", kind = "LIBRARIAN", mapID = 1458, x = 74.0, y = 32.4, name = "Librarian: Owen Thadd (Book Turn-In)", subzone = "The Magic Quarter", faction = "Horde", minLevel = 1, notes = "Turn in collected Library Books here (rewards at 10, 20, 25, 35 books)." },
 
     -------------------------------------------------------------------------
     -- VERIFIED WOW: FOREVER ZONE SECRETS
@@ -267,6 +267,13 @@ local function NormItemName(n)
 end
 SecretsData.NormItemName = NormItemName
 
+SecretsData.bagsDirty = true
+SecretsData.lastBagScanAt = nil
+
+function SecretsData:MarkBagsDirty()
+    self.bagsDirty = true
+end
+
 function SecretsData:ScanBags()
     local names, ids = {}, {}
     local numSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
@@ -302,7 +309,17 @@ function SecretsData:ScanBags()
     end
     self.bagItemNames = names
     self.bagItemIDs = ids
+    self.bagsDirty = false
+    self.lastBagScanAt = (GetTime and GetTime()) or 0
     return names
+end
+
+function SecretsData:EnsureBagsScanned()
+    local now = (GetTime and GetTime()) or 0
+    if self.bagsDirty ~= false or not self.lastBagScanAt or (now - self.lastBagScanAt) >= 5.0 or now < self.lastBagScanAt then
+        return self:ScanBags()
+    end
+    return self.bagItemNames
 end
 
 local function ItemCount(id)
@@ -311,6 +328,22 @@ local function ItemCount(id)
     if type(fn) ~= "function" then return 0 end
     local ok, c = pcall(fn, id, true)
     return (ok and tonumber(c)) or 0
+end
+
+local function IsSecretQuestCompleted(qid)
+    if not qid then return false end
+    if ZC.QuestData and type(ZC.QuestData.IsQuestCompleted) == "function" then
+        local ok, done = pcall(ZC.QuestData.IsQuestCompleted, ZC.QuestData, qid)
+        if ok and done then return true end
+    end
+    if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+        local ok, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, qid)
+        if ok and done then return true end
+    elseif _G.IsQuestFlaggedCompleted then
+        local ok, done = pcall(_G.IsQuestFlaggedCompleted, qid)
+        if ok and done then return true end
+    end
+    return false
 end
 
 function SecretsData:IsInBags(entry)
@@ -340,15 +373,16 @@ end
 
 function SecretsData:IsCollected(entry)
     if not entry then return false end
-    if self:IsInBags(entry) then return true end
+    -- Library books are items carried to the faction Librarian to complete entry.questID;
+    -- while still in bags (before turn-in) they are "carrying", not completed.
+    if entry.kind ~= "BOOK" and self:IsInBags(entry) then return true end
     local db = ZoneClearerDB and ZoneClearerDB.collectedSecrets
     local key = entry.shareId or entry.id
     if db and (db[key] or db[entry.id]) then
         return true
     end
-    if entry.questID and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
-        local ok, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, entry.questID)
-        if ok and done then return true end
+    if entry.questID and IsSecretQuestCompleted(entry.questID) then
+        return true
     end
     -- v1.7.10: a Cozy Sleeping Bag stop is done once its start quest is in the log
     -- or the chain has moved past that object. These entries had no questID, so an
@@ -359,16 +393,33 @@ function SecretsData:IsCollected(entry)
     return false
 end
 
--- "carrying": the book quest is in the quest log (book picked up, not yet handed in).
--- For the sleeping-bag chain, carrying means this zone's object is done and the next
--- click is in another zone.
+-- "carrying": a Library Book is in the player's bags (or its turn-in quest is active)
+-- and not yet handed in to the faction Librarian. For the sleeping-bag chain, carrying
+-- means this zone's object is done and the next click is in another zone.
 function SecretsData:IsCarrying(entry, activeLog)
     if not entry then return false end
     if entry.chain == "CSB" then
         return self:IsCSBStopDone(entry, activeLog) and self:CSBNeedsOutbound(entry, activeLog)
     end
+    if self:IsCollected(entry) then return false end
+    if entry.kind == "BOOK" and self:IsInBags(entry) then return true end
     if not entry.questID or type(activeLog) ~= "table" then return false end
-    return activeLog[entry.questID] ~= nil
+    return activeLog[entry.questID] ~= nil or activeLog[tostring(entry.questID)] ~= nil
+end
+
+function SecretsData:GetCarryingBooks(activeLog, playerFaction)
+    local out, seen = {}, {}
+    for i = 1, #self.ENTRIES do
+        local e = self.ENTRIES[i]
+        if e.kind == "BOOK" and (e.faction == "ALL" or not playerFaction or e.faction == playerFaction) then
+            local key = e.shareId or e.id
+            if not seen[key] and self:IsCarrying(e, activeLog) then
+                seen[key] = true
+                out[#out + 1] = e
+            end
+        end
+    end
+    return out
 end
 
 SecretsData.CSB_QUESTS = {
@@ -400,9 +451,7 @@ function SecretsData:CSBFaction(faction)
 end
 
 function SecretsData:CSBQuestFlagged(qid)
-    if not qid or not C_QuestLog or not C_QuestLog.IsQuestFlaggedCompleted then return false end
-    local ok, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, qid)
-    return ok and done and true or false
+    return IsSecretQuestCompleted(qid)
 end
 
 function SecretsData:CSBQuestInLog(qid, activeLog)
@@ -544,7 +593,7 @@ function SecretsData:GetEntriesForZone(uiMapID, playerFaction)
     if not uiMapID then return out end
     for i = 1, #self.ENTRIES do
         local e = self.ENTRIES[i]
-        if e.mapID == uiMapID then
+        if e.mapID == uiMapID and e.kind ~= "LIBRARIAN" then
             if e.faction == "ALL" or not playerFaction or e.faction == playerFaction then
                 out[#out + 1] = e
             end
@@ -828,6 +877,8 @@ function Sync.NamesMatch(a, b)
     local fa, fb = Sync.ShortName(a), Sync.ShortName(b)
     if not fa or not fb then return false end
     if fa == fb then return true end
+    -- Only fall back to first-word comparison when one side omitted the surname.
+    if fa:find("%s") and fb:find("%s") then return false end
     return Sync.FirstWord(fa) == Sync.FirstWord(fb)
 end
 
@@ -1258,7 +1309,8 @@ function Sync.OnMessage(prefix, msg, channel, sender)
     for p in string.gmatch(msg .. "|", "(.-)|") do parts[#parts + 1] = p end
     local guid = nil
     if parts[2] == "P" or parts[2] == "PING" then guid = parts[3]
-    elseif parts[2] == "H" then guid = parts[7] end
+    elseif parts[2] == "H" then guid = parts[7]
+    elseif Sync.peers[from] and Sync.peers[from].guid then guid = Sync.peers[from].guid end
     if Sync.IsSelf(sender, guid) then
         Sync.stats.rxSelf = (Sync.stats.rxSelf or 0) + 1
         return nil
@@ -1539,12 +1591,16 @@ function Sync.QuestTitle(questID)
     return "Quest #" .. tostring(qid)
 end
 
-function Sync.BuildMyProgress()
+function Sync.BuildMyProgress(activeLog)
     local progress, titles = {}, {}
-    local QD = ZC.QuestData
-    if not QD or not QD.GetActiveQuestLog then return progress, titles end
-    local ok, log = pcall(QD.GetActiveQuestLog, QD)
-    if not ok or type(log) ~= "table" then return progress, titles end
+    local log = activeLog
+    if type(log) ~= "table" then
+        local QD = ZC.QuestData
+        if not QD or not QD.GetActiveQuestLog then return progress, titles end
+        local ok, got = pcall(QD.GetActiveQuestLog, QD)
+        if not ok or type(got) ~= "table" then return progress, titles end
+        log = got
+    end
     for qid, info in pairs(log) do
         if type(info) == "table" then
             titles[qid] = info.title
@@ -1803,7 +1859,7 @@ end
 
 -- Reorder follower route by leader canonical ids, then enforce leader #1 target.
 -- target = { canon, kind, x, y, title, from }
-function Sync.ApplyLeaderPlan(route, leaderKeys, target, mapID, leaderDisplay)
+function Sync.ApplyLeaderPlan(route, leaderKeys, target, mapID, leaderDisplay, startX, startY)
     route = route or {}
     local out = route
     if type(leaderKeys) == "table" and #leaderKeys > 0 then
@@ -1851,6 +1907,9 @@ function Sync.ApplyLeaderPlan(route, leaderKeys, target, mapID, leaderDisplay)
                 for k, v in pairs(s) do copy[k] = v end
                 copy.x, copy.y = target.x, target.y
                 copy.leaderAdjusted = true
+                if type(startX) == "number" and type(startY) == "number" then
+                    copy.distYards = Sync.YardsBetween(mapID, startX, startY, copy.x, copy.y)
+                end
                 s = copy
             end
             table.remove(out, idx)
@@ -1865,6 +1924,9 @@ function Sync.ApplyLeaderPlan(route, leaderKeys, target, mapID, leaderDisplay)
                 leaderSynth = true,
                 questID = tonumber(target.canon:match("^q(%d+)$")),
             }
+            if type(startX) == "number" and type(startY) == "number" then
+                synth.distYards = Sync.YardsBetween(mapID, startX, startY, synth.x, synth.y)
+            end
             table.insert(out, 1, synth)
         end
     end
@@ -1876,6 +1938,11 @@ end
 ---------------------------------------------------------------------------
 Sync.shareQueue = Sync.shareQueue or {}
 Sync.shareBusy = false
+Sync.shareDirty = true
+
+function Sync.MarkShareDirty()
+    Sync.shareDirty = true
+end
 
 local function QCall(fn, ...)
     if type(fn) ~= "function" then return nil end
@@ -1885,8 +1952,31 @@ local function QCall(fn, ...)
 end
 
 -- Read quest log: returns array of { index, questID, title, pushable }
+-- Prefers C_QuestLog.IsPushableQuest so we never mutate SelectQuestLogEntry while
+-- the player has the Quest Log UI open.
 function Sync.ReadQuestLogPushable()
     local out = {}
+    if C_QuestLog and type(C_QuestLog.GetNumQuestLogEntries) == "function"
+        and type(C_QuestLog.GetInfo) == "function" and type(C_QuestLog.IsPushableQuest) == "function" then
+        local entries = QCall(C_QuestLog.GetNumQuestLogEntries) or 0
+        for i = 1, entries do
+            local info = QCall(C_QuestLog.GetInfo, i)
+            if type(info) == "table" and not info.isHeader and tonumber(info.questID) and tonumber(info.questID) > 0 then
+                local qid = tonumber(info.questID)
+                local pushable = QCall(C_QuestLog.IsPushableQuest, qid)
+                out[#out + 1] = {
+                    index = i,
+                    questID = qid,
+                    title = info.title or ("Quest " .. tostring(qid)),
+                    pushable = (pushable == true or pushable == 1) and true or false,
+                }
+            end
+        end
+        Sync._pushableCache = out
+        Sync._pushableAt = Now()
+        Sync.shareDirty = false
+        return out
+    end
     if type(GetNumQuestLogEntries) ~= "function" or type(GetQuestLogTitle) ~= "function" then return out end
     local prev = QCall(GetQuestLogSelection)
     local entries = QCall(GetNumQuestLogEntries) or 0
@@ -1899,7 +1989,18 @@ function Sync.ReadQuestLogPushable()
         end
     end
     if prev then QCall(SelectQuestLogEntry, prev) end
+    Sync._pushableCache = out
+    Sync._pushableAt = Now()
+    Sync.shareDirty = false
     return out
+end
+
+local function GetCachedPushable()
+    local now = Now()
+    if Sync.shareDirty ~= false or not Sync._pushableCache or not Sync._pushableAt or (now - Sync._pushableAt) >= 5.0 or now < Sync._pushableAt then
+        return Sync.ReadQuestLogPushable()
+    end
+    return Sync._pushableCache
 end
 
 function Sync.SyncedPeers()
@@ -1916,7 +2017,7 @@ function Sync.GetShareableQuests()
     local peers = Sync.SyncedPeers()
     if #peers == 0 then return {} end
     local res = {}
-    for _, q in ipairs(Sync.ReadQuestLogPushable()) do
+    for _, q in ipairs(GetCachedPushable()) do
         if q.pushable then
             local missing = {}
             for _, p in ipairs(peers) do
@@ -1925,8 +2026,8 @@ function Sync.GetShareableQuests()
                 end
             end
             if #missing > 0 then
-                q.missing = missing
-                res[#res + 1] = q
+                local copy = { index = q.index, questID = q.questID, title = q.title, pushable = q.pushable, missing = missing }
+                res[#res + 1] = copy
             end
         end
     end
@@ -1937,8 +2038,12 @@ local function After(sec, fn)
     if C_Timer and C_Timer.After then C_Timer.After(sec, fn) else fn() end
 end
 
-local function PushIndex(idx)
-    QCall(SelectQuestLogEntry, idx)
+local function PushQuestEntry(q)
+    if C_QuestLog and type(C_QuestLog.SetSelectedQuest) == "function" and q.questID then
+        QCall(C_QuestLog.SetSelectedQuest, q.questID)
+    elseif q.index then
+        QCall(SelectQuestLogEntry, q.index)
+    end
     local ok = pcall(QuestLogPushQuest)
     return ok
 end
@@ -1954,7 +2059,7 @@ function Sync.ProcessShareQueue()
     -- re-find index by quest id (log may have shifted)
     for _, q in ipairs(Sync.ReadQuestLogPushable()) do
         if q.questID == item.questID and q.pushable then
-            PushIndex(q.index)
+            PushQuestEntry(q)
             Log("Shared quest " .. tostring(q.questID) .. " " .. tostring(q.title))
             break
         end
@@ -1963,6 +2068,7 @@ function Sync.ProcessShareQueue()
 end
 
 function Sync.ShareMissingQuests()
+    Sync.MarkShareDirty()
     local list = Sync.GetShareableQuests()
     if #list == 0 then
         if ZC.Print then ZC:Print("No shareable quests the party is missing.") end
@@ -1977,18 +2083,26 @@ function Sync.ShareMissingQuests()
     return #list
 end
 
--- QUEST_ACCEPTED: arg1 is the quest log index (classic). Auto-share if appropriate.
-function Sync.OnQuestAccepted(logIndex)
+-- QUEST_ACCEPTED: Classic passes (logIndex, questID); modern C_QuestLog passes (questID).
+function Sync.OnQuestAccepted(arg1, arg2)
+    Sync.MarkShareDirty()
     if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return false end
     if #Sync.SyncedPeers() == 0 then return false end
-    local idx = tonumber(logIndex)
-    if not idx or type(GetQuestLogTitle) ~= "function" then return false end
-    local _, _, _, isHeader, _, _, _, questID = QCall(GetQuestLogTitle, idx)
-    questID = tonumber(questID)
-    if not questID then
-        -- fallback: some clients pass the quest id
-        for _, q in ipairs(Sync.ReadQuestLogPushable()) do
-            if q.questID == idx then questID = idx; break end
+    local questID = tonumber(arg2)
+    local a1 = tonumber(arg1)
+    if not questID and a1 then
+        if C_QuestLog and type(C_QuestLog.GetLogIndexForQuestID) == "function" then
+            local logIdx = QCall(C_QuestLog.GetLogIndexForQuestID, a1)
+            if logIdx and logIdx > 0 then questID = a1 end
+        end
+        if not questID and type(GetQuestLogTitle) == "function" then
+            local _, _, _, isHeader, _, _, _, qid = QCall(GetQuestLogTitle, a1)
+            if not isHeader and tonumber(qid) then questID = tonumber(qid) end
+        end
+        if not questID then
+            for _, q in ipairs(Sync.ReadQuestLogPushable()) do
+                if q.questID == a1 then questID = a1; break end
+            end
         end
     end
     if not questID then return false end
@@ -1996,9 +2110,10 @@ function Sync.OnQuestAccepted(logIndex)
         if q.questID == questID then
             After(0.5, function()
                 if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return end
+                Sync.MarkShareDirty()
                 for _, qq in ipairs(Sync.GetShareableQuests()) do
                     if qq.questID == questID then
-                        PushIndex(qq.index)
+                        PushQuestEntry(qq)
                         Log("Auto-shared quest " .. tostring(questID) .. " " .. tostring(qq.title))
                         return
                     end

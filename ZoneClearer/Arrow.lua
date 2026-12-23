@@ -65,8 +65,9 @@ function Arrow:Create()
     end)
 
     f:SetScript("OnMouseUp", function(_, button)
-        if button == "RightButton" and Arrow.currentStop then
-            ZC:SkipStop(Arrow.currentStop)
+        local s = Arrow.currentStop
+        if button == "RightButton" and s and s.kind ~= "CORPSE" and not s.leaderSynth then
+            ZC:SkipStop(s)
         end
     end)
 
@@ -96,7 +97,9 @@ function Arrow:Create()
                 GameTooltip:AddLine((e.name or "?") .. "  " .. (e.text or ""), 1, 0.9, 0.6)
             end
         end
-        if Arrow.currentStop.secretEntry then
+        if Arrow.currentStop.kind == "CORPSE" or Arrow.currentStop.leaderSynth then
+            GameTooltip:AddLine("Drag: Move", 0.7, 0.7, 0.7)
+        elseif Arrow.currentStop.secretEntry then
             GameTooltip:AddLine("Right-click: Skip this stop | Drag: Move", 0.55, 0.9, 0.55)
         elseif Arrow.currentStop.kind == "FLIGHT" then
             GameTooltip:AddLine("Right-click: Skip this flight point | Drag: Move", 0.7, 0.7, 0.7)
@@ -217,11 +220,18 @@ function Arrow:Create()
     self.hintText = hintText
 
     local elapsedAcc = 0
+    local timerAcc = 0
     f:SetScript("OnUpdate", function(_, elapsed)
+        elapsed = elapsed or 0
         elapsedAcc = elapsedAcc + elapsed
+        timerAcc = timerAcc + elapsed
         if elapsedAcc < 0.05 then return end
         elapsedAcc = 0
         Arrow:UpdateNavigation()
+        if timerAcc >= 1.0 then
+            timerAcc = 0
+            Arrow:UpdateTimer()
+        end
     end)
 
     self.frame = f
@@ -244,7 +254,7 @@ function Arrow:IsPlayerInInstance()
     return (inInst and instType and instType ~= "none") and true or false
 end
 
-function Arrow:SetTarget(stop)
+function Arrow:SetTarget(stop, activeLog)
     self.currentStop = stop
     if not self.frame then self:Create() end
 
@@ -262,7 +272,7 @@ function Arrow:SetTarget(stop)
         title = title .. " |cFF40EE55(Nearby!)|r"
     end
     self.titleText:SetText(title)
-    self:SetObjectiveLines(stop)
+    self:SetObjectiveLines(stop, activeLog)
     self.frame:Show()
     self:UpdateNavigation()
     self:UpdateTimer()
@@ -270,11 +280,11 @@ end
 
 -- Keep the same target stop and the compact arrow box. When that quest still has
 -- more than one unfinished objective, list them in the matching frame underneath.
-function Arrow:SetObjectiveLines(stop)
+function Arrow:SetObjectiveLines(stop, activeLog)
     local lines = nil
     if stop and stop.kind == "OBJECTIVE" and stop.questID and not stop.secretEntry
         and ZC.QuestData and ZC.QuestData.GetUnfinishedObjectiveLines then
-        local ok, got = pcall(ZC.QuestData.GetUnfinishedObjectiveLines, ZC.QuestData, stop.questID)
+        local ok, got = pcall(ZC.QuestData.GetUnfinishedObjectiveLines, ZC.QuestData, stop.questID, activeLog)
         if ok then lines = got end
     end
     self.subText:SetText((stop and stop.sublabel) or (stop and self.BADGES[stop.kind]) or "")
@@ -443,7 +453,6 @@ function Arrow:UpdateNavigation()
     if not wantShow then
         if self.frame:IsShown() then self.frame:Hide() end
         if self.objectiveFrame then self.objectiveFrame:Hide() end
-        self:UpdateTimer()
         return
     elseif not self.frame:IsShown() then
         self.frame:Show()
@@ -464,7 +473,6 @@ function Arrow:UpdateNavigation()
         self.arrowTex:SetVertexColor(0.85, 0.65, 0.25, 0.85)
         self.distText:SetText(string.format("|cFFFFAA33Travel to %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
         self:SetAreaPulse(false)
-        self:UpdateTimer()
         return
     end
 
@@ -473,7 +481,6 @@ function Arrow:UpdateNavigation()
         self.arrowTex:SetVertexColor(0.7, 0.7, 0.7, 0.7)
         self.distText:SetText(string.format("|cFFFFD100%s|r  (%.1f, %.1f)", badge, stop.x or 0, stop.y or 0))
         self:SetAreaPulse(false)
-        self:UpdateTimer()
         return
     end
 
@@ -483,7 +490,6 @@ function Arrow:UpdateNavigation()
         self.arrowTex:SetVertexColor(0.85, 0.65, 0.25, 0.85)
         self.distText:SetText(string.format("|cFFFFAA33Travel to %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
         self:SetAreaPulse(false)
-        self:UpdateTimer()
         return
     end
 
@@ -491,7 +497,6 @@ function Arrow:UpdateNavigation()
     if inside then
         self:SetAreaPulse(true, 0.05)
         self.distText:SetText(string.format("|cFF33FF66In area (%d yds)|r  |cFFCCCCCC%s|r", math.floor((areaDist or 0) + 0.5), badge))
-        self:UpdateTimer()
         return
     end
     self:SetAreaPulse(false)
@@ -510,13 +515,17 @@ function Arrow:UpdateNavigation()
 
     local distColor = (dist < 28) and "|cFF40EE55" or "|cFFFFE8A3"
     self.distText:SetText(string.format("%s%d yds|r  |cFFCCCCCC%s|r  (%.1f, %.1f)", distColor, math.floor(dist + 0.5), badge, stop.x, stop.y))
-    self:UpdateTimer()
 end
 
 
 -- v1.7.5: timer line under the distance line. Display only; never affects routing.
 Arrow.TIMER_LINE_HEIGHT = 14
 Arrow.ITEM_SCAN_INTERVAL = 1.0
+Arrow._bagTimersDirty = true
+
+function Arrow:MarkBagTimersDirty()
+    self._bagTimersDirty = true
+end
 
 local function Now()
     return (GetTime and GetTime()) or 0
@@ -629,12 +638,52 @@ local function NumSlots(bag)
     return 0
 end
 
+local function ReadSlotTimer(self, bag, slot, itemID, info)
+    local ok, data = pcall(C_TooltipInfo.GetBagItem, bag, slot)
+    if ok and type(data) == "table" and type(data.lines) == "table" then
+        for _, line in ipairs(data.lines) do
+            local secs, label = self:ParseDurationLine(line and line.leftText)
+            if secs then
+                local name = (info and info.itemName) or nil
+                if not name and C_Item and C_Item.GetItemNameByID then
+                    local okN, n = pcall(C_Item.GetItemNameByID, itemID)
+                    if okN then name = n end
+                end
+                return {
+                    kind = "item", id = itemID, name = name or ("Item " .. tostring(itemID)),
+                    seconds = secs, sort = secs, label = label,
+                    bag = bag, slot = slot,
+                }
+            end
+        end
+    end
+    return nil
+end
+
 -- Quest items in the bags whose tooltip shows a "Duration:" line (timed quest
--- items). The remaining time is read from the game's tooltip, never counted
--- down from a fixed duration.
-function Arrow:ScanTimedQuestItems()
+-- items). Full bag discovery runs when bags change; between bag updates only
+-- the known timed-item slots are re-read (0 tooltip calls when carrying none).
+function Arrow:ScanTimedQuestItems(fullScan)
     local found = {}
     if not (C_TooltipInfo and type(C_TooltipInfo.GetBagItem) == "function") then return found end
+    if not fullScan and self._bagTimersDirty == false and type(self._timedItemSlots) == "table" then
+        if #self._timedItemSlots == 0 then return found end
+        local slotsValid = true
+        for i = 1, #self._timedItemSlots do
+            local s = self._timedItemSlots[i]
+            local curID = BagItemID(s.bag, s.slot, nil)
+            if curID ~= s.id then
+                slotsValid = false
+                break
+            end
+            local entry = ReadSlotTimer(self, s.bag, s.slot, s.id, { itemName = s.name })
+            if entry then found[#found + 1] = entry end
+        end
+        if slotsValid then return found end
+        found = {}
+    end
+
+    local slots = {}
     for bag = 0, 4 do
         for slot = 1, NumSlots(bag) do
             local info
@@ -644,34 +693,23 @@ function Arrow:ScanTimedQuestItems()
             end
             local itemID = BagItemID(bag, slot, info)
             if itemID and IsQuestItem(bag, slot, itemID) then
-                local ok, data = pcall(C_TooltipInfo.GetBagItem, bag, slot)
-                if ok and type(data) == "table" and type(data.lines) == "table" then
-                    for _, line in ipairs(data.lines) do
-                        local secs, label = self:ParseDurationLine(line and line.leftText)
-                        if secs then
-                            local name = (info and info.itemName) or nil
-                            if not name and C_Item and C_Item.GetItemNameByID then
-                                local okN, n = pcall(C_Item.GetItemNameByID, itemID)
-                                if okN then name = n end
-                            end
-                            found[#found + 1] = {
-                                kind = "item", id = itemID, name = name or ("Item " .. tostring(itemID)),
-                                seconds = secs, sort = secs, label = label,
-                            }
-                            break
-                        end
-                    end
+                local entry = ReadSlotTimer(self, bag, slot, itemID, info)
+                if entry then
+                    found[#found + 1] = entry
+                    slots[#slots + 1] = { bag = bag, slot = slot, id = itemID, name = entry.name }
                 end
             end
         end
     end
+    self._timedItemSlots = slots
+    self._bagTimersDirty = false
     return found
 end
 
 function Arrow:GetTimers(force)
     local now = Now()
-    if force or not self._itemTimers or (now - (self._itemScanAt or -100)) >= self.ITEM_SCAN_INTERVAL or now < (self._itemScanAt or 0) then
-        local ok, items = pcall(self.ScanTimedQuestItems, self)
+    if force or self._bagTimersDirty ~= false or not self._itemTimers or (now - (self._itemScanAt or -100)) >= self.ITEM_SCAN_INTERVAL or now < (self._itemScanAt or 0) then
+        local ok, items = pcall(self.ScanTimedQuestItems, self, force == true)
         self._itemTimers = (ok and items) or {}
         self._itemScanAt = now
     end
@@ -747,7 +785,6 @@ function Arrow:SetFlightHint(text)
     if text and text ~= "" then
         self.hintText:SetText("|cFF73E6D9" .. text .. "|r")
         self.hintText:Show()
-        self.frame:SetHeight(84)
     else
         self.hintText:SetText("")
         self.hintText:Hide()

@@ -2,6 +2,21 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.7.24
+- Looting a Library Book no longer marks it completed while it is still in your bags. Carried books stay marked `(in bags)`, add an outbound turn-in stop to Garion Wendell in Stormwind City or Owen Thadd in Undercity, and route directly to the Librarian as a local stop once you enter your capital.
+- Stormwind City and Undercity no longer list the faction Librarian as an uncompletable `0/1` secret or play nearby-secret chimes when you are not carrying any books.
+- Dungeon Library Books inside Blackrock Depths and Stratholme now follow the `Dungeon/Raid/PvP` checkbox instead of appearing on open-world Burning Steppes and Eastern Plaguelands routes.
+- Multi-objective quests with overlapping target names—such as `Night Web Spider` alongside `Young Night Web Spider`, or `Gordunni Ogre` alongside `Gordunni Ogre Mage`—no longer drop the shorter-named objective stop when the longer-named objective finishes first.
+- Multi-NPC kill-credit objectives now include all credit spawns in the objective drop area, so standing inside a wide kill-credit area switches the arrow to the green in-area orb.
+- Route 2-opt refinement now considers swapping the final stop of an open tour (including 2-stop routes), and the top-stop anti-flicker hold releases if keeping an old stop would add more than 140 yards to the total route.
+- `Zone Cleared!` next-zone suggestions now filter candidate quests by faction, race, class, learned professions, repeatability, and the `Dungeon/Raid/PvP` toggle, and Darkspear Islands is flagged as a battleground.
+- Left-clicking an `Outbound / Leaving Zone` row now pins the arrow to that outbound stop even while local stops remain, marks the pinned outbound row with `[PIN]`, and unpins when clicked again.
+- Right-clicking the arrow or tracker no longer skips `Your corpse` or a party leader's synthesized stop.
+- `/zc flights` now switches an already-open Zone Checklist to the `Flight Points` tab instead of closing the window.
+- The Zone Checklist now highlights the active tab, shows full quest/book details and notes on row hover tooltips, and closes (along with the Zone Picker) when pressing `Esc`.
+- Party Sync no longer matches two-word WoW: Forever character names that only share a first word (such as `Sir Reginald` and `Sir Gawain`), computes yard distances on leader-adjusted and leader-synthesized follower stops, and handles low-ID `QUEST_ACCEPTED` events cleanly across Classic and `C_QuestLog` clients.
+- Profession checks read `C_SkillInfo` without expanding skill headers unless a collapsed header hides the skill (re-collapsing any header opened), stationary 1-second route scans and clean bag/timer/share scans are skipped until needed, and unintended global variable leaks (`UI_LAYOUT`, `ScheduleRefresh`, `UI_INFO_MESSAGE_ARG2`, `_`) have been removed.
+
 ## v1.7.23
 - If a quest is ready for turn-in, the route no longer sends you back to a completed objective of that quest. After The Longwalkers escort is done, the arrow no longer points at the camp outside Palemane Rock.
 - When that turn-in is in the current zone, the arrow and route go to the turn-in. An outbound turn-in still stays off the arrow until the current zone is cleared.

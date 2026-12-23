@@ -159,17 +159,17 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
     local iter = 0
     local improved = true
 
-    while improved and iter < maxIter and #route >= startIdx + 2 do
+    while improved and iter < maxIter and #route >= startIdx + 1 do
         improved = false
         iter = iter + 1
-        for i = startIdx, #route - 2 do
+        for i = startIdx, #route - 1 do
             local prevX = (i == 1) and (startX or 50) or route[i - 1].x
             local prevY = (i == 1) and (startY or 50) or route[i - 1].y
-            for j = i + 1, #route - 1 do
+            for j = i + 1, #route do
                 local a, b = route[i], route[j]
                 local c = route[j + 1]
-                local before = dist(prevX, prevY, a.x, a.y) + dist(b.x, b.y, c.x, c.y)
-                local after  = dist(prevX, prevY, b.x, b.y) + dist(a.x, a.y, c.x, c.y)
+                local before = dist(prevX, prevY, a.x, a.y) + (c and dist(b.x, b.y, c.x, c.y) or 0)
+                local after  = dist(prevX, prevY, b.x, b.y) + (c and dist(a.x, a.y, c.x, c.y) or 0)
                 if after + 5.0 < before then
                     local l, r = i, j
                     while l < r do
@@ -241,8 +241,8 @@ end
 ---------------------------------------------------------------------------
 -- v1.5.0: recommend next zones after the current zone is cleared.
 -- 1) zones named by Outbound / Leaving Zone quests, then
--- 2) zones whose quest levels overlap [level-2, level+4], by closest match
---    and most remaining quests.
+-- 2) zones whose eligible quest levels overlap [level-2, level+4], by closest
+--    match and most remaining eligible quests.
 ---------------------------------------------------------------------------
 local function QuestLevel(qid)
     if _G.QuestDB and _G.QuestDB.Get then
@@ -252,7 +252,11 @@ local function QuestLevel(qid)
     return 0
 end
 
-local function QuestDone(qid)
+local function QuestDone(QD, qid)
+    if QD and type(QD.IsQuestCompleted) == "function" then
+        local ok, d = pcall(QD.IsQuestCompleted, QD, qid)
+        if ok and d then return true end
+    end
     if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
         local ok, d = pcall(C_QuestLog.IsQuestFlaggedCompleted, qid)
         if ok and d then return true end
@@ -265,7 +269,7 @@ function Router:SuggestNextZones(scan, playerLevel, maxN)
     maxN = maxN or 4
     playerLevel = tonumber(playerLevel) or 1
     local cur = scan and scan.mapID
-    seen[cur] = true
+    if cur then seen[cur] = true end
     local QD = ZC.QuestData
     for _, ob in ipairs((scan and scan.outboundStops) or {}) do
         local m = ob.destMapID
@@ -278,17 +282,50 @@ function Router:SuggestNextZones(scan, playerLevel, maxN)
     end
     if not QD or not QD.FOREVER_ZONES then return out end
     local lo, hi = playerLevel - 2, playerLevel + 4
+    local suggestCtx = nil
+    if QD.GetPlayerContext then
+        local okC, ctx = pcall(QD.GetPlayerContext, QD)
+        if okC and type(ctx) == "table" then
+            suggestCtx = {}
+            for k, v in pairs(ctx) do suggestCtx[k] = v end
+            -- Allow quests whose requiredLevel unlocks within the [level-2, level+4] window.
+            suggestCtx.level = math.max(tonumber(ctx.level) or playerLevel, hi)
+        end
+    end
+    local activeLog = (scan and type(scan.activeLog) == "table" and scan.activeLog)
+        or (QD.GetActiveQuestLog and QD:GetActiveQuestLog())
+        or {}
+    local db = _G.ZoneClearerDB or {}
+    local suggestOpts = {
+        includeGray = db.includeGray ~= false,
+        includeGroup = db.includeGroup == true,
+        includeDungeons = db.includeDungeons == true,
+    }
+    local canCheckEligibility = (suggestCtx ~= nil and type(QD.IsQuestEligibleForPlayer) == "function")
+    if QD.BeginSkillScan then QD:BeginSkillScan() end
     local cands = {}
     for _, z in ipairs(QD.FOREVER_ZONES) do
-        if not seen[z.mapID] then
+        if not seen[z.mapID] and not (z.isBattleground and not suggestOpts.includeDungeons) then
             local ok, ids = pcall(QD.GetCandidateQuestIDsForZone, QD, z.mapID)
             local levels, remaining = {}, 0
             if ok and type(ids) == "table" then
                 for _, qid in ipairs(ids) do
-                    if not QuestDone(qid) then
-                        remaining = remaining + 1
-                        local l = QuestLevel(qid)
-                        if l > 0 then levels[#levels + 1] = l end
+                    local isLib = QD.IsLibraryQuest and QD:IsLibraryQuest(qid)
+                    if not isLib and not QuestDone(QD, qid) then
+                        local eligible = true
+                        if canCheckEligibility then
+                            local okE, el = pcall(QD.IsQuestEligibleForPlayer, QD, qid, suggestCtx, suggestOpts, activeLog)
+                            if okE then eligible = el and true or false end
+                        end
+                        if eligible and QD.GetStarterInMap and not activeLog[qid] then
+                            local okS, sx = pcall(QD.GetStarterInMap, QD, qid, z.mapID)
+                            if okS and not sx then eligible = false end
+                        end
+                        if eligible then
+                            remaining = remaining + 1
+                            local l = QuestLevel(qid)
+                            if l > 0 then levels[#levels + 1] = l end
+                        end
                     end
                 end
             end
@@ -302,6 +339,7 @@ function Router:SuggestNextZones(scan, playerLevel, maxN)
             end
         end
     end
+    if QD.EndSkillScan then QD:EndSkillScan() end
     table.sort(cands, function(a, b)
         if a.diff ~= b.diff then return a.diff < b.diff end
         if a.remaining ~= b.remaining then return a.remaining > b.remaining end

@@ -18,11 +18,19 @@ local DEFAULTS = {
     flightNodes = { names = {}, npcs = {}, keys = {}, scanned = false },
 }
 
+local function DeepCopyTable(src)
+    local out = {}
+    for k, v in pairs(src) do
+        out[k] = (type(v) == "table") and DeepCopyTable(v) or v
+    end
+    return out
+end
+
 local function ApplyDefaults(db)
     for k, v in pairs(DEFAULTS) do
         if db[k] == nil then
             if type(v) == "table" then
-                db[k] = {}
+                db[k] = DeepCopyTable(v)
             else
                 db[k] = v
             end
@@ -100,7 +108,8 @@ function ZC:ValidatePin(scan, route)
 end
 
 function ZC:SkipStop(stop)
-    if not stop then return end
+    if not stop or not stop.id then return end
+    if stop.kind == "CORPSE" or stop.id == "player_corpse" or stop.leaderSynth then return end
     ZoneClearerDB.ignoredStops[stop.id] = true
     if self.pinnedStopID == stop.id then self.pinnedStopID = nil end
     if self.lockedTopID == stop.id then self.lockedTopID = nil end
@@ -159,51 +168,53 @@ function ZC:Refresh()
     local startX = (curMap == targetMapID and px) or 50
     local startY = (curMap == targetMapID and py) or 50
 
-    do
-        local present = false
-        if self.pinnedStopID then
-            for _, list in ipairs({ scan.stops or {}, scan.outboundStops or {} }) do
-                for i = 1, #list do if list[i].id == self.pinnedStopID then present = true end end
+    local pinnedLocal = false
+    local pinnedOutbound = nil
+    if self.pinnedStopID then
+        for i = 1, #(scan.stops or {}) do
+            if scan.stops[i].id == self.pinnedStopID then pinnedLocal = true; break end
+        end
+        for i = 1, #(scan.outboundStops or {}) do
+            if scan.outboundStops[i].id == self.pinnedStopID then
+                pinnedOutbound = scan.outboundStops[i]
+                break
             end
-            if not present or (ZoneClearerDB.ignoredStops and ZoneClearerDB.ignoredStops[self.pinnedStopID]) then
-                self.pinnedStopID = nil
-            end
+        end
+        if (not pinnedLocal and not pinnedOutbound) or (ZoneClearerDB.ignoredStops and ZoneClearerDB.ignoredStops[self.pinnedStopID]) then
+            self.pinnedStopID = nil
+            pinnedLocal = false
+            pinnedOutbound = nil
         end
     end
     -- v1.7.6: the previous top stop is no longer forced first. Every refresh solves freely from the
-    -- player's current position; only a manual pin is forced first. The previous top is kept only by
-    -- the small anti-flicker margin below (see KeepTopWithinMargin).
+    -- player's current position; only a manual local pin is forced first. The previous top is kept
+    -- only by the anti-flicker margin below (see KeepTopWithinMargin).
     local prevTopID = self.lockedTopID
-    local lockID = self.pinnedStopID or nil
+    local lockID = pinnedLocal and self.pinnedStopID or nil
     local route, deferred = self.Router:Solve(targetMapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, lockID, scan.slotInfo)
-    if not self.pinnedStopID then
-        route = self:KeepTopWithinMargin(targetMapID, scan, route, startX, startY, prevTopID)
-        route = self:PreferNearbyObjective(targetMapID, scan, route, startX, startY)
+    if not pinnedLocal then
+        route, deferred = self:KeepTopWithinMargin(targetMapID, scan, route, deferred, startX, startY, prevTopID)
+        route, deferred = self:PreferNearbyObjective(targetMapID, scan, route, deferred, startX, startY)
         local locked
-        route, locked = self:LockPartyRoute(scan, route)
+        route, locked = self:LockPartyRoute(scan, route, startX, startY)
         scan.routeLockedBy = locked
     end
 
-    -- If local stops are completely cleared and outbound stops exist, surface outbound stops on the arrow
+    -- Surface a manually pinned outbound stop on the arrow even while local stops remain;
+    -- otherwise fall back to outbound stops once local stops are cleared.
     local arrowTarget = route[1]
+    if pinnedOutbound and not pinnedLocal then
+        arrowTarget = pinnedOutbound
+    end
     -- Dead or ghost: the arrow points at the corpse until the player resurrects.
     -- The route itself is left alone so normal routing resumes afterward.
     local corpseStop = self:GetCorpseStop()
     if corpseStop then arrowTarget = corpseStop end
-    if not arrowTarget and self.pinnedStopID then
-        -- Check if user manually pinned an outbound stop
-        for i = 1, #(scan.outboundStops or {}) do
-            if scan.outboundStops[i].id == self.pinnedStopID then
-                arrowTarget = scan.outboundStops[i]
-                break
-            end
-        end
-    end
     if not arrowTarget and #(scan.outboundStops or {}) > 0 and #(deferred or {}) == 0 then
         arrowTarget = scan.outboundStops[1]
     end
 
-    if route[1] and not self.pinnedStopID then
+    if route[1] and not pinnedLocal then
         self.lockedTopID = route[1].id
     elseif not route[1] then
         self.lockedTopID = nil
@@ -226,19 +237,25 @@ function ZC:Refresh()
     self.lastRoute = route
     self.lastDeferred = deferred
     self.lastArrowTarget = arrowTarget
-    self:NoteQuestLogSnapshot()
+    self._lastRefreshMap = curMap
+    self._lastRefreshX = px
+    self._lastRefreshY = py
+    self._lastRefreshDead = corpseStop ~= nil
+    self:NoteQuestLogSnapshot(scan.activeLog)
 
     self.UI:UpdateTracker(scan, route, deferred)
     if self.UI.checklist and self.UI.checklist:IsShown() then
         self.UI:PopulateChecklist(scan)
     end
-    self.Arrow:SetTarget(arrowTarget)
+    self.Arrow:SetTarget(arrowTarget, scan.activeLog)
 end
 
 -- Debounced refresh scheduler
 local refreshPending = false
 local refreshAgain = false
 local refreshSeq = 0
+local ScheduleRefresh
+
 local function RunScheduledRefresh()
     refreshPending = false
     refreshAgain = false
@@ -251,7 +268,8 @@ local function RunScheduledRefresh()
         ScheduleRefresh(0.1)
     end
 end
-function ScheduleRefresh(delay)
+
+ScheduleRefresh = function(delay)
     if refreshPending then
         refreshAgain = true
         return
@@ -280,17 +298,21 @@ function ZC:QuestStateChanged(reason)
     ScheduleRefresh(0.2)
 end
 
-function ZC:CurrentQuestLogSet()
+function ZC:CurrentQuestLogSet(preloadedLog)
     local set = {}
-    if not self.QuestData or not self.QuestData.GetActiveQuestLog then return set end
-    local ok, log = pcall(self.QuestData.GetActiveQuestLog, self.QuestData)
-    if not ok or type(log) ~= "table" then return set end
+    local log = preloadedLog
+    if type(log) ~= "table" then
+        if not self.QuestData or not self.QuestData.GetActiveQuestLog then return set end
+        local ok, got = pcall(self.QuestData.GetActiveQuestLog, self.QuestData)
+        if not ok or type(got) ~= "table" then return set end
+        log = got
+    end
     for qid in pairs(log) do set[qid] = true end
     return set
 end
 
-function ZC:NoteQuestLogSnapshot()
-    self.lastQuestLogSet = self:CurrentQuestLogSet()
+function ZC:NoteQuestLogSnapshot(preloadedLog)
+    self.lastQuestLogSet = self:CurrentQuestLogSet(preloadedLog)
 end
 
 -- True when a quest was picked up, turned in, or abandoned since the last snapshot.
@@ -329,7 +351,6 @@ eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
 pcall(eventFrame.RegisterEvent, eventFrame, "PARTY_MEMBERS_CHANGED")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
-    UI_INFO_MESSAGE_ARG2 = arg2
     if event == "ADDON_LOADED" and arg1 == addonName then
         ZoneClearerDB = ZoneClearerDB or {}
         ApplyDefaults(ZoneClearerDB)
@@ -347,6 +368,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ZC:Print("Loaded v" .. ZC:GetAddonVersion() .. ". Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
     elseif event == "PLAYER_ENTERING_WORLD" then
         ZC:Log("PLAYER_ENTERING_WORLD")
+        if ZC.SecretsData and ZC.SecretsData.MarkBagsDirty then ZC.SecretsData:MarkBagsDirty() end
+        if ZC.Arrow and ZC.Arrow.MarkBagTimersDirty then ZC.Arrow:MarkBagTimersDirty() end
+        if ZC.Sync and ZC.Sync.MarkShareDirty then ZC.Sync.MarkShareDirty() end
         if ZC.UI and ZC.UI.minimapButton then pcall(ZC.UI.PlaceMinimapButton, ZC.UI) end
         if ZC.Sync then
             ZC.Sync.Register()
@@ -369,9 +393,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ScheduleRefresh(0.2)
     elseif event == "UI_INFO_MESSAGE" then
         -- Classic signature: arg1 = errorType, arg2 = message. Handle either being the text.
-        local a2 = UI_INFO_MESSAGE_ARG2
         local discovered = false
-        for _, text in ipairs({ arg1, a2 }) do
+        for _, text in ipairs({ arg1, arg2 }) do
             if type(text) == "string" then
                 if (ERR_NEWTAXIPATH and text == ERR_NEWTAXIPATH) or string.find(string.lower(text), "flight path", 1, true) then
                     discovered = true
@@ -408,9 +431,15 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             end
         end
     elseif event == "QUEST_ACCEPTED" then
-        if ZC.Sync and ZC.Sync.OnQuestAccepted then pcall(ZC.Sync.OnQuestAccepted, arg1) end
+        if ZC.SecretsData and ZC.SecretsData.MarkBagsDirty then ZC.SecretsData:MarkBagsDirty() end
+        if ZC.Arrow and ZC.Arrow.MarkBagTimersDirty then ZC.Arrow:MarkBagTimersDirty() end
+        if ZC.Sync and ZC.Sync.MarkShareDirty then ZC.Sync.MarkShareDirty() end
+        if ZC.Sync and ZC.Sync.OnQuestAccepted then pcall(ZC.Sync.OnQuestAccepted, arg1, arg2) end
         ZC:QuestStateChanged(event)
     elseif event == "QUEST_TURNED_IN" or event == "QUEST_REMOVED" then
+        if ZC.SecretsData and ZC.SecretsData.MarkBagsDirty then ZC.SecretsData:MarkBagsDirty() end
+        if ZC.Arrow and ZC.Arrow.MarkBagTimersDirty then ZC.Arrow:MarkBagTimersDirty() end
+        if ZC.Sync and ZC.Sync.MarkShareDirty then ZC.Sync.MarkShareDirty() end
         if event == "QUEST_TURNED_IN" and ZC.QuestData and ZC.QuestData.NoteTurnIn then
             pcall(ZC.QuestData.NoteTurnIn, ZC.QuestData, arg1)
         end
@@ -426,6 +455,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             ScheduleRefresh(0.6)
         end
     elseif event == "QUEST_LOG_UPDATE" then
+        if ZC.Sync and ZC.Sync.MarkShareDirty then ZC.Sync.MarkShareDirty() end
         -- Objective counts fire this often. Only a real pickup / turn-in / abandon
         -- (quest ID set changed) drops the current top stop.
         if ZC:QuestLogSetChanged() then
@@ -434,6 +464,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             ScheduleRefresh(0.35)
         end
     elseif event == "BAG_UPDATE_DELAYED" then
+        if ZC.SecretsData and ZC.SecretsData.MarkBagsDirty then ZC.SecretsData:MarkBagsDirty() end
+        if ZC.Arrow and ZC.Arrow.MarkBagTimersDirty then ZC.Arrow:MarkBagTimersDirty() end
         -- Collecting items is not a quest pickup or turn-in.
         ScheduleRefresh(0.35)
     else
@@ -452,6 +484,7 @@ SlashCmdList["ZONECLEARER"] = function(msg)
     elseif cmd == "hide" then
         ZoneClearerDB.showTracker = false
         ZC.UI.tracker:Hide()
+        if ZC.UI.HidePartyPanel then ZC.UI:HidePartyPanel() end
     elseif cmd == "refresh" then
         ZC.lockedTopID = nil
         ZC:Refresh()
@@ -463,9 +496,14 @@ SlashCmdList["ZONECLEARER"] = function(msg)
     elseif cmd == "arrow" then
         ZC:ToggleArrow()
     elseif cmd == "flights" or cmd == "flight" then
-        ZC.UI:ToggleChecklist()
-        ZC.UI.clTab = "FLIGHTS"
-        ZC.UI:PopulateChecklist(ZC.lastScan)
+        if ZC.UI.OpenChecklistTab then
+            ZC.UI:OpenChecklistTab("FLIGHTS")
+        else
+            if not ZC.UI.checklist then ZC.UI:CreateChecklist() end
+            ZC.UI.clTab = "FLIGHTS"
+            ZC.UI:PopulateChecklist(ZC.lastScan)
+            ZC.UI.checklist:Show()
+        end
         local fps = ZC.lastScan and ZC.lastScan.flightPoints or {}
         local known = 0
         for i = 1, #fps do if fps[i].known then known = known + 1 end end
@@ -493,6 +531,7 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         if ZC.UI.tracker:IsShown() then
             ZoneClearerDB.showTracker = false
             ZC.UI.tracker:Hide()
+            if ZC.UI.HidePartyPanel then ZC.UI:HidePartyPanel() end
         else
             ZoneClearerDB.showTracker = true
             ZC.UI.tracker:Show()
@@ -522,12 +561,15 @@ function ZC:Log(msg)
     end
 end
 
--- Capture addon errors without replacing other handlers permanently in a way that breaks them.
+-- Capture ZoneClearer errors without logging unrelated addons' errors into our 20-line buffer.
 do
     local prev = geterrorhandler and geterrorhandler() or nil
     if seterrorhandler then
         seterrorhandler(function(err)
-            pcall(ZC.Log, ZC, "ERROR " .. tostring(err))
+            local s = tostring(err)
+            if s:find("ZoneClearer", 1, true) then
+                pcall(ZC.Log, ZC, "ERROR " .. s)
+            end
             if prev then return prev(err) end
         end)
     end
@@ -618,7 +660,7 @@ function ZC:ApplyPartyAndBroadcast(scan, opts)
     Sync.myZone, Sync.myActive, Sync.myCompleted = scan.mapID, active, completed
     Sync.myLevel = UnitLevel and UnitLevel("player") or 0
     if Sync.BuildMyProgress then
-        local progress, titles = Sync.BuildMyProgress()
+        local progress, titles = Sync.BuildMyProgress(scan.activeLog)
         Sync.myProgress, Sync.myQuestTitles = progress, titles
         Sync.myHasProgress = true
     end
@@ -721,14 +763,31 @@ end
 -- must be. NEAR_TURNIN_YARDS matches the arrow "in area" distance.
 ZC.SWITCH_CLOSER_YARDS = 80
 ZC.NEAR_TURNIN_YARDS = 35
+ZC.MAX_HOLD_DETOUR_YARDS = 140
 
-function ZC:KeepTopWithinMargin(mapID, scan, route, startX, startY, prevTopID)
-    if not prevTopID or not route or not route[1] or route[1].id == prevTopID then return route end
+local function RouteTotalYards(router, mapID, r, startX, startY)
+    if not router or not router.DistanceYards then return 0 end
+    local total, cx, cy = 0, startX or 50, startY or 50
+    for i = 1, #r do
+        total = total + router:DistanceYards(mapID, cx, cy, r[i].x, r[i].y)
+        cx, cy = r[i].x, r[i].y
+    end
+    return total
+end
+
+function ZC:KeepTopWithinMargin(mapID, scan, route, deferred, startX, startY, prevTopID)
+    if type(deferred) == "number" then
+        prevTopID = startY
+        startY = startX
+        startX = deferred
+        deferred = nil
+    end
+    if not prevTopID or not route or not route[1] or route[1].id == prevTopID then return route, deferred end
     local present = false
     for i = 2, #route do if route[i].id == prevTopID then present = true break end end
-    if not present then return route end
-    local alt = self.Router:Solve(mapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, prevTopID, scan.slotInfo)
-    if not alt or not alt[1] or alt[1].id ~= prevTopID then return route end
+    if not present then return route, deferred end
+    local alt, altDeferred = self.Router:Solve(mapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, prevTopID, scan.slotInfo)
+    if not alt or not alt[1] or alt[1].id ~= prevTopID then return route, deferred end
     local prevStop, newStop = nil, route[1]
     for i = 1, #route do
         if route[i].id == prevTopID then prevStop = route[i] break end
@@ -744,28 +803,39 @@ function ZC:KeepTopWithinMargin(mapID, scan, route, startX, startY, prevTopID)
     -- can still be held after walking back. Standing next to the ready turn-in
     -- the fresh route wants must drop that hold.
     if newStop and newStop.kind == "TURNIN" and newDist and newDist <= (self.NEAR_TURNIN_YARDS or 35) then
-        return route
+        return route, deferred
     end
     -- A substantially closer fresh stop wins even when the whole-route savings
     -- is under 90 yards. The old rule kept Revenge of Gann while the player stood
     -- at the Field to Clear turn-in, because that held route was only about 51 yards longer.
     if closerBy >= (self.SWITCH_CLOSER_YARDS or 80) then
-        return route
+        return route, deferred
+    end
+    -- Release the hold if keeping the old stop forces a large whole-route detour.
+    local maxDetour = self.MAX_HOLD_DETOUR_YARDS or 140
+    if #alt == #route and RouteTotalYards(self.Router, mapID, alt, startX, startY) - RouteTotalYards(self.Router, mapID, route, startX, startY) > maxDetour then
+        return route, deferred
     end
     -- Two nearby stops: keep the current top so ordinary movement does not flicker.
-    return alt
+    return alt, altDeferred
 end
 
 -- A held pickup must not keep sending the player away from an unfinished
 -- objective they are already standing at, unless that pickup route is shorter
 -- by at least SWITCH_CLOSER_YARDS.
-function ZC:PreferNearbyObjective(mapID, scan, route, startX, startY)
-    if not route or not route[1] or route[1].kind ~= "PICKUP" then return route end
+function ZC:PreferNearbyObjective(mapID, scan, route, deferred, startX, startY)
+    if type(deferred) == "number" then
+        startY = startX
+        startX = deferred
+        deferred = nil
+    end
+    if not route or not route[1] or route[1].kind ~= "PICKUP" then return route, deferred end
+    local ignored = ZoneClearerDB and ZoneClearerDB.ignoredStops
     local pickupDist = self.Router:DistanceYards(mapID, startX, startY, route[1].x, route[1].y)
     local nearObj, nearDist = nil, 45
     for i = 1, #(scan.stops or {}) do
         local s = scan.stops[i]
-        if s.kind == "OBJECTIVE" and type(s.x) == "number" and type(s.y) == "number" then
+        if s.kind == "OBJECTIVE" and not (ignored and ignored[s.id]) and type(s.x) == "number" and type(s.y) == "number" then
             local d = self.Router:DistanceYards(mapID, startX, startY, s.x, s.y)
             if d <= nearDist and d < pickupDist then
                 nearDist = d
@@ -773,25 +843,17 @@ function ZC:PreferNearbyObjective(mapID, scan, route, startX, startY)
             end
         end
     end
-    if not nearObj then return route end
-    local alt = self.Router:Solve(mapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, nearObj.id, scan.slotInfo)
-    if not alt or not alt[1] or alt[1].id ~= nearObj.id then return route end
-    local function yards(r)
-        local total, cx, cy = 0, startX or 50, startY or 50
-        for i = 1, #r do
-            total = total + self.Router:DistanceYards(mapID, cx, cy, r[i].x, r[i].y)
-            cx, cy = r[i].x, r[i].y
-        end
-        return total
+    if not nearObj then return route, deferred end
+    local alt, altDeferred = self.Router:Solve(mapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, nearObj.id, scan.slotInfo)
+    if not alt or not alt[1] or alt[1].id ~= nearObj.id then return route, deferred end
+    if RouteTotalYards(self.Router, mapID, route, startX, startY) + (self.SWITCH_CLOSER_YARDS or 80) > RouteTotalYards(self.Router, mapID, alt, startX, startY) then
+        return alt, altDeferred
     end
-    if yards(route) + (self.SWITCH_CLOSER_YARDS or 80) > yards(alt) then
-        return alt
-    end
-    return route
+    return route, deferred
 end
 
 -- Called after routing. Leader broadcasts ordered stops; followers adopt the leader's order.
-function ZC:LockPartyRoute(scan, route)
+function ZC:LockPartyRoute(scan, route, startX, startY)
     local Sync = self.Sync
     if not Sync or not self.partyPeersInZone or #self.partyPeersInZone == 0 then return route, nil end
     route = route or {}
@@ -833,7 +895,7 @@ function ZC:LockPartyRoute(scan, route)
     end
     if keys or target then
         local disp = Sync.DisplayName and Sync.DisplayName(leader) or leader
-        return Sync.ApplyLeaderPlan(route, keys, target, scan.mapID, disp), leader
+        return Sync.ApplyLeaderPlan(route, keys, target, scan.mapID, disp, startX, startY), leader
     end
     return route, nil
 end
@@ -900,19 +962,45 @@ syncTicker:SetScript("OnUpdate", function(_, elapsed)
 end)
 
 ---------------------------------------------------------------------------
--- v1.7.6: recompute the route about once a second from the player's current position.
+-- v1.7.6: recompute the route about once a second while the player moves.
 -- v1.7.10: the current top stop is held unless it is gone or another stop is clearly better.
--- A manual pin (pinnedStopID) is still forced first.
+-- Event-driven changes (quests, bags, sync, taxi, death) always refresh via ScheduleRefresh;
+-- the 1 Hz polling pass skips full scans while the player is stationary or hidden.
 ---------------------------------------------------------------------------
 ZC.PERIODIC_RECALC = 1.0
+ZC.PERIODIC_MOVE_YARDS = 2.0
+
+function ZC:ShouldRunPeriodicRefresh()
+    if not ZoneClearerDB or refreshPending then return false end
+    local targetMapID = ZoneClearerDB.targetMapID
+    if not self.lastScan or self.lastScan.mapID ~= targetMapID then return true end
+    local needsCorpse = self:PlayerNeedsCorpse()
+    if self._lastRefreshDead ~= needsCorpse then return true end
+    local trackerShown = self.UI and self.UI.tracker and self.UI.tracker.IsShown and self.UI.tracker:IsShown()
+    local inInstance = self.Arrow and self.Arrow.IsPlayerInInstance and self.Arrow:IsPlayerInInstance()
+    local arrowShown = (ZoneClearerDB.showArrow ~= false) and (needsCorpse or not inInstance)
+    if not trackerShown and not arrowShown and ZoneClearerDB.syncGroup ~= true then
+        return false
+    end
+    if not self.QuestData or not self.QuestData.GetPlayerPosOnMap then return true end
+    local curMap, px, py = self.QuestData:GetPlayerPosOnMap(targetMapID)
+    if curMap ~= self._lastRefreshMap then return true end
+    if (px == nil) ~= (self._lastRefreshX == nil) then return true end
+    if not px or not py then return false end
+    if self.Router and self.Router.DistanceYards and self._lastRefreshX and self._lastRefreshY then
+        local moved = self.Router:DistanceYards(targetMapID, self._lastRefreshX, self._lastRefreshY, px, py)
+        if moved < (self.PERIODIC_MOVE_YARDS or 2.0) then return false end
+    end
+    return true
+end
+
 local periodicFrame = CreateFrame("Frame")
 local periodicAccum = 0
 periodicFrame:SetScript("OnUpdate", function(_, elapsed)
     periodicAccum = periodicAccum + (elapsed or 0)
     if periodicAccum < ZC.PERIODIC_RECALC then return end
     periodicAccum = 0
-    if not ZoneClearerDB then return end
-    if not refreshPending then
+    if ZC:ShouldRunPeriodicRefresh() then
         local ok, err = pcall(ZC.Refresh, ZC)
         if not ok then pcall(ZC.Log, ZC, "Periodic refresh error: " .. tostring(err)) end
     end
@@ -943,7 +1031,9 @@ function ZC:CheckNearbySecrets()
     local now = GetTime and GetTime() or 0
     local pinged = 0
     for _, e in ipairs(entries) do
-        if not self.SecretsData:IsCollected(e) and type(e.x) == "number" then
+        local skipDungeon = e.inDungeon and not ZoneClearerDB.includeDungeons
+        local carrying = self.SecretsData.IsCarrying and self.SecretsData:IsCarrying(e) or false
+        if not skipDungeon and not carrying and not self.SecretsData:IsCollected(e) and type(e.x) == "number" then
             local d = self.Router:DistanceYards(mapID, px, py, e.x, e.y)
             local last = self.pingedSecrets[e.id]
             if d <= self.NEARBY_YARDS and (not last or (now - last) >= self.NEARBY_COOLDOWN) then
