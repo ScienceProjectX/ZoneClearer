@@ -10,7 +10,10 @@ local MAX_OUTBOUND_ROWS = 3
 local UI_LAYOUT = {
     WIDTH = 352,
     MARGIN = 14,
-    TOP_TO_STOPS = 148,    -- top edge -> first stop row (slim header, no checkbox stack)
+    TOP_TO_STOPS = 148,    -- top edge -> first stop row with all five category bars visible
+    BAR_HEIGHT = 16,
+    BAR_GAP = 3,
+    FULL_BAR_STACK = 92,   -- 5 * 16 + 4 * 3, the original five-bar stack
     STOP_ROW = 24,         -- 22px row + 2px gap
     HINT_ROW = 18,
     OUTBOUND_HEAD = 22,
@@ -114,20 +117,85 @@ function UI:ShowCategoryBarTooltip(owner, cat, label)
     if not GameTooltip then return end
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     GameTooltip:AddLine(label, 1, 0.82, 0)
-    local on = CategoryIsOn(cat)
-    if on then
-        GameTooltip:AddLine("On — included in the route", 0.45, 0.90, 0.45)
-    else
-        GameTooltip:AddLine("Off — hidden from the route", 0.70, 0.70, 0.70)
-    end
-    GameTooltip:AddLine("Left-click: Toggle in route", 0.9, 0.9, 0.9)
+    GameTooltip:AddLine("On — included in the route", 0.45, 0.90, 0.45)
+    GameTooltip:AddLine("Left-click: Hide / disable category (re-enable in Filters)", 0.9, 0.9, 0.9)
     local restore = ZC.IsCategorySoloOrigin and ZC:IsCategorySoloOrigin(cat)
     if restore then
-        GameTooltip:AddLine("Right-click: Restore previous filters", 0.9, 0.9, 0.9)
+        GameTooltip:AddLine("Right-click: Restore previous categories", 0.9, 0.9, 0.9)
     else
         GameTooltip:AddLine("Right-click: Solo category", 0.9, 0.9, 0.9)
     end
     GameTooltip:Show()
+end
+
+local CATEGORY_BAR_ORDER = {
+    { cat = "quests", key = "questBar" },
+    { cat = "secrets", key = "secretBar" },
+    { cat = "recipes", key = "recipeBar" },
+    { cat = "pets", key = "petBar" },
+    { cat = "trainers", key = "trainerBar" },
+}
+
+function UI.VisibleCategoryBarCount()
+    local n = 0
+    for i = 1, #CATEGORY_BAR_ORDER do
+        if CategoryIsOn(CATEGORY_BAR_ORDER[i].cat) then n = n + 1 end
+    end
+    return n
+end
+
+function UI.ProgressStackHeight(visibleBars)
+    local n = visibleBars
+    if n == nil then n = UI.VisibleCategoryBarCount() end
+    if n <= 0 then return 16 end
+    return n * UI_LAYOUT.BAR_HEIGHT + math.max(n - 1, 0) * UI_LAYOUT.BAR_GAP
+end
+
+function UI.TopToStops(visibleBars)
+    return UI_LAYOUT.TOP_TO_STOPS - UI_LAYOUT.FULL_BAR_STACK + UI.ProgressStackHeight(visibleBars)
+end
+
+-- Hide disabled category bars and pack the remaining stack under the header.
+-- Returns the last visible bar holder, or the all-off note when every category is off.
+function UI:LayoutCategoryBars()
+    local prev = self.zoneBtn
+    local visible = 0
+    local last = nil
+    for i = 1, #CATEGORY_BAR_ORDER do
+        local spec = CATEGORY_BAR_ORDER[i]
+        local bar = self[spec.key]
+        local holder = bar and bar.holder
+        if holder then
+            holder:ClearAllPoints()
+            if CategoryIsOn(spec.cat) then
+                if visible == 0 then
+                    holder:SetPoint("TOPLEFT", self.zoneBtn, "BOTTOMLEFT", 0, -6)
+                else
+                    holder:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -UI_LAYOUT.BAR_GAP)
+                end
+                holder:Show()
+                prev = holder
+                last = holder
+                visible = visible + 1
+            else
+                holder:Hide()
+            end
+        end
+    end
+    if self.noCategoriesNote then
+        self.noCategoriesNote:ClearAllPoints()
+        if visible == 0 then
+            self.noCategoriesNote:SetPoint("TOPLEFT", self.zoneBtn, "BOTTOMLEFT", 2, -8)
+            self.noCategoriesNote:SetPoint("RIGHT", self.tracker or self.noCategoriesNote:GetParent(), "RIGHT", -14, 0)
+            self.noCategoriesNote:Show()
+            last = self.noCategoriesNote
+        else
+            self.noCategoriesNote:Hide()
+        end
+    end
+    self.visibleCategoryBars = visible
+    self.progressStackAnchor = last
+    return last, visible
 end
 
 function UI:BindCategoryBar(bar, cat, label)
@@ -140,6 +208,8 @@ function UI:BindCategoryBar(bar, cat, label)
     holder:SetScript("OnClick", function(_, button)
         if button == "RightButton" then
             if ZC.SoloCategory then ZC:SoloCategory(cat) end
+        elseif ZC.SetCategoryOn then
+            ZC:SetCategoryOn(cat, false, { keepSolo = true })
         elseif ZC.ToggleCategory then
             ZC:ToggleCategory(cat)
         end
@@ -305,9 +375,20 @@ function UI:CreateTracker()
     self.trainerBar.holder:SetPoint("TOPLEFT", self.petBar.holder, "BOTTOMLEFT", 0, -3)
     self:BindCategoryBar(self.trainerBar, "trainers", "Trainers")
 
+    local noCategoriesNote = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    noCategoriesNote:SetPoint("TOPLEFT", zoneBtn, "BOTTOMLEFT", 2, -8)
+    noCategoriesNote:SetPoint("RIGHT", f, "RIGHT", -14, 0)
+    noCategoriesNote:SetJustifyH("LEFT")
+    noCategoriesNote:SetWordWrap(false)
+    noCategoriesNote:SetHeight(16)
+    noCategoriesNote:SetText("|cFF888888No categories enabled — open Filters|r")
+    noCategoriesNote:Hide()
+    self.noCategoriesNote = noCategoriesNote
+    self:LayoutCategoryBars()
+
     -- v1.2.0 party sync status line (shown only while Sync Group is on)
     local partyStatus = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    partyStatus:SetPoint("TOPLEFT", self.trainerBar.holder, "BOTTOMLEFT", 2, -4)
+    partyStatus:SetPoint("TOPLEFT", self:ProgressAnchor() or self.trainerBar.holder, "BOTTOMLEFT", 2, -4)
     partyStatus:SetPoint("RIGHT", f, "RIGHT", -14, 0)
     partyStatus:SetJustifyH("LEFT")
     partyStatus:SetWordWrap(false)
@@ -709,6 +790,9 @@ end
 
 
 function UI:ProgressAnchor()
+    if self.progressStackAnchor and self.progressStackAnchor.IsShown and self.progressStackAnchor:IsShown() then
+        return self.progressStackAnchor
+    end
     if self.trainerBar and self.trainerBar.holder and self.trainerBar.holder:IsShown() then
         return self.trainerBar.holder
     end
@@ -721,7 +805,13 @@ function UI:ProgressAnchor()
     if self.secretBar and self.secretBar.holder and self.secretBar.holder:IsShown() then
         return self.secretBar.holder
     end
-    return self.questBar and self.questBar.holder
+    if self.questBar and self.questBar.holder and self.questBar.holder:IsShown() then
+        return self.questBar.holder
+    end
+    if self.noCategoriesNote and self.noCategoriesNote:IsShown() then
+        return self.noCategoriesNote
+    end
+    return self.zoneBtn or (self.questBar and self.questBar.holder)
 end
 
 -- Divider sits under the last visible progress bar, or under the party status line when Sync Group is on.
@@ -789,7 +879,7 @@ end
 -- Returns the computed height (also handy for unit tests).
 function UI.ComputeTrackerHeight(visibleStops, hintShown, outboundShown)
     local L = UI_LAYOUT
-    local y = L.TOP_TO_STOPS + math.max(visibleStops, 1) * L.STOP_ROW
+    local y = UI.TopToStops() + math.max(visibleStops, 1) * L.STOP_ROW
     y = y + 20
     if UI.partyStatusShown then y = y + 18 end
     if hintShown then y = y + L.HINT_ROW end
@@ -838,7 +928,7 @@ function UI:LayoutTracker(visibleStops, hintShown, outboundShown)
     end
 
     -- Fallback estimate (used if the client cannot report positions yet)
-    local y = L.TOP_TO_STOPS + math.max(visibleStops, 1) * L.STOP_ROW + 20
+    local y = UI.TopToStops() + math.max(visibleStops, 1) * L.STOP_ROW + 20
     if self.partyStatusShown then y = y + 18 end
     if hintShown then y = y + L.HINT_ROW + 2 end
     if outboundShown and outboundShown > 0 then
@@ -898,12 +988,10 @@ function UI:ApplyCollapsed()
                 w:Hide()
             end
         end
-        -- title bar + compact progress bars (all five stay visible so they can be toggled)
-        local bars = 1
-        if self.secretBar and self.secretBar.holder then bars = bars + 1 end
-        if self.recipeBar and self.recipeBar.holder then bars = bars + 1 end
-        if self.petBar and self.petBar.holder then bars = bars + 1 end
-        if self.trainerBar and self.trainerBar.holder then bars = bars + 1 end
+        -- title bar + compact progress bars for the categories that are still on
+        self:LayoutCategoryBars()
+        local bars = self.visibleCategoryBars or UI.VisibleCategoryBarCount()
+        if bars <= 0 then bars = 1 end
         self.tracker:SetHeight(52 + bars * 19)
         self:HidePartyPanel()
         if self.filtersFrame then self.filtersFrame:Hide() end
@@ -982,38 +1070,25 @@ function UI:UpdateTracker(scan, route, deferredPickups)
             local pct = math.floor((done / total) * 100 + 0.5)
             bar:SetValue(pct)
             label = filled
-            if enabled then
-                if bar.SetStatusBarColor then bar:SetStatusBarColor(r, g, b, 0.92) end
-            else
-                -- Keep the fill readable, but desaturate so OFF is obvious at a glance.
-                local gray = ((r + g + b) / 3) * 0.55
-                if bar.SetStatusBarColor then bar:SetStatusBarColor(gray, gray * 0.96, gray * 0.88, 0.55) end
-            end
+            if bar.SetStatusBarColor then bar:SetStatusBarColor(r, g, b, 0.92) end
         else
             bar:SetValue(0)
             label = empty
-            if enabled then
-                if bar.SetStatusBarColor then bar:SetStatusBarColor(0.22, 0.20, 0.16, 0.80) end
-            elseif bar.SetStatusBarColor then
-                bar:SetStatusBarColor(0.16, 0.15, 0.13, 0.55)
-            end
-        end
-        if not enabled then
-            label = label .. "  |cFF888888off|r"
+            if bar.SetStatusBarColor then bar:SetStatusBarColor(0.22, 0.20, 0.16, 0.80) end
         end
         bar.text:SetText(label)
         if bar.holder then
-            bar.holder:Show()
+            if enabled then
+                bar.holder:Show()
+            else
+                bar.holder:Hide()
+            end
             if bar.holder.SetBackdropBorderColor then
-                if enabled then
-                    bar.holder:SetBackdropBorderColor(0.72, 0.58, 0.24, 0.85)
-                else
-                    bar.holder:SetBackdropBorderColor(0.38, 0.34, 0.26, 0.55)
-                end
+                bar.holder:SetBackdropBorderColor(0.72, 0.58, 0.24, 0.85)
             end
         end
         if bar.text.SetTextColor then
-            if enabled then bar.text:SetTextColor(1, 1, 1) else bar.text:SetTextColor(0.62, 0.62, 0.62) end
+            bar.text:SetTextColor(1, 1, 1)
         end
     end
 
@@ -1026,8 +1101,6 @@ function UI:UpdateTracker(scan, route, deferredPickups)
     paintBar(self.secretBar, sDone, sTot,
         string.format("Books & Secrets: %d / %d (%d%%)", sDone, sTot, (sTot > 0) and math.floor((sDone / sTot) * 100 + 0.5) or 0),
         "Books & Secrets: None in this zone", 0.26, 0.50, 0.85, CategoryIsOn("secrets"))
-    self.secretBar.holder:ClearAllPoints()
-    self.secretBar.holder:SetPoint("TOPLEFT", self.questBar.holder, "BOTTOMLEFT", 0, -3)
 
     -- Recipes progress bar
     if self.recipeBar then
@@ -1035,8 +1108,6 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         paintBar(self.recipeBar, rDone, rTot,
             string.format("Recipes: %d / %d (%d%%)", rDone, rTot, (rTot > 0) and math.floor((rDone / rTot) * 100 + 0.5) or 0),
             "Recipes: None in this zone", 0.78, 0.58, 0.18, CategoryIsOn("recipes"))
-        self.recipeBar.holder:ClearAllPoints()
-        self.recipeBar.holder:SetPoint("TOPLEFT", self.secretBar.holder, "BOTTOMLEFT", 0, -3)
     end
 
     if self.petBar then
@@ -1044,8 +1115,6 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         paintBar(self.petBar, pDone, pTot,
             string.format("Pets: %d / %d (%d%%)", pDone, pTot, (pTot > 0) and math.floor((pDone / pTot) * 100 + 0.5) or 0),
             "Pets: None in this zone", 0.42, 0.72, 0.38, CategoryIsOn("pets"))
-        self.petBar.holder:ClearAllPoints()
-        self.petBar.holder:SetPoint("TOPLEFT", self.recipeBar.holder, "BOTTOMLEFT", 0, -3)
     end
 
     if self.trainerBar then
@@ -1053,9 +1122,9 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         paintBar(self.trainerBar, tDone, tTot,
             string.format("Trainers: %d / %d (%d%%)", tDone, tTot, (tTot > 0) and math.floor((tDone / tTot) * 100 + 0.5) or 0),
             "Trainers: None in this zone", 0.62, 0.52, 0.86, CategoryIsOn("trainers"))
-        self.trainerBar.holder:ClearAllPoints()
-        self.trainerBar.holder:SetPoint("TOPLEFT", self.petBar.holder, "BOTTOMLEFT", 0, -3)
     end
+
+    self:LayoutCategoryBars()
 
     if self.filtersBtn then
         local open = self.filtersFrame and self.filtersFrame:IsShown()

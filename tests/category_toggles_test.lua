@@ -65,10 +65,11 @@ eq(ZC:IsCategoryOn("pets"), false, "solo Recipes turns Pets off")
 eq(ZC:IsCategoryOn("trainers"), false, "solo Recipes turns Trainers off")
 eq(ZC:IsCategorySoloOrigin("recipes"), true, "Recipes is the solo origin")
 
--- Left-click Pets adds Pets into the solo mix.
+-- ToggleCategory can still add Pets into the solo mix; the tracker hides off bars,
+-- so Filters is the player-facing way to turn a hidden category back on.
 ZC:ToggleCategory("pets")
 eq(ZC:IsCategoryOn("recipes"), true, "Recipes stays on after adding Pets")
-eq(ZC:IsCategoryOn("pets"), true, "left-click Pets adds Pets to the solo mix")
+eq(ZC:IsCategoryOn("pets"), true, "ToggleCategory can add Pets to the solo mix")
 eq(ZC:IsCategoryOn("quests"), false, "Quests stay off after adding Pets")
 eq(ZC:IsCategorySoloOrigin("recipes"), true, "solo session stays on Recipes after adding Pets")
 

@@ -147,10 +147,12 @@ ok(UI.questBar.holder.scripts.OnClick ~= nil, "Quests bar is clickable")
 ok(UI.recipeBar.holder.scripts.OnClick ~= nil, "Recipes bar is clickable")
 ZoneClearerDB.includeRecipes = false
 UI:UpdateTracker(scan, {}, {})
-eq(UI.recipeBar.holder:IsShown(), true, "Recipes bar stays visible when Recipes routing is off")
-ok(UI.recipeBar.text:GetText():find("off", 1, true), "Recipes bar shows an off cue when routing is off")
-ok(UI.recipeBar.text:GetText():find("None in this zone", 1, true), "empty off Recipes bar stays readable")
+eq(UI.recipeBar.holder:IsShown(), false, "Recipes bar hides when Recipes routing is off")
+eq(UI.trainerBar.holder:IsShown(), false, "Trainers bar stays hidden while Profession Trainers is off")
+eq(UI.petBar.holder:IsShown(), true, "Pets bar stays visible when Pets routing is on")
 ZoneClearerDB.includeRecipes = true
+UI:UpdateTracker(scan, {}, {})
+eq(UI.recipeBar.holder:IsShown(), true, "Recipes bar returns when Recipes routing is turned back on")
 ok(UI.filtersFrame:GetHeight() >= 560, "Filters panel is tall enough for pet and trainer toggles")
 ok(UI.fPets ~= nil and UI.fTrainers ~= nil, "Filters panel has Companions and Profession Trainers toggles")
 
