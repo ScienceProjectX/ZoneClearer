@@ -377,6 +377,8 @@ ZoneClearerDB.collapsed = true
 UI:ApplyCollapsed()
 ok(UI.tracker:GetHeight() < 52 + 4 * 19, "collapsed tracker shrinks to the all-off note")
 eq(UI.noCategoriesNote:IsShown(), true, "collapsed tracker still shows the all-off note")
+eq(UI.noCategoriesNote.points[1][2], UI.titleText, "collapsed all-off note anchors under the title")
+ok(UI.noCategoriesNote:GetBottom() > UI.tracker:GetBottom(), "collapsed all-off note stays inside the frame")
 
 print(string.format("hidden_category_bars_test: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

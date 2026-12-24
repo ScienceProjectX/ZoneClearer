@@ -19,6 +19,9 @@ local UI_LAYOUT = {
     OUTBOUND_HEAD = 22,
     OUTBOUND_ROW = 19,
     FOOTER = 40,           -- divider + 20px buttons + padding
+    COLLAPSED_BAR_GAP = 8, -- title row -> first collapsed progress bar
+    COLLAPSED_HEADER = 36, -- fallback title row + gap when positions are unavailable
+    COLLAPSED_PAD = 12,    -- padding under the last collapsed bar or all-off note
 }
 
 local function RegisterSpecialFrame(name)
@@ -155,10 +158,30 @@ function UI.TopToStops(visibleBars)
     return UI_LAYOUT.TOP_TO_STOPS - UI_LAYOUT.FULL_BAR_STACK + UI.ProgressStackHeight(visibleBars)
 end
 
--- Hide disabled category bars and pack the remaining stack under the header.
+function UI.IsTrackerCollapsed()
+    return ZoneClearerDB and ZoneClearerDB.collapsed == true
+end
+
+-- Fallback collapsed height when the client cannot report widget positions yet.
+function UI.CollapsedTrackerHeight(visibleBars)
+    local n = visibleBars
+    if n == nil then n = UI.VisibleCategoryBarCount() end
+    return UI_LAYOUT.COLLAPSED_HEADER + UI.ProgressStackHeight(n) + UI_LAYOUT.COLLAPSED_PAD
+end
+
+-- Collapsed bars hang from the title row. Expanded bars hang from the header buttons.
+function UI:CategoryBarTopAnchor()
+    if UI.IsTrackerCollapsed() then
+        return self.titleText or self.collapseBtn or self.zoneBtn, -UI_LAYOUT.COLLAPSED_BAR_GAP, -UI_LAYOUT.COLLAPSED_BAR_GAP
+    end
+    return self.zoneBtn, -6, -8
+end
+
+-- Hide disabled category bars and pack the remaining stack under the current header.
 -- Returns the last visible bar holder, or the all-off note when every category is off.
 function UI:LayoutCategoryBars()
-    local prev = self.zoneBtn
+    local topAnchor, barGap, noteGap = self:CategoryBarTopAnchor()
+    local prev = topAnchor
     local visible = 0
     local last = nil
     for i = 1, #CATEGORY_BAR_ORDER do
@@ -169,7 +192,7 @@ function UI:LayoutCategoryBars()
             holder:ClearAllPoints()
             if CategoryIsOn(spec.cat) then
                 if visible == 0 then
-                    holder:SetPoint("TOPLEFT", self.zoneBtn, "BOTTOMLEFT", 0, -6)
+                    holder:SetPoint("TOPLEFT", topAnchor, "BOTTOMLEFT", 0, barGap)
                 else
                     holder:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -UI_LAYOUT.BAR_GAP)
                 end
@@ -185,7 +208,7 @@ function UI:LayoutCategoryBars()
     if self.noCategoriesNote then
         self.noCategoriesNote:ClearAllPoints()
         if visible == 0 then
-            self.noCategoriesNote:SetPoint("TOPLEFT", self.zoneBtn, "BOTTOMLEFT", 2, -8)
+            self.noCategoriesNote:SetPoint("TOPLEFT", topAnchor, "BOTTOMLEFT", 2, noteGap)
             self.noCategoriesNote:SetPoint("RIGHT", self.tracker or self.noCategoriesNote:GetParent(), "RIGHT", -14, 0)
             self.noCategoriesNote:Show()
             last = self.noCategoriesNote
@@ -196,6 +219,28 @@ function UI:LayoutCategoryBars()
     self.visibleCategoryBars = visible
     self.progressStackAnchor = last
     return last, visible
+end
+
+-- Size the collapsed tracker from the title row and the visible bar stack so the
+-- frame border stays outside every tracked bar, including the all-off note.
+function UI:SizeCollapsedTracker()
+    if not self.tracker then return end
+    local stack = self:ProgressAnchor()
+    local top = self.tracker.GetTop and self.tracker:GetTop()
+    local bottom = stack and stack.GetBottom and stack:GetBottom()
+    local height
+    if type(top) == "number" and type(bottom) == "number" and top > bottom then
+        height = (top - bottom) + UI_LAYOUT.COLLAPSED_PAD
+        local titleBottom = self.titleText and self.titleText.GetBottom and self.titleText:GetBottom()
+        if type(titleBottom) == "number" and top > titleBottom then
+            local titleNeed = (top - titleBottom) + UI_LAYOUT.COLLAPSED_PAD
+            if height < titleNeed then height = titleNeed end
+        end
+    else
+        height = UI.CollapsedTrackerHeight(self.visibleCategoryBars)
+    end
+    self.tracker:SetHeight(height)
+    return height
 end
 
 function UI:BindCategoryBar(bar, cat, label)
@@ -651,6 +696,9 @@ function UI:CreateTracker()
     self.tracker = f
     self:CreatePartyPanel()
     self:CreateFiltersPanel()
+    if UI.IsTrackerCollapsed() then
+        self:ApplyCollapsed()
+    end
     return f
 end
 
@@ -891,6 +939,11 @@ end
 
 function UI:LayoutTracker(visibleStops, hintShown, outboundShown)
     if not self.tracker then return end
+    if UI.IsTrackerCollapsed() then
+        self:LayoutCategoryBars()
+        self:SizeCollapsedTracker()
+        return
+    end
     local L = UI_LAYOUT
     -- v1.2.3: anchor the flight hint and Outbound section to the last visible stop
     -- row (relative anchors), so font-height differences can never make them overlap
@@ -942,6 +995,14 @@ function UI:LayoutTracker(visibleStops, hintShown, outboundShown)
         -- Footer divider sits 38px above the frame bottom; keep ~12px clear above it.
         height = (top - bottom) + 38 + 12
     end
+    -- Keep the frame tall enough for the visible bar stack even if later content
+    -- has not been measured yet.
+    local stack = self:ProgressAnchor()
+    local stackBottom = stack and stack.GetBottom and stack:GetBottom()
+    if type(top) == "number" and type(stackBottom) == "number" and top > stackBottom then
+        local stackNeed = (top - stackBottom) + L.FOOTER + 12
+        if height < stackNeed then height = stackNeed end
+    end
     self.tracker:SetHeight(height)
 end
 
@@ -990,9 +1051,7 @@ function UI:ApplyCollapsed()
         end
         -- title bar + compact progress bars for the categories that are still on
         self:LayoutCategoryBars()
-        local bars = self.visibleCategoryBars or UI.VisibleCategoryBarCount()
-        if bars <= 0 then bars = 1 end
-        self.tracker:SetHeight(52 + bars * 19)
+        self:SizeCollapsedTracker()
         self:HidePartyPanel()
         if self.filtersFrame then self.filtersFrame:Hide() end
     else
@@ -1010,6 +1069,7 @@ function UI:ApplyCollapsed()
         for _, w in ipairs(self:ExpandedPermanentWidgets()) do
             if w and w.Show then w:Show() end
         end
+        self:LayoutCategoryBars()
         if self.lastLayoutScan then
             self:UpdateTracker(self.lastLayoutScan, self.lastLayoutRoute or {}, self.lastLayoutDeferred or {})
         end
