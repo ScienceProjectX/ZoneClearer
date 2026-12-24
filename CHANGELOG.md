@@ -8,6 +8,7 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 - The tracker is slimmer: filter checkboxes moved into a pop-out Filters panel, progress bars cover quests, books & secrets, and recipes, and Next Stops rows are tagged Quest, Book, Secret, or Recipe (Vendor / Drop / Quest).
 - The Zone Checklist now has Quests, Secrets, and Recipes tabs with live counts, plus the existing Flights and Outbound tabs. `/zc recipes` and `/zc filters` open those views, and `/zc diag` reports recipe counts and filter state.
 - Recipe routing reuses the v1.8.1/v1.8.2 time-sliced pathfinder, so adding recipe stops does not run a synchronous A* search on the game thread.
+- Orgrimmar trails stay on the Valley of Strength road. A walkable nav cell with no directed links, such as the cell under Thatog, no longer makes the route fall back to a coarse path that jumps east into the canyon wall. The pathfinder snaps to a linked cell and, if the directed search still fails, retries on the walkable grid before any coarse fallback.
 
 ## v1.8.2
 - World Map and Minimap breadcrumb trails draw again. Each pip is a circular bright-red texture with a dark outline, instead of a 0.1px line the client culled as invisible.

@@ -36,7 +36,12 @@ jobs:
       - name: Install Lua 5.1
         run: |
           sudo apt-get update
-          sudo apt-get install -y lua5.1 zip
+          sudo apt-get install -y lua5.1 zip git
+
+      - name: Fetch Shortest Path Forever nav and road data
+        run: |
+          set -euo pipefail
+          bash .github/scripts/fetch-spf-nav.sh ZoneClearer
 
       - name: Run test suite
         run: |

@@ -401,21 +401,48 @@ local function StepOpen(self, st, gx, gy, dx, dy)
     return floor(bits / DIRBIT[dir]) % 2 == 1
 end
 
+-- A walkable cell with no outgoing or incoming base link is a dead island.
+-- Orgrimmar's Thatog cell is one: fine A* cannot enter it, and the coarse
+-- fallback then quantizes the route onto the eastern cliff.
+local function CellLinked(self, st, gx, gy)
+    local v, _, lc, moves = CellValue(self, st, gx, gy)
+    if v == 0 then return false end
+    if moves and (moves[lc + 1] or 0) ~= 0 then return true end
+    for d = 0, 7 do
+        local nx, ny = gx - DX[d], gy - DY[d]
+        local nv, _, nlc, nmoves = CellValue(self, st, nx, ny)
+        if nv ~= 0 and nmoves then
+            local bits = nmoves[nlc + 1] or 0
+            if floor(bits / DIRBIT[d]) % 2 == 1 then return true end
+        end
+    end
+    return false
+end
+
 local function SnapCell(self, st, gx, gy)
-    local v = CellValue(self, st, gx, gy)
-    if v ~= 0 then return gx, gy end
+    if CellLinked(self, st, gx, gy) then return gx, gy end
+    local walkX, walkY
+    if CellValue(self, st, gx, gy) ~= 0 then walkX, walkY = gx, gy end
+    local bestX, bestY, bestD
     for r = 1, self.SNAP do
         for dx = -r, r do
             for dy = -r, r do
                 if abs(dx) == r or abs(dy) == r then
-                    if CellValue(self, st, gx + dx, gy + dy) ~= 0 then
-                        return gx + dx, gy + dy
+                    local nx, ny = gx + dx, gy + dy
+                    if CellLinked(self, st, nx, ny) then
+                        local d = dx * dx + dy * dy
+                        if not bestD or d < bestD then
+                            bestX, bestY, bestD = nx, ny, d
+                        end
+                    elseif not walkX and CellValue(self, st, nx, ny) ~= 0 then
+                        walkX, walkY = nx, ny
                     end
                 end
             end
         end
+        if bestX then return bestX, bestY end
     end
-    return nil
+    return walkX, walkY
 end
 
 local function RoadCoverage(self, st, gx, gy)
@@ -1028,6 +1055,19 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
         st = prep.st,
         pf = self,
     })
+    -- Directed links can isolate a walkable city cell. Search the walkable
+    -- grid before the coarse fallback, which samples every 4th cell and can
+    -- leave the Valley of Strength road for the canyon wall.
+    if not cells then
+        cells, cost = SearchGrid({
+            sx = prep.sgx, sy = prep.sgy, gx = prep.ggx, gy = prep.ggy,
+            walkable = prep.walkable,
+            roadAt = prep.roadAt,
+            waterAt = prep.waterAt,
+            cellYards = prep.st.cs,
+            maxExpand = self.MAX_EXPAND,
+        })
+    end
     if not cells then
         local coarse = self.COARSE
         local function cwalk(x, y)
