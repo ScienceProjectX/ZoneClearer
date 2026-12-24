@@ -25,7 +25,11 @@ local ZC = {}
 assert(loadfile("ZoneClearer/Trail.lua"))("ZoneClearer", ZC)
 local Trail = ZC.Trail
 
-eq(Trail.DOT_SPACING, 9, "trail dots are spaced 9 pixels apart")
+eq(Trail.WORLD_DOT_SPACING, 11, "world map trail dots are spaced 11 pixels apart")
+eq(Trail.MINI_DOT_SPACING, 10, "minimap trail dots are spaced 10 pixels apart")
+eq(Trail.FILL_R, 1.0, "trail fill is bright red")
+eq(Trail.FILL_G, 0.18, "trail fill green channel is 0.18")
+eq(Trail.FILL_B, 0.18, "trail fill blue channel is 0.18")
 
 local x, y = Trail:WorldMapProject(50, 25, 200, 100)
 near(x, 100, 0.01, "world map X projects to half of a 200px canvas")

@@ -35,7 +35,7 @@ ok(readme:find("https://github.com/cjber/shortest-path-forever", 1, true), "READ
 ok(readme:find("https://github.com/Questie/QuestieDB", 1, true), "README links QuestieDB")
 
 local toc = read("ZoneClearer/ZoneClearer.toc")
-ok(toc:find("## Version: 1.8.1", 1, true), "TOC version is 1.8.1")
+ok(toc:find("## Version: 1.8.2", 1, true), "TOC version is 1.8.2")
 ok(toc:find("X-Credits:", 1, true), "TOC has an X-Credits field")
 ok(toc:find("Shortest Path Forever", 1, true), "TOC credits Shortest Path Forever")
 ok(toc:find("QuestieDB", 1, true), "TOC credits QuestieDB")
@@ -48,6 +48,7 @@ ok(gitignore:find("ZoneClearer/Nav/", 1, true), "gitignore excludes fetched Nav 
 ok(gitignore:find("ZoneClearer/Data/", 1, true), "gitignore excludes fetched road data")
 
 local changelog = read("CHANGELOG.md")
+ok(changelog:find("## v1.8.2", 1, true), "CHANGELOG has a v1.8.2 section")
 ok(changelog:find("## v1.8.1", 1, true), "CHANGELOG has a v1.8.1 section")
 ok(changelog:find("## v1.8.0", 1, true), "CHANGELOG has a v1.8.0 section")
 ok(changelog:find("cjber", 1, true), "v1.8.0 notes credit cjber")

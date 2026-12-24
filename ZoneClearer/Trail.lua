@@ -13,8 +13,23 @@ ZC.Trail = Trail
 
 Trail.DOT_SPACING = 9
 Trail.DOT_SIZE = 4
+Trail.WORLD_DOT_SPACING = 11
+Trail.MINI_DOT_SPACING = 10
+Trail.WORLD_OUTLINE_SIZE = 8
+Trail.WORLD_FILL_SIZE = 5
+Trail.MINI_OUTLINE_SIZE = 7
+Trail.MINI_FILL_SIZE = 4
 Trail.MAX_DOTS = 180
 Trail.NEXT_DOTS = 40
+Trail.WORLD_FRAME_BOOST = 2100
+Trail.MINI_FRAME_BOOST = 10
+
+-- Bright red fill with a dark outline so dots stay readable on yellow, white, and dark maps.
+Trail.FILL_R, Trail.FILL_G, Trail.FILL_B, Trail.FILL_A = 1.0, 0.18, 0.18, 0.98
+Trail.OUTLINE_R, Trail.OUTLINE_G, Trail.OUTLINE_B, Trail.OUTLINE_A = 0.08, 0.02, 0.02, 0.92
+
+local CIRCLE_MASK = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
+local WHITE_TEX = "Interface\\Buttons\\WHITE8X8"
 
 local floor, sqrt, max, min, abs = math.floor, math.sqrt, math.max, math.min, math.abs
 
@@ -22,8 +37,8 @@ function Trail:Enabled()
     return not (ZoneClearerDB and ZoneClearerDB.showTrail == false)
 end
 
-function Trail:ShouldHide()
-    if not self:Enabled() then return true end
+function Trail:ShouldHide(ignoreEnabled)
+    if not ignoreEnabled and not self:Enabled() then return true end
     if ZC.Arrow and ZC.Arrow.IsPlayerInInstance and ZC.Arrow:IsPlayerInInstance() then return true end
     local stop = ZC.lastArrowTarget
     if not stop or stop.kind == "CORPSE" then return true end
@@ -132,47 +147,154 @@ function Trail:SampleDots(points, spacing)
     return self:SampleDotsInto(points, spacing, {})
 end
 
-local function AcquireDot(pool, parent, index)
-    local dot = pool[index]
-    if not dot then
-        if parent.CreateLine then
-            local ok, line = pcall(parent.CreateLine, parent, nil, "OVERLAY")
-            if ok and line then
-                dot = line
-                if dot.SetTexture then
-                    pcall(dot.SetTexture, dot, "Interface\\Buttons\\WHITE8X8")
-                end
-                if dot.SetThickness then pcall(dot.SetThickness, dot, Trail.DOT_SIZE) end
-            end
-        end
-        if not dot then
-            dot = parent:CreateTexture(nil, "OVERLAY")
-            dot:SetTexture("Interface\\Buttons\\WHITE8X8")
-            dot:SetSize(Trail.DOT_SIZE, Trail.DOT_SIZE)
-        end
-        pool[index] = dot
+local function ColorTexture(tex, r, g, b, a)
+    if not tex then return end
+    if tex.SetColorTexture then
+        local ok = pcall(tex.SetColorTexture, tex, r, g, b, a)
+        if ok then return end
     end
+    if tex.SetTexture then
+        pcall(tex.SetTexture, tex, WHITE_TEX)
+    end
+    if tex.SetVertexColor then
+        pcall(tex.SetVertexColor, tex, r, g, b, a)
+    end
+end
+
+local function CreateLayerTexture(parent, subLevel)
+    if not parent or type(parent.CreateTexture) ~= "function" then return nil end
+    local ok, tex = pcall(parent.CreateTexture, parent, nil, "OVERLAY", nil, subLevel)
+    if ok and tex then return tex end
+    ok, tex = pcall(parent.CreateTexture, parent, nil, "OVERLAY")
+    if ok and tex then return tex end
+    return nil
+end
+
+local function MaskCircle(parent, tex)
+    if not parent or not tex then return end
+    if type(parent.CreateMaskTexture) ~= "function" then return end
+    if type(tex.AddMaskTexture) ~= "function" then return end
+    local ok, mask = pcall(parent.CreateMaskTexture, parent)
+    if not ok or not mask then return end
+    if mask.SetTexture then
+        pcall(mask.SetTexture, mask, CIRCLE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    end
+    if mask.SetAllPoints then
+        pcall(mask.SetAllPoints, mask, tex)
+    end
+    pcall(tex.AddMaskTexture, tex, mask)
+    tex._mask = mask
+end
+
+local function HideDot(dot)
+    if not dot then return end
+    if dot.outline and dot.outline.Hide then dot.outline:Hide() end
+    if dot.fill and dot.fill.Hide then dot.fill:Hide() end
+    if dot.Hide then dot:Hide() end
+end
+
+local function AcquireDot(pool, parent, index, outlineSize, fillSize)
+    local dot = pool[index]
+    if dot and dot.fill then return dot end
+    local outline = CreateLayerTexture(parent, 1)
+    local fill = CreateLayerTexture(parent, 2)
+    if not outline or not fill then return nil end
+    outline:SetSize(outlineSize, outlineSize)
+    fill:SetSize(fillSize, fillSize)
+    ColorTexture(outline, Trail.OUTLINE_R, Trail.OUTLINE_G, Trail.OUTLINE_B, Trail.OUTLINE_A)
+    ColorTexture(fill, Trail.FILL_R, Trail.FILL_G, Trail.FILL_B, Trail.FILL_A)
+    MaskCircle(parent, outline)
+    MaskCircle(parent, fill)
+    if outline.SetDrawLayer then pcall(outline.SetDrawLayer, outline, "OVERLAY", 1) end
+    if fill.SetDrawLayer then pcall(fill.SetDrawLayer, fill, "OVERLAY", 2) end
+    dot = {
+        outline = outline,
+        fill = fill,
+        kind = "texture",
+        Hide = function(self)
+            if self.outline and self.outline.Hide then self.outline:Hide() end
+            if self.fill and self.fill.Hide then self.fill:Hide() end
+        end,
+        Show = function(self)
+            if self.outline and self.outline.Show then self.outline:Show() end
+            if self.fill and self.fill.Show then self.fill:Show() end
+        end,
+        IsShown = function(self)
+            if self.fill and self.fill.IsShown then return self.fill:IsShown() end
+            return false
+        end,
+    }
+    pool[index] = dot
     return dot
 end
 
-local function PlaceDot(dot, parent, x, y, r, g, b, a)
-    if dot.SetStartPoint and dot.SetEndPoint then
-        -- CreateLine dots: a 1px segment reads as a round-ish pip at this size.
-        dot:SetStartPoint("TOPLEFT", parent, x, y)
-        dot:SetEndPoint("TOPLEFT", parent, x + 0.1, y)
-        if dot.SetVertexColor then dot:SetVertexColor(r, g, b, a) end
-        if dot.Show then dot:Show() end
-    else
-        dot:ClearAllPoints()
-        dot:SetPoint("CENTER", parent, "TOPLEFT", x, y)
-        if dot.SetVertexColor then dot:SetVertexColor(r, g, b, a) end
-        dot:Show()
+local function PlaceDot(dot, parent, x, y)
+    if not dot or not parent then return end
+    local function place(tex)
+        if not tex then return end
+        if tex.ClearAllPoints then tex:ClearAllPoints() end
+        if tex.SetPoint then tex:SetPoint("CENTER", parent, "TOPLEFT", x, y) end
+        if tex.Show then tex:Show() end
     end
+    place(dot.outline)
+    place(dot.fill)
 end
 
 local function HidePool(pool, from)
     for i = from, #pool do
-        if pool[i] and pool[i].Hide then pool[i]:Hide() end
+        HideDot(pool[i])
+    end
+end
+
+local function CountShown(pool)
+    local n = 0
+    for i = 1, #(pool or {}) do
+        local d = pool[i]
+        if d then
+            if d.IsShown and d:IsShown() then
+                n = n + 1
+            elseif d.fill and d.fill.IsShown and d.fill:IsShown() then
+                n = n + 1
+            elseif d.shown then
+                n = n + 1
+            end
+        end
+    end
+    return n
+end
+
+local function FrameLevelOf(frame, fallback)
+    if frame and frame.GetFrameLevel then
+        local ok, level = pcall(frame.GetFrameLevel, frame)
+        if ok and type(level) == "number" then return level end
+    end
+    return fallback or 1
+end
+
+function Trail:RaiseWorldFrame(canvas)
+    if not self.worldFrame then return end
+    canvas = canvas or (WorldMapFrame and WorldMapFrame.GetCanvas and WorldMapFrame:GetCanvas())
+    local base = FrameLevelOf(canvas, 1)
+    if self.worldFrame.SetFrameLevel then
+        self.worldFrame:SetFrameLevel(base + (self.WORLD_FRAME_BOOST or 2100))
+    end
+end
+
+function Trail:RaiseMinimapFrame()
+    if not self.miniFrame or not Minimap then return end
+    local base = FrameLevelOf(Minimap, 1)
+    if self.miniFrame.SetFrameLevel then
+        self.miniFrame:SetFrameLevel(base + (self.MINI_FRAME_BOOST or 10))
+    end
+end
+
+local function OnWorldMapChanged()
+    Trail._worldSig = nil
+    if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() then
+        Trail:RefreshWorld()
+    else
+        Trail:HideWorld()
+        Trail._worldVisible = false
     end
 end
 
@@ -181,15 +303,17 @@ function Trail:Create()
     self.created = true
     self.worldDots = {}
     self.miniDots = {}
+    self.worldDotCount = 0
+    self.miniDotCount = 0
 
     if WorldMapFrame and WorldMapFrame.GetCanvas then
         local canvas = WorldMapFrame:GetCanvas()
         if canvas then
             local f = CreateFrame("Frame", "ZoneClearerWorldTrail", canvas)
             f:SetAllPoints(canvas)
-            f:SetFrameLevel((canvas.GetFrameLevel and canvas:GetFrameLevel() or 1) + 5)
-            f:EnableMouse(false)
             self.worldFrame = f
+            self:RaiseWorldFrame(canvas)
+            f:EnableMouse(false)
             if WorldMapFrame.HookScript then
                 WorldMapFrame:HookScript("OnShow", function() Trail:Refresh() end)
                 WorldMapFrame:HookScript("OnHide", function() Trail:HideWorld() end)
@@ -197,15 +321,23 @@ function Trail:Create()
             if canvas.HookScript then
                 canvas:HookScript("OnSizeChanged", function() Trail:Refresh() end)
             end
+            if type(hooksecurefunc) == "function" then
+                if type(WorldMapFrame.SetMapID) == "function" then
+                    pcall(hooksecurefunc, WorldMapFrame, "SetMapID", OnWorldMapChanged)
+                end
+                if type(WorldMapFrame.OnMapChanged) == "function" then
+                    pcall(hooksecurefunc, WorldMapFrame, "OnMapChanged", OnWorldMapChanged)
+                end
+            end
         end
     end
 
     if Minimap then
         local f = CreateFrame("Frame", "ZoneClearerMinimapTrail", Minimap)
         f:SetAllPoints(Minimap)
-        f:SetFrameLevel((Minimap.GetFrameLevel and Minimap:GetFrameLevel() or 1) + 4)
-        f:EnableMouse(false)
         self.miniFrame = f
+        self:RaiseMinimapFrame()
+        f:EnableMouse(false)
         self.miniAccum = 0
         f:SetScript("OnUpdate", function(_, elapsed)
             Trail.miniAccum = (Trail.miniAccum or 0) + (elapsed or 0)
@@ -219,23 +351,81 @@ end
 
 function Trail:HideWorld()
     HidePool(self.worldDots or {}, 1)
+    self.worldDotCount = 0
     if self.worldFrame then self.worldFrame:Hide() end
 end
 
 function Trail:HideMinimap()
     HidePool(self.miniDots or {}, 1)
+    self.miniDotCount = 0
 end
 
-function Trail:CurrentPath()
-    if self:ShouldHide() then return nil end
-    local stop = ZC.lastArrowTarget
+function Trail:ResolveMapID(stop)
     local mapID = ZoneClearerDB and ZoneClearerDB.targetMapID
-    if not stop or not mapID or not ZC.QuestData then return nil end
+    if mapID then return mapID end
+    if stop and stop.mapID then return stop.mapID end
+    if ZC.currentZoneMapID then return ZC.currentZoneMapID end
+    if ZC.QuestData then
+        if ZC.QuestData.GetPlayerZoneMap then
+            local zoneMap = ZC.QuestData:GetPlayerZoneMap()
+            if zoneMap then return zoneMap end
+        end
+        if ZC.QuestData.GetPlayerMapAndPos then
+            local playerMap = ZC.QuestData:GetPlayerMapAndPos()
+            if playerMap then return playerMap end
+        end
+    end
+    return nil
+end
+
+local function StraightFallback(mapID, px, py, stop)
+    local tx = stop and (stop.routeX or stop.x)
+    local ty = stop and (stop.routeY or stop.y)
+    if type(px) ~= "number" or type(py) ~= "number" or type(tx) ~= "number" or type(ty) ~= "number" then
+        return nil
+    end
+    return {
+        mapID = mapID,
+        points = { { x = px, y = py }, { x = tx, y = ty } },
+        walkYards = 0,
+        fallback = true,
+    }
+end
+
+function Trail:CurrentPath(ignoreEnabled)
+    if self:ShouldHide(ignoreEnabled) then return nil end
+    local stop = ZC.lastArrowTarget
+    if not stop or not ZC.QuestData then return nil end
+    local mapID = self:ResolveMapID(stop)
+    if not mapID then return nil end
     local curMap, px, py = ZC.QuestData:GetPlayerPosOnMap(mapID)
-    if curMap ~= mapID or not px or not py then return nil end
-    if stop.mapID and stop.mapID ~= mapID then return nil end
-    if not ZC.Pathfinder then return nil end
-    return ZC.Pathfinder:GetActivePath(mapID, px, py, stop), mapID, px, py, stop
+    if (not px or not py) and ZC.QuestData.GetPlayerMapAndPos then
+        local playerMap, x2, y2 = ZC.QuestData:GetPlayerMapAndPos()
+        if x2 and y2 then
+            curMap, px, py = playerMap or curMap, x2, y2
+        end
+    end
+    if not px or not py then return nil end
+    if stop.mapID and stop.mapID ~= mapID then
+        if curMap == stop.mapID or (ZC.currentZoneMapID and ZC.currentZoneMapID == stop.mapID) then
+            mapID = stop.mapID
+            local m2, x2, y2 = ZC.QuestData:GetPlayerPosOnMap(mapID)
+            if x2 and y2 then
+                curMap, px, py = m2, x2, y2
+            end
+        else
+            return nil
+        end
+    end
+    local path
+    if ZC.Pathfinder and ZC.Pathfinder.GetActivePath then
+        path = ZC.Pathfinder:GetActivePath(mapID, px, py, stop)
+    end
+    if not path or type(path.points) ~= "table" or #path.points == 0 then
+        path = StraightFallback(mapID, px, py, stop)
+    end
+    if not path then return nil end
+    return path, mapID, px, py, stop
 end
 
 function Trail:RefreshWorld()
@@ -260,6 +450,7 @@ function Trail:RefreshWorld()
         self:HideWorld()
         return
     end
+    self:RaiseWorldFrame(canvas)
     local shownMap = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
     local path, mapID = self:CurrentPath()
     if not path or (shownMap and shownMap ~= mapID) then
@@ -288,13 +479,14 @@ function Trail:RefreshWorld()
     end
     for i = #pts + 1, #projected do projected[i] = nil end
     self._worldDotsSample = self._worldDotsSample or {}
-    local dots = self:SampleDotsInto(projected, self.DOT_SPACING, self._worldDotsSample)
+    local dots = self:SampleDotsInto(projected, self.WORLD_DOT_SPACING, self._worldDotsSample)
     local n = min(#dots, self.MAX_DOTS)
     for i = 1, n do
-        local dot = AcquireDot(self.worldDots, self.worldFrame, i)
-        PlaceDot(dot, self.worldFrame, dots[i].x, dots[i].y, 1.0, 0.82, 0.18, 0.95)
+        local dot = AcquireDot(self.worldDots, self.worldFrame, i, self.WORLD_OUTLINE_SIZE, self.WORLD_FILL_SIZE)
+        PlaceDot(dot, self.worldFrame, dots[i].x, dots[i].y)
     end
     HidePool(self.worldDots, n + 1)
+    self.worldDotCount = n
 end
 
 local CLASSIC_VIEW = {
@@ -319,6 +511,7 @@ end
 
 function Trail:RefreshMinimap()
     if not self.miniFrame or not Minimap then return end
+    self:RaiseMinimapFrame()
     if self:ShouldHide() then self:HideMinimap(); return end
     local path, mapID, px, py = self:CurrentPath()
     if not path then self:HideMinimap(); return end
@@ -362,22 +555,25 @@ function Trail:RefreshMinimap()
     end
     for i = #pts + 1, #projected do projected[i] = nil end
     self._miniDotsSample = self._miniDotsSample or {}
-    local dots = self:SampleDotsInto(projected, self.DOT_SPACING, self._miniDotsSample)
+    local dots = self:SampleDotsInto(projected, self.MINI_DOT_SPACING, self._miniDotsSample)
     local shown = 0
     for i = 1, min(#dots, self.MAX_DOTS) do
         local x, y, inside = self:ClipToCircle(dots[i].x, dots[i].y, radius - 3)
         if inside or i == 1 then
             shown = shown + 1
-            local dot = AcquireDot(self.miniDots, self.miniFrame, shown)
+            local dot = AcquireDot(self.miniDots, self.miniFrame, shown, self.MINI_OUTLINE_SIZE, self.MINI_FILL_SIZE)
             -- Minimap frame origin is center for our offsets: convert to TOPLEFT.
-            PlaceDot(dot, self.miniFrame, radius + x, -(radius - y), 1.0, 0.82, 0.18, 0.92)
+            PlaceDot(dot, self.miniFrame, radius + x, -(radius - y))
         end
     end
     HidePool(self.miniDots, shown + 1)
+    self.miniDotCount = shown
 end
 
 function Trail:Refresh()
     self:Create()
+    self._worldSig = nil
+    self._miniWalk = nil
     if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() then
         self:RefreshWorld()
     elseif self._worldVisible then
@@ -385,13 +581,31 @@ function Trail:Refresh()
         self._worldVisible = false
         self._worldSig = nil
     end
-    self._miniWalk = nil
     self:RefreshMinimap()
+end
+
+function Trail:DiagStatus()
+    local enabled = self:Enabled() and "on" or "off"
+    local path = self:CurrentPath(true)
+    local pts, mode = 0, "none"
+    if path and type(path.points) == "table" and #path.points > 0 then
+        pts = #path.points
+        mode = path.fallback and "straight" or "nav"
+    elseif ZC.Pathfinder and (ZC.Pathfinder.pendingActive or (ZC.Pathfinder.job and ZC.Pathfinder.job.kind == "active")) then
+        mode = "straight"
+    end
+    local worldDots = self.worldDotCount
+    if type(worldDots) ~= "number" then worldDots = CountShown(self.worldDots) end
+    local miniDots = self.miniDotCount
+    if type(miniDots) ~= "number" then miniDots = CountShown(self.miniDots) end
+    return string.format("Trail status: %s, path=%d pts (%s), worldDots=%d, miniDots=%d", enabled, pts, mode, worldDots or 0, miniDots or 0)
 end
 
 function Trail:Toggle()
     if not ZoneClearerDB then return end
     ZoneClearerDB.showTrail = not (ZoneClearerDB.showTrail ~= false)
+    self._worldSig = nil
+    self._miniWalk = nil
     if ZoneClearerDB.showTrail == false then
         self:HideWorld()
         self:HideMinimap()

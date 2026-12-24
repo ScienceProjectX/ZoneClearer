@@ -152,8 +152,11 @@ function ZC:Refresh()
     if not ZoneClearerDB then return end
     self.QuestData:Init()
 
+    local zoneMap = self.QuestData.GetPlayerZoneMap and self.QuestData:GetPlayerZoneMap()
+    if zoneMap then self.currentZoneMapID = zoneMap end
+
     if not ZoneClearerDB.targetMapID then
-        local curMap = self.QuestData:GetPlayerZoneMap()
+        local curMap = zoneMap or self.QuestData:GetPlayerZoneMap()
         if curMap then ZoneClearerDB.targetMapID = curMap end
     end
 
