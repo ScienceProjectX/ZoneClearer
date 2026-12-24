@@ -2,6 +2,10 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.11.3
+- Collapsed tracker height now follows the visible progress bars. The frame border stays outside Quests, Books & Secrets, Recipes, Pets, Trainers, and the all-off Filters note for 0 through 5 categories.
+- Collapsed bars sit directly under the title row instead of leaving the expanded header gap, and expanding, category toggles, zone changes, and reload recompute the bar stack and frame height.
+
 ## v1.11.2
 - Recipes and Pets checklist rows now show `[Known]`, `[In Bag]`, or `[In Bank]`. Known wins when you already learned the recipe or companion and still have a spare item. Bag and bank items still count as obtained, so the route does not send you back to farm or buy them.
 - Bank counts for tracked recipe and companion items are cached per character when the bank is open, so `[In Bank]` stays accurate after `/reload` or login until the bank is opened again.
