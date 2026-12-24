@@ -1126,8 +1126,9 @@ function Pathfinder:WalkYards(mapID, x1, y1, x2, y2)
 end
 
 function Pathfinder:RequestActivePath(mapID, px, py, stop)
-    if not stop or type(stop.x) ~= "number" or type(stop.y) ~= "number" then return nil end
+    if not stop then return nil end
     local tx, ty = stop.routeX or stop.x, stop.routeY or stop.y
+    if type(tx) ~= "number" or type(ty) ~= "number" then return nil end
     self.active = self.active or {}
     local active = self.active
     local sameStop = active.stopID == stop.id and active.tx == tx and active.ty == ty and active.mapID == mapID
@@ -1176,11 +1177,36 @@ function Pathfinder:RequestActivePath(mapID, px, py, stop)
         active.walkYards = active.display.walkYards or active.path.walkYards
         return active.display
     end
-    return nil
+    -- A live search is in flight or failed to seed; still give callers a drawable path.
+    active.path = StraightPath(mapID, px, py, tx, ty)
+    active.display = self:TrimPath(active.path, mapID, px, py)
+    active.walkYards = active.display.walkYards or active.path.walkYards
+    return active.display
+end
+
+function Pathfinder:NotifyActivePathReady()
+    self.activePathUpdated = true
+    if ZC.Trail then
+        ZC.Trail._worldSig = nil
+        ZC.Trail._miniWalk = nil
+        if ZC.Trail.Refresh then
+            pcall(ZC.Trail.Refresh, ZC.Trail)
+        end
+    end
 end
 
 function Pathfinder:GetActivePath(mapID, px, py, stop)
-    return self:RequestActivePath(mapID, px, py, stop)
+    local path = self:RequestActivePath(mapID, px, py, stop)
+    if path and type(path.points) == "table" and #path.points > 0 then
+        return path
+    end
+    if stop and type(px) == "number" and type(py) == "number" then
+        local tx, ty = stop.routeX or stop.x, stop.routeY or stop.y
+        if type(tx) == "number" and type(ty) == "number" then
+            return StraightPath(mapID, px, py, tx, ty)
+        end
+    end
+    return path
 end
 
 function Pathfinder:GetActiveWalkYards(mapID, px, py, stop)
@@ -1300,7 +1326,7 @@ local function FinishJob(self, job)
             active.mapID = spec.mapID
             active.tx, active.ty = spec.x2, spec.y2
         end
-        self.activePathUpdated = true
+        self:NotifyActivePathReady()
     end
     if spec.key then
         self.costQueued[spec.key] = nil

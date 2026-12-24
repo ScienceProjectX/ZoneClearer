@@ -255,6 +255,8 @@ function UI:CreateTracker()
     self.cbTrail = CreateCompactCheck(f, "Map Trail", "Draw a dotted walking trail on the World Map and Minimap to the current stop. Also: /zc trail", function(v)
         ZoneClearerDB.showTrail = v and true or false
         if ZC.Trail then
+            ZC.Trail._worldSig = nil
+            ZC.Trail._miniWalk = nil
             if v then ZC.Trail:Refresh() else ZC.Trail:HideWorld(); ZC.Trail:HideMinimap() end
         end
     end)
@@ -1510,6 +1512,10 @@ function UI:BuildDiagnosticsText()
     end
     add("QuestieDB: " .. (QD:IsQuestieDBReady() and "ready" or "NOT ready"))
     add("Map trail: " .. ((ZoneClearerDB and ZoneClearerDB.showTrail ~= false) and "on" or "off"))
+    if ZC.Trail and ZC.Trail.DiagStatus then
+        local ok, status = pcall(ZC.Trail.DiagStatus, ZC.Trail)
+        if ok and type(status) == "string" then add(status) end
+    end
     add("Nav data: " .. ((ZC.Pathfinder and ZC.Pathfinder.HasNavData and ZC.Pathfinder:HasNavData()) and "loaded" or "not installed (straight-line fallback)"))
     add("Credits: Shortest Path Forever (cjber) nav/road data; QuestieDB quest data")
     add("")

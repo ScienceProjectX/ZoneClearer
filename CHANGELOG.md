@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.8.2
+- World Map and Minimap breadcrumb trails draw again. Each pip is a circular bright-red texture with a dark outline, instead of a 0.1px line the client culled as invisible.
+- The World Map trail frame sits above map tiles and pins, and changing maps while the World Map is open refreshes or hides the trail immediately. The Minimap trail sits above minimap terrain.
+- Auto-zone routing still draws a trail when `targetMapID` is unset, using the stop map, current zone, or player map. A finishing A* search refreshes the trail, and `/zc diag` reports trail state, path point count, and visible dot counts.
+- v1.8.1 frame-budget work is unchanged: A* stays time-sliced, World Map trails skip work while the map is hidden, and Minimap trails skip redraws when position, facing, and zoom have not changed.
+
 ## v1.8.1
 - Walking, routing, and the arrow no longer hitch the game. A* is sliced to about 1.8 ms per frame, the previous path stays on screen while a new one computes, and walking along the current polyline only trims the trail instead of re-running A*.
 - The arrow distance, including with `/zc trail` off, reads the active path instead of starting a new Barrens-length search every 50 ms.
