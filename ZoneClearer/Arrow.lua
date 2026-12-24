@@ -10,6 +10,8 @@ Arrow.ICONS = {
     BOOK      = "Interface\\Icons\\INV_Misc_Book_09",
     SECRET    = "Interface\\Icons\\INV_Misc_Map_01",
     RECIPE    = "Interface\\Icons\\INV_Scroll_03",
+    PET       = "Interface\\Icons\\INV_Box_PetCarrier_01",
+    TRAINER   = "Interface\\Icons\\INV_Misc_Note_01",
     FLIGHT    = "Interface\\MINIMAP\\TRACKING\\FlightMaster",
     CORPSE    = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
 }
@@ -21,6 +23,8 @@ Arrow.COLORS = {
     BOOK      = { 0.45, 0.82, 1.00 }, -- Arcane Library Blue
     SECRET    = { 0.86, 0.62, 1.00 }, -- Mystic Secret Violet
     RECIPE    = { 0.95, 0.72, 0.28 }, -- Recipe Parchment Gold
+    PET       = { 0.55, 0.86, 0.48 }, -- Companion Green
+    TRAINER   = { 0.72, 0.62, 0.95 }, -- Trainer Violet
     FLIGHT    = { 0.40, 0.90, 0.85 }, -- Flight Path Teal
     CLOSE     = { 0.25, 0.92, 0.35 }, -- Arrived / Close Green
     CORPSE    = { 0.75, 0.85, 1.00 }, -- Corpse / ghost run
@@ -33,6 +37,8 @@ Arrow.BADGES = {
     BOOK      = "BOOK",
     SECRET    = "SECRET",
     RECIPE    = "RECIPE",
+    PET       = "PET",
+    TRAINER   = "TRAINER",
     FLIGHT    = "FLIGHT",
     CORPSE    = "RESURRECT",
 }
@@ -104,6 +110,18 @@ function Arrow:Create()
             GameTooltip:AddLine("Drag: Move", 0.7, 0.7, 0.7)
         elseif Arrow.currentStop.secretEntry then
             GameTooltip:AddLine("Right-click: Skip this stop | Drag: Move", 0.55, 0.9, 0.55)
+        elseif Arrow.currentStop.kind == "PET" then
+            local e = Arrow.currentStop.petEntry
+            if e then
+                GameTooltip:AddLine((ZC.PetsData and ZC.PetsData:SourceLabel(e) or "Pet") .. ": " .. (e.sourceName or ""), 0.9, 0.9, 0.9, true)
+            end
+            GameTooltip:AddLine("Right-click: Skip this companion | Drag: Move", 0.55, 0.9, 0.55)
+        elseif Arrow.currentStop.kind == "TRAINER" then
+            local e = Arrow.currentStop.trainerEntry
+            if e then
+                GameTooltip:AddLine((e.tier or "Trainer") .. "  |  " .. (e.profession or ""), 0.85, 0.78, 1.0)
+            end
+            GameTooltip:AddLine("Right-click: Skip this trainer | Drag: Move", 0.85, 0.78, 1.0)
         elseif Arrow.currentStop.kind == "RECIPE" then
             local e = Arrow.currentStop.recipeEntry
             if e then

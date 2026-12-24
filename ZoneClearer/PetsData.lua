@@ -1,0 +1,294 @@
+local addonName, ZC = ...
+
+local PetsData = {}
+ZC.PetsData = PetsData
+
+-- Zone-unique Classic / WoW: Forever companion pets.
+-- Sources: Wowhead Classic vendor and drop tables, Wowpedia BattlePetSpeciesID,
+-- and WoW: Forever companion location notes (checked Dec 2026).
+--
+-- Fields:
+--   id          : unique string key (saved in ZoneClearerDB.knownPets / ignoredStops)
+--   source      : "VENDOR" | "DROP" | "QUEST"
+--   mapID       : WoW uiMapID
+--   x, y        : 0..100 zone map coordinates
+--   name        : companion name
+--   sourceName  : vendor, mob/area, or quest
+--   faction     : "ALL" | "Alliance" | "Horde"
+--   itemID      : carrier / crate item when known
+--   spellID     : companion summon spell when known
+--   speciesID   : battle-pet species ID when known
+--   questID     : quest that rewards the companion
+--   notes       : extra hint shown in tooltip / checklist
+
+PetsData.ENTRIES = {
+    -------------------------------------------------------------------------
+    -- VENDOR
+    -------------------------------------------------------------------------
+    { id = "v_bombay", source = "VENDOR", mapID = 1429, x = 44.2, y = 53.4, name = "Bombay Cat", sourceName = "Donni Anthania", faction = "Alliance", itemID = 8485, spellID = 10673, speciesID = 40, notes = "Cat carrier sold in the hills east of Goldshire." },
+    { id = "v_cornish", source = "VENDOR", mapID = 1429, x = 44.2, y = 53.4, name = "Cornish Rex Cat", sourceName = "Donni Anthania", faction = "Alliance", itemID = 8486, spellID = 10674, speciesID = 41 },
+    { id = "v_orange_tabby", source = "VENDOR", mapID = 1429, x = 44.2, y = 53.4, name = "Orange Tabby Cat", sourceName = "Donni Anthania", faction = "Alliance", itemID = 8487, spellID = 10676, speciesID = 43 },
+    { id = "v_silver_tabby", source = "VENDOR", mapID = 1429, x = 44.2, y = 53.4, name = "Silver Tabby Cat", sourceName = "Donni Anthania", faction = "Alliance", itemID = 8488, spellID = 10678, speciesID = 45 },
+    { id = "v_snowshoe", source = "VENDOR", mapID = 1426, x = 63.1, y = 50.9, name = "Snowshoe Rabbit", sourceName = "Yarlyn Amberstill", faction = "Alliance", itemID = 8497, spellID = 10711, speciesID = 72, notes = "Amberstill Ranch, Dun Morogh." },
+    { id = "v_hawk_owl", source = "VENDOR", mapID = 1457, x = 69.6, y = 45.9, name = "Hawk Owl", sourceName = "Shylenai", faction = "Alliance", spellID = 10706, speciesID = 67, notes = "Cenarion Enclave, Darnassus." },
+    { id = "v_horned_owl", source = "VENDOR", mapID = 1457, x = 69.6, y = 45.9, name = "Great Horned Owl", sourceName = "Shylenai", faction = "Alliance", spellID = 10707, speciesID = 68 },
+    { id = "v_white_kitten", source = "VENDOR", mapID = 1453, x = 46.7, y = 55.7, name = "White Kitten", sourceName = "Lil Timmy", faction = "Alliance", itemID = 8489, spellID = 10679, speciesID = 46, notes = "Stormwind City. Limited stock; Lil Timmy walks the canals and Trade District." },
+    { id = "v_cockroach", source = "VENDOR", mapID = 1458, x = 67.6, y = 44.2, name = "Undercity Cockroach", sourceName = "Jeremiah Payson", faction = "Horde", itemID = 10393, spellID = 10688, speciesID = 55, notes = "Undercity, near the bank." },
+    { id = "v_prairie", source = "VENDOR", mapID = 1456, x = 62.0, y = 58.4, name = "Brown Prairie Dog", sourceName = "Halpa", faction = "Horde", itemID = 10394, spellID = 10709, speciesID = 70, notes = "Thunder Bluff, central rise." },
+    { id = "v_black_snake", source = "VENDOR", mapID = 1454, x = 33.8, y = 79.8, name = "Black Kingsnake", sourceName = "Xan'tish", faction = "Horde", spellID = 10714, speciesID = 75, notes = "Valley of Spirits, Orgrimmar." },
+    { id = "v_brown_snake", source = "VENDOR", mapID = 1454, x = 33.8, y = 79.8, name = "Brown Snake", sourceName = "Xan'tish", faction = "Horde", spellID = 10716, speciesID = 77 },
+    { id = "v_crimson_snake", source = "VENDOR", mapID = 1454, x = 33.8, y = 79.8, name = "Crimson Snake", sourceName = "Xan'tish", faction = "Horde", spellID = 10717, speciesID = 78 },
+    { id = "v_cockatiel", source = "VENDOR", mapID = 1434, x = 28.1, y = 74.4, name = "Cockatiel", sourceName = "Narkk", faction = "ALL", spellID = 10680, speciesID = 47, notes = "Booty Bay, Stranglethorn Vale." },
+    { id = "v_senegal", source = "VENDOR", mapID = 1434, x = 28.1, y = 74.4, name = "Senegal", sourceName = "Narkk", faction = "ALL", spellID = 10684, speciesID = 51, notes = "Booty Bay parrot vendor." },
+    { id = "v_wood_frog", source = "VENDOR", mapID = 1412, x = 41.6, y = 55.6, name = "Wood Frog", sourceName = "Flik", faction = "Horde", spellID = 10703, speciesID = 64, notes = "Bloodhoof Village area, Mulgore." },
+
+    -------------------------------------------------------------------------
+    -- DROP
+    -------------------------------------------------------------------------
+    { id = "d_dark_whelp", source = "DROP", mapID = 1418, x = 48.6, y = 76.4, name = "Dark Whelpling", sourceName = "Scalding Whelp", faction = "ALL", itemID = 10822, spellID = 10695, speciesID = 56, notes = "Rare drop from whelps in the Badlands, especially Lethlor Ravine." },
+    { id = "d_crimson_whelp", source = "DROP", mapID = 1437, x = 68.4, y = 48.2, name = "Crimson Whelpling", sourceName = "Crimson Whelp", faction = "ALL", spellID = 10697, speciesID = 58, notes = "Rare drop from Crimson Whelps near Grim Batol, Wetlands." },
+    { id = "d_emerald_whelp", source = "DROP", mapID = 1435, x = 64.8, y = 54.6, name = "Emerald Whelpling", sourceName = "Dreaming Whelp", faction = "ALL", spellID = 10698, speciesID = 59, notes = "Rare drop from Dreaming Whelps in the Swamp of Sorrows." },
+    { id = "d_azure_whelp", source = "DROP", mapID = 1445, x = 48.2, y = 76.4, name = "Azure Whelpling", sourceName = "Azure Whelp", faction = "ALL", spellID = 10696, speciesID = 57, notes = "Rare drop from whelps around Wyrmbog, Dustwallow Marsh." },
+    { id = "d_hyacinth", source = "DROP", mapID = 1434, x = 27.4, y = 69.6, name = "Hyacinth Macaw", sourceName = "Bloodsail Sea Dog", faction = "ALL", spellID = 10682, speciesID = 49, notes = "Very rare drop from Bloodsail pirates on the Stranglethorn coast." },
+    { id = "d_greenwing", source = "DROP", mapID = 1434, x = 32.2, y = 66.8, name = "Green Wing Macaw", sourceName = "Bloodsail Elder Magus", faction = "ALL", spellID = 10683, speciesID = 50, notes = "Rare drop from Bloodsail mages in Stranglethorn Vale." },
+    { id = "d_oozeling", source = "DROP", mapID = 1449, x = 52.4, y = 28.6, name = "Disgusting Oozeling", sourceName = "Un'Goro ooze", faction = "ALL", spellID = 25162, speciesID = 114, notes = "Rare drop from oozes. Un'Goro Crater is a reliable farm." },
+    { id = "d_firefly", source = "DROP", mapID = 1424, x = 54.6, y = 42.8, name = "Captured Firefly", sourceName = "Hillsbrad firefly", faction = "ALL", notes = "Rare companion drop in Hillsbrad Foothills." },
+    { id = "d_sprite_darter", source = "DROP", mapID = 1444, x = 56.2, y = 67.4, name = "Sprite Darter Hatchling", sourceName = "Sprite Darter", faction = "ALL", itemID = 11474, spellID = 15067, speciesID = 87, notes = "Sprite Darter Egg drops from Sprite Darters in Feralas." },
+    { id = "d_worg_pup", source = "DROP", mapID = 1428, x = 42.6, y = 54.8, name = "Worg Pup", sourceName = "Blackrock Worg", faction = "ALL", spellID = 15999, speciesID = 89, notes = "Rare drop from worgs in the Burning Steppes." },
+    { id = "d_smolderweb", source = "DROP", mapID = 1428, x = 58.4, y = 38.2, name = "Smolderweb Hatchling", sourceName = "Smolderweb", faction = "ALL", spellID = 16450, speciesID = 90, notes = "Rare drop from Smolderweb spiders in the Burning Steppes." },
+    { id = "d_black_tabby", source = "DROP", mapID = 1420, x = 62.4, y = 58.6, name = "Black Tabby Cat", sourceName = "Shadowclaw", faction = "ALL", spellID = 10675, speciesID = 42, notes = "Rare drop. Shadowclaw is a known source in Tirisfal Glades." },
+
+    -------------------------------------------------------------------------
+    -- QUEST
+    -------------------------------------------------------------------------
+    { id = "q_mech_chicken", source = "QUEST", mapID = 1434, x = 28.4, y = 76.8, name = "Mechanical Chicken", sourceName = "Oglethorpe Obnoticus", faction = "ALL", spellID = 12243, speciesID = 83, questID = 3721, notes = "Reward for the OOX distress-beacon escort chain. Turn in at Booty Bay." },
+    { id = "q_sprite_egg", source = "QUEST", mapID = 1444, x = 44.8, y = 43.2, name = "Sprite Darter Egg", sourceName = "Kindal Moonweaver", faction = "Alliance", itemID = 11474, spellID = 15067, speciesID = 87, questID = 2766, notes = "Feralas quest reward / follow-up around the sprite darter egg." },
+    { id = "q_worg_pup", source = "QUEST", mapID = 1454, x = 70.6, y = 29.4, name = "Prairie Wolf Pup", sourceName = "Mayhoa Skyhoof", faction = "Horde", notes = "Orgrimmar quest companion. Check Mayhoa Skyhoof in the Valley of Honor." },
+    { id = "q_smolderweb", source = "QUEST", mapID = 1428, x = 65.2, y = 23.8, name = "Smolderweb Hatchling", sourceName = "Smolderweb egg sac", faction = "ALL", spellID = 16450, speciesID = 90, notes = "Burning Steppes spider cave. Loot the egg sac after clearing the hatchery." },
+}
+
+PetsData.BY_ID = {}
+PetsData.BY_ITEM = {}
+PetsData.BY_SPELL = {}
+PetsData.BY_SPECIES = {}
+for i = 1, #PetsData.ENTRIES do
+    local e = PetsData.ENTRIES[i]
+    PetsData.BY_ID[e.id] = e
+    if e.itemID then PetsData.BY_ITEM[e.itemID] = e end
+    if e.spellID then PetsData.BY_SPELL[e.spellID] = e end
+    if e.speciesID then PetsData.BY_SPECIES[e.speciesID] = e end
+end
+
+local function Plain(value)
+    if type(issecretvalue) == "function" and issecretvalue(value) then return nil end
+    return value
+end
+
+local function SpellKnown(spellID)
+    if not spellID then return false end
+    if C_Spell and type(C_Spell.IsSpellKnown) == "function" then
+        local ok, known = pcall(C_Spell.IsSpellKnown, spellID)
+        if ok and known then return true end
+    end
+    if type(IsPlayerSpell) == "function" then
+        local ok, known = pcall(IsPlayerSpell, spellID)
+        if ok and known then return true end
+    end
+    return false
+end
+
+local function ItemCount(itemID)
+    if not itemID then return 0 end
+    if C_Item and type(C_Item.GetItemCount) == "function" then
+        local ok, count = pcall(C_Item.GetItemCount, itemID, true)
+        if ok and type(count) == "number" then return count end
+        ok, count = pcall(C_Item.GetItemCount, itemID)
+        if ok and type(count) == "number" then return count end
+    end
+    if type(GetItemCount) == "function" then
+        local ok, count = pcall(GetItemCount, itemID, true)
+        if ok and type(count) == "number" then return count end
+    end
+    return 0
+end
+
+local function QuestDone(questID)
+    if not questID then return false end
+    if C_QuestLog and type(C_QuestLog.IsQuestFlaggedCompleted) == "function" then
+        local ok, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, questID)
+        if ok and done then return true end
+    end
+    if type(IsQuestFlaggedCompleted) == "function" then
+        local ok, done = pcall(IsQuestFlaggedCompleted, questID)
+        if ok and done then return true end
+    end
+    return false
+end
+
+function PetsData:KnownCache()
+    if not ZoneClearerDB then return {} end
+    ZoneClearerDB.knownPets = ZoneClearerDB.knownPets or {}
+    return ZoneClearerDB.knownPets
+end
+
+function PetsData:RememberOwned(entry)
+    if not entry then return end
+    self:KnownCache()[entry.id] = true
+end
+
+function PetsData:IsCachedOwned(entry)
+    if not entry then return false end
+    return self:KnownCache()[entry.id] == true
+end
+
+local function JournalOwns(entry)
+    if not entry or not entry.speciesID then return false end
+    if not (C_PetJournal and type(C_PetJournal.GetNumPets) == "function") then return false end
+    local ok, numPets, numOwned = pcall(C_PetJournal.GetNumPets)
+    if not ok or type(numPets) ~= "number" then return false end
+    for i = 1, numPets do
+        if type(C_PetJournal.GetPetInfoByIndex) == "function" then
+            local okI, petID, speciesID = pcall(C_PetJournal.GetPetInfoByIndex, i)
+            if okI and speciesID == entry.speciesID then
+                if type(C_PetJournal.GetPetInfoByPetID) == "function" and petID then
+                    local okP, _, _, owned = pcall(C_PetJournal.GetPetInfoByPetID, petID)
+                    if okP and owned then return true end
+                else
+                    return true
+                end
+            end
+        end
+    end
+    if type(numOwned) == "number" and numOwned > 0 and type(C_PetJournal.GetOwnedBattlePetString) == "function" then
+        -- Presence of the journal is enough to keep scanning; species match above is authoritative.
+    end
+    return false
+end
+
+local function CompanionListOwns(entry)
+    if not entry then return false end
+    if type(GetNumCompanions) ~= "function" or type(GetCompanionInfo) ~= "function" then return false end
+    local ok, n = pcall(GetNumCompanions, "CRITTER")
+    if not ok or type(n) ~= "number" then return false end
+    for i = 1, n do
+        local okC, _, name, spellID = pcall(GetCompanionInfo, "CRITTER", i)
+        if okC then
+            if entry.spellID and spellID == entry.spellID then return true end
+            if entry.name and type(name) == "string" and name == entry.name then return true end
+        end
+    end
+    return false
+end
+
+function PetsData:IsOwned(entry)
+    if not entry then return false end
+    if self:IsCachedOwned(entry) then return true end
+    if entry.spellID and SpellKnown(entry.spellID) then
+        self:RememberOwned(entry)
+        return true
+    end
+    if JournalOwns(entry) or CompanionListOwns(entry) then
+        self:RememberOwned(entry)
+        return true
+    end
+    if entry.itemID and ItemCount(entry.itemID) > 0 then
+        self:RememberOwned(entry)
+        return true
+    end
+    if entry.questID and QuestDone(entry.questID) then
+        self:RememberOwned(entry)
+        return true
+    end
+    return false
+end
+
+function PetsData:MarkOwned(entry, owned)
+    if not entry then return end
+    local cache = self:KnownCache()
+    if owned then
+        cache[entry.id] = true
+    else
+        cache[entry.id] = nil
+    end
+end
+
+function PetsData:GetPlayerFaction()
+    if not UnitFactionGroup then return nil end
+    local ok, fac = pcall(UnitFactionGroup, "player")
+    if not ok then return nil end
+    return Plain(fac)
+end
+
+function PetsData:FactionOK(entry, faction)
+    if not entry then return false end
+    local fac = entry.faction or "ALL"
+    if fac == "ALL" or fac == "Neutral" then return true end
+    faction = faction or self:GetPlayerFaction()
+    if not faction then return true end
+    return fac == faction
+end
+
+function PetsData:SourceOK(entry, opts)
+    opts = opts or {}
+    local src = entry.source
+    if src == "VENDOR" then return opts.petsVendor ~= false end
+    if src == "DROP" then return opts.petsDrops ~= false end
+    if src == "QUEST" then return opts.petsQuests ~= false end
+    return true
+end
+
+function PetsData:GetEntriesForZone(mapID, faction, opts)
+    opts = opts or {}
+    local out = {}
+    if not mapID then return out end
+    for i = 1, #self.ENTRIES do
+        local e = self.ENTRIES[i]
+        if e.mapID == mapID and self:FactionOK(e, faction) then
+            out[#out + 1] = e
+        end
+    end
+    return out
+end
+
+function PetsData:StopID(entry)
+    return "pet_" .. tostring(entry.id)
+end
+
+function PetsData:SourceLabel(entry)
+    if not entry then return "Pet" end
+    if entry.source == "VENDOR" then return "Vendor" end
+    if entry.source == "DROP" then return "Drop" end
+    if entry.source == "QUEST" then return "Quest Reward" end
+    return entry.source or "Pet"
+end
+
+function PetsData:BuildStop(entry, mapID)
+    local src = self:SourceLabel(entry)
+    return {
+        id = self:StopID(entry),
+        kind = "PET",
+        petEntry = entry,
+        questID = entry.questID,
+        name = entry.name,
+        sublabel = src .. ": " .. (entry.sourceName or "Unknown"),
+        notes = entry.notes,
+        badge = "PET",
+        x = entry.x,
+        y = entry.y,
+        mapID = mapID or entry.mapID,
+        source = entry.source,
+    }
+end
+
+function PetsData:CountForZone(mapID, faction, opts)
+    local entries = self:GetEntriesForZone(mapID, faction, opts)
+    local total, owned, missing = 0, 0, 0
+    for i = 1, #entries do
+        local e = entries[i]
+        if self:SourceOK(e, opts) then
+            total = total + 1
+            if self:IsOwned(e) then owned = owned + 1 else missing = missing + 1 end
+        end
+    end
+    return owned, total, missing
+end

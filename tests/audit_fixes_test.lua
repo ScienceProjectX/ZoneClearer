@@ -27,6 +27,8 @@ do
     local files = {
         "ZoneClearer/SecretsData.lua",
         "ZoneClearer/RecipesData.lua",
+        "ZoneClearer/PetsData.lua",
+        "ZoneClearer/TrainersData.lua",
         "ZoneClearer/QuestData.lua",
         "ZoneClearer/Pathfinder.lua",
         "ZoneClearer/Router.lua",

@@ -2,6 +2,14 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.10.0
+- Tracker buttons size to their labels, so Set Zone, Checklist, and the other header buttons keep padding inside the red borders.
+- A progress bar with nothing to collect in the zone, such as `Recipes: None in this zone`, draws empty and muted instead of a full gold bar.
+- Orgrimmar trails stay on the Valley of Strength road from the gate toward Thatog. The nearest linked cell beside Thatog can sit in an unreachable canyon pocket; the pathfinder tries the next linked cells, and the live time-sliced search uses that same directed path instead of the coarse cliff shortcut.
+- Zone-unique companions are tracked from vendors, rare drops, and quest rewards. Ownership uses the pet journal, companion list, learned spells, bags, and completed quests when those APIs exist. Filters, the Pets checklist tab, `/zc pets`, and `/zc diag` cover the new stops.
+- Profession trainers and specializations are listed on the Trainers checklist tab, with faction and My Professions Only filters. Trainer routing stays off until Profession Trainers is enabled, and trainers the character has already outgrown stay off the route.
+- Checklist tabs are Quests, Secrets, Recipes, Pets, and Trainers, with Flights and Outbound on a second row so the labels fit.
+
 ## v1.9.0
 - Zone-unique profession recipes are tracked and routed. Vendor, drop, and quest-reward recipes for Alchemy, Blacksmithing, Cooking, Enchanting, Engineering, First Aid, Leatherworking, and Tailoring appear as recipe stops, with faction, profession, and source filters.
 - Known recipes are detected from learned spells, recipe items in bags or bank, completed reward quests, and an opened profession window. Right-click still skips a stop; the Recipes checklist can mark a recipe known.
