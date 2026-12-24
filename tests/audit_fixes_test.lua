@@ -26,6 +26,7 @@ do
     }
     local files = {
         "ZoneClearer/SecretsData.lua",
+        "ZoneClearer/RecipesData.lua",
         "ZoneClearer/QuestData.lua",
         "ZoneClearer/Pathfinder.lua",
         "ZoneClearer/Router.lua",
@@ -604,14 +605,14 @@ do
     eq(ZoneClearerDB.ignoredStops["synth_1"], nil, "SkipStop ignores leaderSynth stop")
 
     -- /zc flights opens Checklist and switches tab without closing an already-open Checklist
-    ZC.UI:OpenChecklistTab("REMAINING")
-    eq(ZC.UI.checklist:IsShown(), true, "checklist opened on REMAINING")
-    eq(ZC.UI.clTabBtns["REMAINING"].enabled, false, "active REMAINING tab button is disabled/selected")
+    ZC.UI:OpenChecklistTab("QUESTS")
+    eq(ZC.UI.checklist:IsShown(), true, "checklist opened on QUESTS")
+    eq(ZC.UI.clTabBtns["QUESTS"].enabled, false, "active QUESTS tab button is disabled/selected")
     SlashCmdList["ZONECLEARER"]("flights")
     eq(ZC.UI.checklist:IsShown(), true, "/zc flights keeps an open checklist visible")
     eq(ZC.UI.clTab, "FLIGHTS", "/zc flights switches tab to FLIGHTS")
     eq(ZC.UI.clTabBtns["FLIGHTS"].enabled, false, "FLIGHTS tab button is marked active")
-    eq(ZC.UI.clTabBtns["REMAINING"].enabled, true, "REMAINING tab button is re-enabled")
+    eq(ZC.UI.clTabBtns["QUESTS"].enabled, true, "QUESTS tab button is re-enabled")
 
     -- Esc-to-close registration deduplication
     ZC.UI:CreateZonePicker()

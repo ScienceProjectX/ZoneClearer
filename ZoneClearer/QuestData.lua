@@ -1708,6 +1708,7 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
         questsRemaining = {},
         questsCompleted = {},
         secretsList = {},
+        recipesList = {},
         slotInfo = slotInfo,
         activeLog = activeLog,
         stats = {
@@ -1715,6 +1716,8 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
             questsTotal = 0,
             secretsDone = 0,
             secretsTotal = 0,
+            recipesDone = 0,
+            recipesTotal = 0,
             flightsDone = 0,
             flightsTotal = 0,
         },
@@ -2089,6 +2092,58 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
                     x = libX, y = libY,
                     mapID = libMap,
                 }
+            end
+        end
+    end
+
+    -- 3b) Zone-unique profession recipes (vendor / drop / quest reward)
+    if ZC.RecipesData and ZC.RecipesData.GetEntriesForZone then
+        local RD = ZC.RecipesData
+        local recipeOpts = {
+            includeDungeons = opts.includeDungeons,
+            recipesVendor = opts.recipesVendor,
+            recipesDrops = opts.recipesDrops,
+            recipesQuests = opts.recipesQuests,
+            recipesMyProfOnly = opts.recipesMyProfOnly,
+        }
+        local recipes = RD:GetEntriesForZone(targetMapID, ctx.faction, recipeOpts)
+        local function QuestAlreadyRouted(questID)
+            if not questID then return false end
+            if activeLog and (activeLog[questID] or activeLog[tostring(questID)]) then return true end
+            for i = 1, #result.stops do
+                local st = result.stops[i]
+                if st.questID == questID and st.kind ~= "RECIPE" then return true end
+            end
+            for i = 1, #result.outboundStops do
+                if result.outboundStops[i].questID == questID then return true end
+            end
+            return false
+        end
+        for i = 1, #recipes do
+            local e = recipes[i]
+            local known = RD:IsKnown(e)
+            local skipped = ZoneClearerDB and ZoneClearerDB.ignoredStops and ZoneClearerDB.ignoredStops[RD:StopID(e)]
+            local sourceOk = RD:SourceOK(e, recipeOpts)
+            local profOk = RD:ProfessionOK(e, recipeOpts.recipesMyProfOnly ~= false)
+            local profMatch = RD:PlayerHasProfession(e.profession)
+            result.recipesList[#result.recipesList + 1] = {
+                entry = e,
+                known = known,
+                skipped = skipped and true or false,
+                professionMatch = profMatch,
+                sourceOk = sourceOk,
+                professionOk = profOk,
+            }
+            if sourceOk and profOk then
+                result.stats.recipesTotal = result.stats.recipesTotal + 1
+                if known or skipped then
+                    result.stats.recipesDone = result.stats.recipesDone + 1
+                end
+            end
+            if opts.includeRecipes ~= false and sourceOk and profOk and not known and not skipped then
+                if not QuestAlreadyRouted(e.questID) then
+                    result.stops[#result.stops + 1] = RD:BuildStop(e, targetMapID)
+                end
             end
         end
     end

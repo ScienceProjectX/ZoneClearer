@@ -2,6 +2,13 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.9.0
+- Zone-unique profession recipes are tracked and routed. Vendor, drop, and quest-reward recipes for Alchemy, Blacksmithing, Cooking, Enchanting, Engineering, First Aid, Leatherworking, and Tailoring appear as recipe stops, with faction, profession, and source filters.
+- Known recipes are detected from learned spells, recipe items in bags or bank, completed reward quests, and an opened profession window. Right-click still skips a stop; the Recipes checklist can mark a recipe known.
+- The tracker is slimmer: filter checkboxes moved into a pop-out Filters panel, progress bars cover quests, books & secrets, and recipes, and Next Stops rows are tagged Quest, Book, Secret, or Recipe (Vendor / Drop / Quest).
+- The Zone Checklist now has Quests, Secrets, and Recipes tabs with live counts, plus the existing Flights and Outbound tabs. `/zc recipes` and `/zc filters` open those views, and `/zc diag` reports recipe counts and filter state.
+- Recipe routing reuses the v1.8.1/v1.8.2 time-sliced pathfinder, so adding recipe stops does not run a synchronous A* search on the game thread.
+
 ## v1.8.2
 - World Map and Minimap breadcrumb trails draw again. Each pip is a circular bright-red texture with a dark outline, instead of a 0.1px line the client culled as invisible.
 - The World Map trail frame sits above map tiles and pins, and changing maps while the World Map is open refreshes or hides the trail immediately. The Minimap trail sits above minimap terrain.

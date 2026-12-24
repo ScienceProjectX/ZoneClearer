@@ -16,6 +16,12 @@ local DEFAULTS = {
     minimapAngle = 220,
     minimapHide = false,
     showTrail = true,
+    includeRecipes = true,
+    recipesVendor = true,
+    recipesDrops = true,
+    recipesQuests = true,
+    recipesMyProfOnly = true,
+    knownRecipes = {},
     flightNodes = { names = {}, npcs = {}, keys = {}, scanned = false },
 }
 
@@ -44,7 +50,7 @@ function ZC:Print(msg)
 end
 
 function ZC:PrintHelp()
-    self:Print("Commands: /zc, /zc zone, /zc checklist, /zc flights, /zc arrow, /zc trail, /zc sync, /zc share, /zc minimap, /zc refresh, /zc reset, /zc bug")
+    self:Print("Commands: /zc, /zc zone, /zc checklist, /zc flights, /zc recipes, /zc filters, /zc arrow, /zc trail, /zc sync, /zc share, /zc minimap, /zc refresh, /zc reset, /zc bug")
     self:Print("Thank you to |cFFFFE8A3cjber|r and |cFFFFE8A3Shortest Path Forever|r for the WoW: Forever walkable terrain nav grids, road network data, and pathfinding foundation.")
     self:Print("Quest data comes from |cFFFFE8A3QuestieDB|r. Type |cFFFFE8A3/zc trail|r to show or hide World Map and Minimap breadcrumbs.")
 end
@@ -130,6 +136,16 @@ function ZC:RestoreSkipped()
     self:Refresh()
 end
 
+function ZC:ToggleRecipeKnown(entry)
+    if not entry or not self.RecipesData then return end
+    local now = not self.RecipesData:IsKnown(entry)
+    self.RecipesData:MarkKnown(entry, now)
+    local stopID = self.RecipesData:StopID(entry)
+    if self.pinnedStopID == stopID then self.pinnedStopID = nil end
+    self:Print((now and "Marked Known: " or "Unmarked: ") .. (entry.name or entry.id))
+    self:Refresh()
+end
+
 function ZC:ToggleSecretCollected(entry)
     if not entry then return end
     local now = not self.SecretsData:IsCollected(entry)
@@ -170,6 +186,11 @@ function ZC:Refresh()
         includeGroup = ZoneClearerDB.includeGroup,
         includeDungeons = ZoneClearerDB.includeDungeons,
         noBreadcrumbs = ZoneClearerDB.noBreadcrumbs,
+        includeRecipes = ZoneClearerDB.includeRecipes ~= false,
+        recipesVendor = ZoneClearerDB.recipesVendor ~= false,
+        recipesDrops = ZoneClearerDB.recipesDrops ~= false,
+        recipesQuests = ZoneClearerDB.recipesQuests ~= false,
+        recipesMyProfOnly = ZoneClearerDB.recipesMyProfOnly ~= false,
     }
 
     local scan = self.QuestData:ScanZone(targetMapID, opts)
@@ -365,12 +386,22 @@ eventFrame:RegisterEvent("UI_INFO_MESSAGE")
 eventFrame:RegisterEvent("CHAT_MSG_ADDON")
 eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
 pcall(eventFrame.RegisterEvent, eventFrame, "PARTY_MEMBERS_CHANGED")
+pcall(eventFrame.RegisterEvent, eventFrame, "TRADE_SKILL_SHOW")
+pcall(eventFrame.RegisterEvent, eventFrame, "TRADE_SKILL_UPDATE")
+pcall(eventFrame.RegisterEvent, eventFrame, "TRADE_SKILL_CLOSE")
+pcall(eventFrame.RegisterEvent, eventFrame, "TRADE_SKILL_DATA_SOURCE_CHANGED")
+pcall(eventFrame.RegisterEvent, eventFrame, "SKILL_LINES_CHANGED")
+pcall(eventFrame.RegisterEvent, eventFrame, "LEARNED_SPELL_IN_TAB")
+pcall(eventFrame.RegisterEvent, eventFrame, "CHAT_MSG_SKILL")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     if event == "ADDON_LOADED" and arg1 == addonName then
         ZoneClearerDB = ZoneClearerDB or {}
         ApplyDefaults(ZoneClearerDB)
         ZC.QuestData:Init()
+        if ZC.RecipesData and ZC.RecipesData.ScanKnownSpells then
+            pcall(ZC.RecipesData.ScanKnownSpells, ZC.RecipesData)
+        end
         if ZC.Sync then ZC.Sync.Register() end
         ZC:Log("Addon loaded v" .. ZC:GetAddonVersion())
         ZC.Arrow:Create()
@@ -388,6 +419,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if ZC.SecretsData and ZC.SecretsData.MarkBagsDirty then ZC.SecretsData:MarkBagsDirty() end
         if ZC.Arrow and ZC.Arrow.MarkBagTimersDirty then ZC.Arrow:MarkBagTimersDirty() end
         if ZC.Sync and ZC.Sync.MarkShareDirty then ZC.Sync.MarkShareDirty() end
+        if ZC.RecipesData and ZC.RecipesData.ScanKnownSpells then pcall(ZC.RecipesData.ScanKnownSpells, ZC.RecipesData) end
         if ZC.UI and ZC.UI.minimapButton then pcall(ZC.UI.PlaceMinimapButton, ZC.UI) end
         if ZC.Sync then
             ZC.Sync.Register()
@@ -485,6 +517,16 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if ZC.Arrow and ZC.Arrow.MarkBagTimersDirty then ZC.Arrow:MarkBagTimersDirty() end
         -- Collecting items is not a quest pickup or turn-in.
         ScheduleRefresh(0.35)
+    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
+        if ZC.RecipesData and ZC.RecipesData.ScanTradeSkillWindow then
+            pcall(ZC.RecipesData.ScanTradeSkillWindow, ZC.RecipesData)
+        end
+        ScheduleRefresh(0.25)
+    elseif event == "TRADE_SKILL_CLOSE" or event == "SKILL_LINES_CHANGED" or event == "LEARNED_SPELL_IN_TAB" or event == "CHAT_MSG_SKILL" then
+        if ZC.RecipesData and ZC.RecipesData.ScanKnownSpells then
+            pcall(ZC.RecipesData.ScanKnownSpells, ZC.RecipesData)
+        end
+        ScheduleRefresh(0.3)
     else
         ScheduleRefresh(0.35)
     end
@@ -502,6 +544,7 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         ZoneClearerDB.showTracker = false
         ZC.UI.tracker:Hide()
         if ZC.UI.HidePartyPanel then ZC.UI:HidePartyPanel() end
+        if ZC.UI.filtersFrame then ZC.UI.filtersFrame:Hide() end
     elseif cmd == "refresh" then
         ZC.lockedTopID = nil
         ZC:Refresh()
@@ -516,6 +559,25 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         if ZC.Trail and ZC.Trail.Toggle then ZC.Trail:Toggle() end
     elseif cmd == "help" or cmd == "?" then
         ZC:PrintHelp()
+    elseif cmd == "recipes" or cmd == "recipe" then
+        if ZC.UI.OpenChecklistTab then
+            ZC.UI:OpenChecklistTab("RECIPES")
+        else
+            if not ZC.UI.checklist then ZC.UI:CreateChecklist() end
+            ZC.UI.clTab = "RECIPES"
+            ZC.UI:PopulateChecklist(ZC.lastScan)
+            ZC.UI.checklist:Show()
+        end
+        local scan = ZC.lastScan
+        local done = scan and scan.stats and scan.stats.recipesDone or 0
+        local total = scan and scan.stats and scan.stats.recipesTotal or 0
+        ZC:Print(string.format("Zone-unique recipes in %s: %d/%d known.%s",
+            scan and scan.zoneName or "zone", done, total,
+            (ZoneClearerDB.includeRecipes == false) and " Recipes routing is off." or ""))
+    elseif cmd == "filters" or cmd == "options" or cmd == "filter" then
+        if ZC.UI.ToggleFilters then
+            ZC.UI:ToggleFilters()
+        end
     elseif cmd == "flights" or cmd == "flight" then
         if ZC.UI.OpenChecklistTab then
             ZC.UI:OpenChecklistTab("FLIGHTS")
@@ -543,6 +605,11 @@ SlashCmdList["ZONECLEARER"] = function(msg)
     elseif cmd == "reset" then
         ZoneClearerDB.trackerPos = nil
         ZoneClearerDB.arrowPos = nil
+        ZoneClearerDB.filtersPos = nil
+        if ZC.UI.filtersFrame then
+            ZC.UI.filtersFrame:ClearAllPoints()
+            if ZC.UI.AnchorFilters then ZC.UI:AnchorFilters() end
+        end
         ZC.UI.tracker:ClearAllPoints()
         ZC.UI.tracker:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -36, -150)
         ZC.Arrow.frame:ClearAllPoints()
@@ -553,6 +620,7 @@ SlashCmdList["ZONECLEARER"] = function(msg)
             ZoneClearerDB.showTracker = false
             ZC.UI.tracker:Hide()
             if ZC.UI.HidePartyPanel then ZC.UI:HidePartyPanel() end
+            if ZC.UI.filtersFrame then ZC.UI.filtersFrame:Hide() end
         else
             ZoneClearerDB.showTracker = true
             ZC.UI.tracker:Show()

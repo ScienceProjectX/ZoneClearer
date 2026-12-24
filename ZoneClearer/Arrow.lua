@@ -9,6 +9,7 @@ Arrow.ICONS = {
     OBJECTIVE = "Interface\\Icons\\INV_Sword_04",
     BOOK      = "Interface\\Icons\\INV_Misc_Book_09",
     SECRET    = "Interface\\Icons\\INV_Misc_Map_01",
+    RECIPE    = "Interface\\Icons\\INV_Scroll_03",
     FLIGHT    = "Interface\\MINIMAP\\TRACKING\\FlightMaster",
     CORPSE    = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
 }
@@ -19,6 +20,7 @@ Arrow.COLORS = {
     OBJECTIVE = { 1.00, 0.62, 0.18 }, -- Warm Combat Amber
     BOOK      = { 0.45, 0.82, 1.00 }, -- Arcane Library Blue
     SECRET    = { 0.86, 0.62, 1.00 }, -- Mystic Secret Violet
+    RECIPE    = { 0.95, 0.72, 0.28 }, -- Recipe Parchment Gold
     FLIGHT    = { 0.40, 0.90, 0.85 }, -- Flight Path Teal
     CLOSE     = { 0.25, 0.92, 0.35 }, -- Arrived / Close Green
     CORPSE    = { 0.75, 0.85, 1.00 }, -- Corpse / ghost run
@@ -30,6 +32,7 @@ Arrow.BADGES = {
     OBJECTIVE = "OBJECTIVE",
     BOOK      = "BOOK",
     SECRET    = "SECRET",
+    RECIPE    = "RECIPE",
     FLIGHT    = "FLIGHT",
     CORPSE    = "RESURRECT",
 }
@@ -101,6 +104,13 @@ function Arrow:Create()
             GameTooltip:AddLine("Drag: Move", 0.7, 0.7, 0.7)
         elseif Arrow.currentStop.secretEntry then
             GameTooltip:AddLine("Right-click: Skip this stop | Drag: Move", 0.55, 0.9, 0.55)
+        elseif Arrow.currentStop.kind == "RECIPE" then
+            local e = Arrow.currentStop.recipeEntry
+            if e then
+                GameTooltip:AddLine((e.profession or "Profession") .. (e.skillReq and ("  skill " .. e.skillReq) or ""), 0.95, 0.82, 0.45)
+                GameTooltip:AddLine((ZC.RecipesData and ZC.RecipesData:SourceLabel(e) or "Recipe") .. ": " .. (e.sourceName or ""), 0.9, 0.9, 0.9, true)
+            end
+            GameTooltip:AddLine("Right-click: Skip this recipe | Drag: Move", 0.95, 0.82, 0.45)
         elseif Arrow.currentStop.kind == "FLIGHT" then
             GameTooltip:AddLine("Right-click: Skip this flight point | Drag: Move", 0.7, 0.7, 0.7)
         else
