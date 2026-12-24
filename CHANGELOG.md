@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.11.0
+- The five tracker progress bars are route filters. Left-click toggles Quests, Books & Secrets, Recipes, Pets, or Trainers in the route. Right-click solos that category, left-click adds another category into the mix, and right-clicking the soloed bar restores the previous mix.
+- Off bars stay visible and readable, with a dimmed fill and an `off` cue, so a category can be turned back on from the tracker.
+- Filters & Settings has a top-level Quests toggle. Turning Quests off keeps quest progress on the bar and checklist, and routes the arrow, trail, and Next Stops to the remaining categories.
+- Zone-Unique Recipes and Profession Trainers use a Profession selector: My Professions, All Professions, or one profession from the addon data. Existing My Professions Only checkboxes migrate to the matching selector value.
+
 ## v1.10.0
 - Tracker buttons size to their labels, so Set Zone, Checklist, and the other header buttons keep padding inside the red borders.
 - A progress bar with nothing to collect in the zone, such as `Recipes: None in this zone`, draws empty and muted instead of a full gold bar.

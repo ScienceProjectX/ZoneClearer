@@ -112,6 +112,9 @@ eq(RD:PlayerHasProfession("Alchemy"), false, "Alchemy rank 0 is treated as not l
 eq(RD:ProfessionOK(deviate, true), true, "My Professions Only keeps Cooking recipes for a cook")
 eq(RD:ProfessionOK(RD.BY_ID.v_holy_hula, true), false, "My Professions Only hides Alchemy recipes without Alchemy")
 eq(RD:ProfessionOK(RD.BY_ID.v_holy_hula, false), true, "All Professions shows Alchemy recipes")
+eq(RD:ProfessionOK(deviate, "Cooking"), true, "Cooking filter keeps Cooking recipes")
+eq(RD:ProfessionOK(RD.BY_ID.v_holy_hula, "Cooking"), false, "Cooking filter hides Alchemy recipes")
+eq(RD:ProfessionOK(RD.BY_ID.v_holy_hula, "Alchemy"), true, "Alchemy filter keeps Alchemy recipes")
 
 eq(RD:SourceOK(deviate, { recipesDrops = false, recipesVendor = true, recipesQuests = true }), false, "Drops toggle hides drop recipes")
 eq(RD:SourceOK(RD.BY_ID.v_holy_hula, { recipesVendor = false, recipesDrops = true, recipesQuests = true }), false, "Vendor toggle hides vendor recipes")

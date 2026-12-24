@@ -126,7 +126,10 @@ eq(UI.filtersFrame:IsShown(), true, "Filters button opens the panel")
 ok(UI.filtersBtn:GetText():find("Filters", 1, true), "Filters button shows an open indicator")
 ok(UI.fGray ~= nil and UI.fRecipes ~= nil and UI.fTrail ~= nil, "Filters panel has quest, recipe, and trail toggles")
 eq(UI.fRecipes:GetChecked(), true, "Zone-Unique Recipes defaults on")
-eq(UI.fRecipesProf:GetChecked(), true, "My Professions Only defaults on")
+ok(UI.fQuests ~= nil, "Filters panel has a top-level Quests toggle")
+eq(UI.fQuests:GetChecked(), true, "Quests toggle defaults on")
+ok(UI.fRecipesProf ~= nil and UI.fRecipesProf:GetText():find("My Professions", 1, true), "Recipes profession selector defaults to My Professions")
+ok(UI.fTrainersProf ~= nil and UI.fTrainersProf:GetText():find("My Professions", 1, true), "Trainers profession selector defaults to My Professions")
 
 -- Tracker on the right edge should flip the panel to the left.
 UI.tracker._left = 1700
@@ -173,6 +176,8 @@ eq(ZoneClearerDB.recipesVendor, true, "existing DB migrates recipesVendor defaul
 eq(ZoneClearerDB.recipesDrops, true, "existing DB migrates recipesDrops default")
 eq(ZoneClearerDB.recipesQuests, true, "existing DB migrates recipesQuests default")
 eq(ZoneClearerDB.recipesMyProfOnly, true, "existing DB migrates recipesMyProfOnly default")
+eq(ZoneClearerDB.includeQuests, true, "existing DB migrates includeQuests default")
+eq(ZoneClearerDB.recipesProfession, "mine", "existing DB migrates recipesProfession to My Professions")
 ok(type(ZoneClearerDB.knownRecipes) == "table", "existing DB migrates knownRecipes cache")
 
 print(string.format("filters_panel_ui_test: %d passed, %d failed", passed, failed))

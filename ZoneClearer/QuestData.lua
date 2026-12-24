@@ -2111,6 +2111,7 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
             recipesDrops = opts.recipesDrops,
             recipesQuests = opts.recipesQuests,
             recipesMyProfOnly = opts.recipesMyProfOnly,
+            recipesProfession = opts.recipesProfession,
         }
         local recipes = RD:GetEntriesForZone(targetMapID, ctx.faction, recipeOpts)
         local function QuestAlreadyRouted(questID)
@@ -2130,7 +2131,9 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
             local known = RD:IsKnown(e)
             local skipped = ZoneClearerDB and ZoneClearerDB.ignoredStops and ZoneClearerDB.ignoredStops[RD:StopID(e)]
             local sourceOk = RD:SourceOK(e, recipeOpts)
-            local profOk = RD:ProfessionOK(e, recipeOpts.recipesMyProfOnly ~= false)
+            local recipeFilter = recipeOpts.recipesProfession
+            if recipeFilter == nil then recipeFilter = recipeOpts.recipesMyProfOnly ~= false end
+            local profOk = RD:ProfessionOK(e, recipeFilter)
             local profMatch = RD:PlayerHasProfession(e.profession)
             result.recipesList[#result.recipesList + 1] = {
                 entry = e,
@@ -2193,13 +2196,16 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
         local trainerOpts = {
             includeDungeons = opts.includeDungeons,
             trainersMyProfOnly = opts.trainersMyProfOnly,
+            trainersProfession = opts.trainersProfession,
         }
         local trainers = TD:GetEntriesForZone(targetMapID, ctx.faction, trainerOpts)
         for i = 1, #trainers do
             local e = trainers[i]
             local status = TD:Status(e)
             local skipped = ZoneClearerDB and ZoneClearerDB.ignoredStops and ZoneClearerDB.ignoredStops[TD:StopID(e)]
-            local profOk = TD:ProfessionOK(e, trainerOpts.trainersMyProfOnly ~= false)
+            local trainerFilter = trainerOpts.trainersProfession
+            if trainerFilter == nil then trainerFilter = trainerOpts.trainersMyProfOnly ~= false end
+            local profOk = TD:ProfessionOK(e, trainerFilter)
             local complete = TD:IsComplete(e)
             result.trainersList[#result.trainersList + 1] = {
                 entry = e,
@@ -2260,7 +2266,31 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
         return (a.name or "") < (b.name or "")
     end)
 
+    -- Keep quest stats and the checklist, but drop quest pickups/objectives/turn-ins
+    -- from routing, the arrow, trails, and Next Stops when Quests is toggled off.
+    if opts.includeQuests == false then
+        self:StripQuestRouteStops(result)
+    end
+
     return result
+end
+
+local QUEST_ROUTE_KINDS = { PICKUP = true, OBJECTIVE = true, TURNIN = true }
+
+function QuestData:StripQuestRouteStops(result)
+    if not result then return end
+    local function keepCollectibles(list)
+        local out = {}
+        for i = 1, #(list or {}) do
+            local st = list[i]
+            if not QUEST_ROUTE_KINDS[st.kind] then
+                out[#out + 1] = st
+            end
+        end
+        return out
+    end
+    result.stops = keepCollectibles(result.stops)
+    result.outboundStops = keepCollectibles(result.outboundStops)
 end
 
 --------------------------------------------------------------------------------
@@ -2420,6 +2450,10 @@ function QuestData:ApplyPartySync(scan, peers, opts)
         return 0
     end
     opts = opts or {}
+    if opts.includeQuests == false then
+        scan.partyCatchUp = 0
+        return 0
+    end
     local targetMapID = scan.mapID
     local ctx = self:GetPlayerContext()
     local curMap, px, py = self:GetPlayerPosOnMap(targetMapID)

@@ -2,6 +2,7 @@ local addonName, ZC = ...
 
 local DEFAULTS = {
     targetMapID = nil,
+    includeQuests = true,
     includeSecrets = true,
     includeGray = true,
     includeGroup = false,
@@ -51,6 +52,105 @@ local function ApplyDefaults(db)
             end
         end
     end
+end
+
+-- Existing characters keep My Professions Only / All Professions from the old checkbox.
+function ZC:MigrateSavedVariables()
+    local db = ZoneClearerDB
+    if not db then return end
+    if db.includeQuests == nil then db.includeQuests = true end
+    if db.recipesProfession == nil then
+        db.recipesProfession = (db.recipesMyProfOnly == false) and "all" or "mine"
+    end
+    if db.trainersProfession == nil then
+        db.trainersProfession = (db.trainersMyProfOnly == false) and "all" or "mine"
+    end
+end
+
+local CATEGORY_ORDER = { "quests", "secrets", "recipes", "pets", "trainers" }
+
+function ZC:IsCategoryOn(cat)
+    local db = ZoneClearerDB
+    if not db then return cat ~= "trainers" end
+    if cat == "quests" then return db.includeQuests ~= false end
+    if cat == "secrets" then return db.includeSecrets ~= false end
+    if cat == "recipes" then return db.includeRecipes ~= false end
+    if cat == "pets" then return db.includePets ~= false end
+    if cat == "trainers" then return db.includeTrainers == true end
+    return false
+end
+
+function ZC:GetCategoryMix()
+    return {
+        quests = self:IsCategoryOn("quests"),
+        secrets = self:IsCategoryOn("secrets"),
+        recipes = self:IsCategoryOn("recipes"),
+        pets = self:IsCategoryOn("pets"),
+        trainers = self:IsCategoryOn("trainers"),
+    }
+end
+
+function ZC:SetCategoryOn(cat, on, opts)
+    opts = opts or {}
+    if not ZoneClearerDB then return end
+    on = on and true or false
+    if cat == "quests" then
+        ZoneClearerDB.includeQuests = on
+    elseif cat == "secrets" then
+        ZoneClearerDB.includeSecrets = on
+    elseif cat == "recipes" then
+        ZoneClearerDB.includeRecipes = on
+    elseif cat == "pets" then
+        ZoneClearerDB.includePets = on
+    elseif cat == "trainers" then
+        ZoneClearerDB.includeTrainers = on
+    else
+        return
+    end
+    if not opts.keepSolo then
+        ZoneClearerDB.categorySolo = nil
+    end
+    if not opts.skipRefresh and self.Refresh then self:Refresh() end
+end
+
+function ZC:ApplyCategoryMix(mix)
+    mix = mix or {}
+    for i = 1, #CATEGORY_ORDER do
+        local cat = CATEGORY_ORDER[i]
+        self:SetCategoryOn(cat, mix[cat] == true, { keepSolo = true, skipRefresh = true })
+    end
+end
+
+-- Left-click a progress bar: toggle that category in the route mix.
+function ZC:ToggleCategory(cat)
+    self:SetCategoryOn(cat, not self:IsCategoryOn(cat), { keepSolo = true })
+end
+
+-- Right-click a progress bar: solo that category, or restore the pre-solo mix.
+-- Switching solo to another bar keeps the original pre-solo mix for a later restore.
+function ZC:SoloCategory(cat)
+    if not ZoneClearerDB then return end
+    local solo = ZoneClearerDB.categorySolo
+    if type(solo) == "table" and solo.origin == cat and type(solo.previous) == "table" then
+        self:ApplyCategoryMix(solo.previous)
+        ZoneClearerDB.categorySolo = nil
+    else
+        if type(solo) ~= "table" or type(solo.previous) ~= "table" then
+            ZoneClearerDB.categorySolo = { origin = cat, previous = self:GetCategoryMix() }
+        else
+            solo.origin = cat
+        end
+        for i = 1, #CATEGORY_ORDER do
+            local other = CATEGORY_ORDER[i]
+            self:SetCategoryOn(other, other == cat, { keepSolo = true, skipRefresh = true })
+        end
+    end
+    if self.Refresh then self:Refresh() end
+end
+
+function ZC:IsCategorySoloOrigin(cat)
+    local solo = ZoneClearerDB and ZoneClearerDB.categorySolo
+    return type(solo) == "table" and solo.origin == cat
 end
 
 function ZC:Print(msg)
@@ -207,8 +307,10 @@ function ZC:Refresh()
     local targetMapID = ZoneClearerDB.targetMapID
     if not targetMapID then return end
 
+    self:MigrateSavedVariables()
     local opts = {
         includeFlights = ZoneClearerDB.includeFlights,
+        includeQuests = ZoneClearerDB.includeQuests ~= false,
         includeSecrets = ZoneClearerDB.includeSecrets,
         includeGray = ZoneClearerDB.includeGray,
         includeGroup = ZoneClearerDB.includeGroup,
@@ -219,12 +321,14 @@ function ZC:Refresh()
         recipesDrops = ZoneClearerDB.recipesDrops ~= false,
         recipesQuests = ZoneClearerDB.recipesQuests ~= false,
         recipesMyProfOnly = ZoneClearerDB.recipesMyProfOnly ~= false,
+        recipesProfession = ZoneClearerDB.recipesProfession or ((ZoneClearerDB.recipesMyProfOnly == false) and "all" or "mine"),
         includePets = ZoneClearerDB.includePets ~= false,
         petsVendor = ZoneClearerDB.petsVendor ~= false,
         petsDrops = ZoneClearerDB.petsDrops ~= false,
         petsQuests = ZoneClearerDB.petsQuests ~= false,
         includeTrainers = ZoneClearerDB.includeTrainers == true,
         trainersMyProfOnly = ZoneClearerDB.trainersMyProfOnly ~= false,
+        trainersProfession = ZoneClearerDB.trainersProfession or ((ZoneClearerDB.trainersMyProfOnly == false) and "all" or "mine"),
     }
 
     local scan = self.QuestData:ScanZone(targetMapID, opts)
@@ -432,6 +536,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     if event == "ADDON_LOADED" and arg1 == addonName then
         ZoneClearerDB = ZoneClearerDB or {}
         ApplyDefaults(ZoneClearerDB)
+        ZC:MigrateSavedVariables()
         ZC.QuestData:Init()
         if ZC.RecipesData and ZC.RecipesData.ScanKnownSpells then
             pcall(ZC.RecipesData.ScanKnownSpells, ZC.RecipesData)

@@ -73,6 +73,9 @@ eq(TD:PlayerHasProfession("Blacksmithing"), false, "Blacksmithing rank 0 is trea
 eq(TD:ProfessionOK(hinott, true), true, "My Professions Only keeps Alchemy trainers for an alchemist")
 eq(TD:ProfessionOK(brikk, true), false, "My Professions Only hides blacksmith trainers without Blacksmithing")
 eq(TD:ProfessionOK(brikk, false), true, "All Professions shows blacksmith trainers")
+eq(TD:ProfessionOK(hinott, "Alchemy"), true, "Alchemy filter keeps Alchemy trainers")
+eq(TD:ProfessionOK(brikk, "Alchemy"), false, "Alchemy filter hides blacksmith trainers")
+eq(TD:ProfessionOK(brikk, "Blacksmithing"), true, "Blacksmithing filter keeps blacksmith trainers")
 
 eq(TD:Status(hinott), "outgrown", "Alchemy 160 outgrows an Expert trainer capped at 150")
 eq(TD:IsComplete(hinott), true, "outgrown trainers count as complete for routing")

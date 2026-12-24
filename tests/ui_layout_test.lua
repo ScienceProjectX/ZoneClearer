@@ -143,6 +143,14 @@ eq(UI.recipeBar:GetValue(), 0, "empty recipe bar is 0% filled")
 eq(UI.recipeBar.text:GetText(), "Recipes: None in this zone", "empty recipe bar keeps the none-in-zone label")
 ok(UI.recipeBar.color and UI.recipeBar.color[1] < 0.4, "empty recipe bar uses a muted color")
 eq(UI.petBar:GetValue(), 0, "empty pet bar is 0% filled")
+ok(UI.questBar.holder.scripts.OnClick ~= nil, "Quests bar is clickable")
+ok(UI.recipeBar.holder.scripts.OnClick ~= nil, "Recipes bar is clickable")
+ZoneClearerDB.includeRecipes = false
+UI:UpdateTracker(scan, {}, {})
+eq(UI.recipeBar.holder:IsShown(), true, "Recipes bar stays visible when Recipes routing is off")
+ok(UI.recipeBar.text:GetText():find("off", 1, true), "Recipes bar shows an off cue when routing is off")
+ok(UI.recipeBar.text:GetText():find("None in this zone", 1, true), "empty off Recipes bar stays readable")
+ZoneClearerDB.includeRecipes = true
 ok(UI.filtersFrame:GetHeight() >= 560, "Filters panel is tall enough for pet and trainer toggles")
 ok(UI.fPets ~= nil and UI.fTrainers ~= nil, "Filters panel has Companions and Profession Trainers toggles")
 
