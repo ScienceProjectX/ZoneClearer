@@ -26,7 +26,7 @@ local function inflate(raw)
     local f = assert(io.open(inp, "wb"))
     f:write(raw)
     f:close()
-    local rc = os.execute(string.format("python3 -c 'import sys,zlib; sys.stdout.buffer.write(zlib.decompress(sys.stdin.buffer.read()))' < %s > %s", inp, outp))
+    os.execute(string.format("python3 -c 'import sys,zlib; sys.stdout.buffer.write(zlib.decompress(sys.stdin.buffer.read()))' < %s > %s", inp, outp))
     local o = assert(io.open(outp, "rb"))
     local data = o:read("*a")
     o:close()
@@ -40,6 +40,7 @@ Enum = { CompressionMethod = { Zlib = 1 } }
 C_EncodingUtil = { DecompressString = function(raw) return inflate(raw) end }
 
 -- Forever Orgrimmar uiMap 1454 world rect. World x is north, y is west.
+-- Matches Shortest Path Forever Data/Zones.lua: minX 1338, minY -5083, maxX 2274, maxY -3681.
 local LEFT, RIGHT, TOP, BOTTOM = -3680.601, -5083.2056, 2273.8772, 1338.4606
 local WIDTH, HEIGHT = math.abs(RIGHT - LEFT), math.abs(BOTTOM - TOP)
 local function vec(x, y)
@@ -57,6 +58,7 @@ C_Map = {
         return mapID or 1454, vec((LEFT - wy) / WIDTH, (TOP - wx) / HEIGHT)
     end,
 }
+function GetTime() return os.clock() end
 
 local ZC = {}
 assert(loadfile("ZoneClearer/Nav/Nav1.lua"))("ZoneClearer", ZC)
@@ -67,31 +69,56 @@ end
 assert(loadfile("ZoneClearer/Data/RoadCells.lua"))("ZoneClearer", ZC)
 assert(loadfile("ZoneClearer/Pathfinder.lua"))("ZoneClearer", ZC)
 
-local path = ZC.Pathfinder:FindPath(1454, 52.7, 81.1, 55.7, 72.1)
-ok(path and path.fallback ~= true, "Orgrimmar gate-to-Thatog path uses nav data")
-ok(path and path.points and #path.points >= 2, "path has endpoints")
-eq(path.points[1].x, 52.7, "path starts at the player x")
-eq(path.points[1].y, 81.1, "path starts at the player y")
-eq(path.points[#path.points].x, 55.7, "path ends at Thatog x")
-eq(path.points[#path.points].y, 72.1, "path ends at Thatog y")
+local function assertRoadPath(path, label)
+    ok(path and path.fallback ~= true, label .. " uses nav data")
+    ok(path and path.points and #path.points >= 4, label .. " keeps intermediate road points")
+    eq(path.points[1].x, 52.7, label .. " starts at the player x")
+    eq(path.points[1].y, 81.1, label .. " starts at the player y")
+    eq(path.points[#path.points].x, 55.7, label .. " ends at Thatog x")
+    eq(path.points[#path.points].y, 72.1, label .. " ends at Thatog y")
 
--- The broken coarse path jumped to about 54.55, 82.68 and then 56.82, 72.47,
--- east of the Valley of Strength road and into the canyon wall.
-local maxX, minY, maxY = -1, 999, -1
-local eastCliff = false
-for i = 1, #path.points do
-    local p = path.points[i]
-    if p.x > maxX then maxX = p.x end
-    if p.y < minY then minY = p.y end
-    if p.y > maxY then maxY = p.y end
-    if p.x > 56.0 then eastCliff = true end
-    -- Road corridor from the gate to Thatog stays near x 51.5..56.0.
-    ok(p.x >= 51.2 and p.x <= 56.0, string.format("path point %d x=%.2f stays on the Valley of Strength road", i, p.x))
+    local maxY, minY = -1, 999
+    local southDip, cliffSwing, leftRoad = false, false, false
+    for i = 1, #path.points do
+        local p = path.points[i]
+        if p.y > maxY then maxY = p.y end
+        if p.y < minY then minY = p.y end
+        -- Coarse v1.9.0 live trail jumped to 54.55, 82.68 then 56.82, 75.87.
+        if p.y > 81.35 then southDip = true end
+        -- Valley of Strength road is about x 51.5..53.5. x 55..56 at y 75..81 is the eastern cliff.
+        if p.y >= 75.0 and p.y <= 81.2 and (p.x < 51.2 or p.x > 54.6) then
+            leftRoad = true
+        end
+        if p.y >= 75.0 and p.x >= 55.4 then
+            cliffSwing = true
+        end
+        ok(p.x >= 51.2 and p.x <= 56.0, string.format("%s point %d x=%.2f stays in the Valley of Strength corridor", label, i, p.x))
+    end
+    eq(southDip, false, label .. " does not dip south toward the gate wall")
+    eq(leftRoad, false, label .. " stays on the Valley of Strength road while y is 75..81")
+    eq(cliffSwing, false, label .. " does not swing east into the canyon cliff")
+    ok(maxY <= 81.35, label .. " does not drop south of the gate road")
+    ok(minY <= 73.4, label .. " travels north toward Thatog")
 end
-eq(eastCliff, false, "path does not veer east into the canyon cliff")
-ok(maxY <= 81.4, "path does not drop south of the gate road")
-ok(minY <= 73.0, "path travels north toward Thatog")
-ok(#path.points >= 4, "nav path keeps intermediate road points instead of a cliff shortcut")
+
+local path = ZC.Pathfinder:FindPath(1454, 52.7, 81.1, 55.7, 72.1)
+assertRoadPath(path, "sync")
+
+-- The live arrow and trail use the time-sliced Pump path, not FindPath.
+ZC.Pathfinder.pathCache = {}
+ZC.Pathfinder.active = nil
+ZC.Pathfinder.job = nil
+ZC.Pathfinder.pendingActive = nil
+local stop = { id = "thatog", x = 55.7, y = 72.1, routeX = 55.7, routeY = 72.1 }
+ZC.Pathfinder:RequestActivePath(1454, 52.7, 81.1, stop)
+local frames = 0
+while ZC.Pathfinder:HasWork() and frames < 4000 do
+    ZC.Pathfinder:Pump(1.8)
+    frames = frames + 1
+end
+ok(frames > 0 and frames < 4000, "live Pump finishes the Orgrimmar search")
+local live = ZC.Pathfinder.active and ZC.Pathfinder.active.path
+assertRoadPath(live, "live")
 
 print(string.format("orgrimmar_path_test: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

@@ -22,6 +22,14 @@ local DEFAULTS = {
     recipesQuests = true,
     recipesMyProfOnly = true,
     knownRecipes = {},
+    includePets = true,
+    petsVendor = true,
+    petsDrops = true,
+    petsQuests = true,
+    knownPets = {},
+    includeTrainers = false,
+    trainersMyProfOnly = true,
+    knownTrainers = {},
     flightNodes = { names = {}, npcs = {}, keys = {}, scanned = false },
 }
 
@@ -50,7 +58,7 @@ function ZC:Print(msg)
 end
 
 function ZC:PrintHelp()
-    self:Print("Commands: /zc, /zc zone, /zc checklist, /zc flights, /zc recipes, /zc filters, /zc arrow, /zc trail, /zc sync, /zc share, /zc minimap, /zc refresh, /zc reset, /zc bug")
+    self:Print("Commands: /zc, /zc zone, /zc checklist, /zc flights, /zc recipes, /zc pets, /zc trainers, /zc filters, /zc arrow, /zc trail, /zc sync, /zc share, /zc minimap, /zc refresh, /zc reset, /zc bug")
     self:Print("Thank you to |cFFFFE8A3cjber|r and |cFFFFE8A3Shortest Path Forever|r for the WoW: Forever walkable terrain nav grids, road network data, and pathfinding foundation.")
     self:Print("Quest data comes from |cFFFFE8A3QuestieDB|r. Type |cFFFFE8A3/zc trail|r to show or hide World Map and Minimap breadcrumbs.")
 end
@@ -146,6 +154,26 @@ function ZC:ToggleRecipeKnown(entry)
     self:Refresh()
 end
 
+function ZC:TogglePetOwned(entry)
+    if not entry or not self.PetsData then return end
+    local now = not self.PetsData:IsOwned(entry)
+    self.PetsData:MarkOwned(entry, now)
+    local stopID = self.PetsData:StopID(entry)
+    if self.pinnedStopID == stopID then self.pinnedStopID = nil end
+    self:Print((now and "Marked Owned: " or "Unmarked: ") .. (entry.name or entry.id))
+    self:Refresh()
+end
+
+function ZC:ToggleTrainerDone(entry)
+    if not entry or not self.TrainersData then return end
+    local now = not self.TrainersData:IsComplete(entry)
+    self.TrainersData:MarkDone(entry, now)
+    local stopID = self.TrainersData:StopID(entry)
+    if self.pinnedStopID == stopID then self.pinnedStopID = nil end
+    self:Print((now and "Marked Done: " or "Unmarked: ") .. (entry.name or entry.id))
+    self:Refresh()
+end
+
 function ZC:ToggleSecretCollected(entry)
     if not entry then return end
     local now = not self.SecretsData:IsCollected(entry)
@@ -191,6 +219,12 @@ function ZC:Refresh()
         recipesDrops = ZoneClearerDB.recipesDrops ~= false,
         recipesQuests = ZoneClearerDB.recipesQuests ~= false,
         recipesMyProfOnly = ZoneClearerDB.recipesMyProfOnly ~= false,
+        includePets = ZoneClearerDB.includePets ~= false,
+        petsVendor = ZoneClearerDB.petsVendor ~= false,
+        petsDrops = ZoneClearerDB.petsDrops ~= false,
+        petsQuests = ZoneClearerDB.petsQuests ~= false,
+        includeTrainers = ZoneClearerDB.includeTrainers == true,
+        trainersMyProfOnly = ZoneClearerDB.trainersMyProfOnly ~= false,
     }
 
     local scan = self.QuestData:ScanZone(targetMapID, opts)
@@ -574,6 +608,26 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         ZC:Print(string.format("Zone-unique recipes in %s: %d/%d known.%s",
             scan and scan.zoneName or "zone", done, total,
             (ZoneClearerDB.includeRecipes == false) and " Recipes routing is off." or ""))
+    elseif cmd == "pets" or cmd == "pet" or cmd == "companions" then
+        if ZC.UI.OpenChecklistTab then
+            ZC.UI:OpenChecklistTab("PETS")
+        end
+        local scan = ZC.lastScan
+        local done = scan and scan.stats and scan.stats.petsDone or 0
+        local total = scan and scan.stats and scan.stats.petsTotal or 0
+        ZC:Print(string.format("Zone-unique companions in %s: %d/%d owned.%s",
+            scan and scan.zoneName or "zone", done, total,
+            (ZoneClearerDB.includePets == false) and " Pet routing is off." or ""))
+    elseif cmd == "trainers" or cmd == "trainer" then
+        if ZC.UI.OpenChecklistTab then
+            ZC.UI:OpenChecklistTab("TRAINERS")
+        end
+        local scan = ZC.lastScan
+        local done = scan and scan.stats and scan.stats.trainersDone or 0
+        local total = scan and scan.stats and scan.stats.trainersTotal or 0
+        ZC:Print(string.format("Profession trainers in %s: %d/%d done or outgrown.%s",
+            scan and scan.zoneName or "zone", done, total,
+            (ZoneClearerDB.includeTrainers == true) and "" or " Trainer routing is off."))
     elseif cmd == "filters" or cmd == "options" or cmd == "filter" then
         if ZC.UI.ToggleFilters then
             ZC.UI:ToggleFilters()

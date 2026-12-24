@@ -8,7 +8,7 @@ local MAX_OUTBOUND_ROWS = 3
 
 -- v1.1.0 tracker layout metrics (used by UI:LayoutTracker so nothing overlaps)
 local UI_LAYOUT = {
-    WIDTH = 320,
+    WIDTH = 352,
     MARGIN = 14,
     TOP_TO_STOPS = 148,    -- top edge -> first stop row (slim header, no checkbox stack)
     STOP_ROW = 24,         -- 22px row + 2px gap
@@ -158,39 +158,44 @@ function UI:CreateTracker()
 
     local contentW = UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN
     local gap = 4
-    local btnW = math.floor((contentW - 4 * gap) / 5)
+    -- Widths follow each label so Set Zone and Checklist keep inner padding.
+    local widths = { 72, 46, 84, 52, 54 }
+    local used = widths[1] + widths[2] + widths[3] + widths[4] + widths[5] + 4 * gap
+    if used < contentW then
+        widths[5] = widths[5] + (contentW - used)
+    end
 
     local zoneBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     self.zoneBtn = zoneBtn
-    zoneBtn:SetSize(btnW, 20)
+    zoneBtn:SetSize(widths[1], 20)
     zoneBtn:SetPoint("TOPLEFT", zoneText, "BOTTOMLEFT", 0, -6)
     zoneBtn:SetText("Set Zone")
     zoneBtn:SetScript("OnClick", function() UI:ToggleZonePicker() end)
 
     local hereBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     self.hereBtn = hereBtn
-    hereBtn:SetSize(btnW, 20)
+    hereBtn:SetSize(widths[2], 20)
     hereBtn:SetPoint("LEFT", zoneBtn, "RIGHT", gap, 0)
     hereBtn:SetText("Here")
     hereBtn:SetScript("OnClick", function() ZC:LockToCurrentZone() end)
 
     local listBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     self.listBtn = listBtn
-    listBtn:SetSize(btnW, 20)
+    listBtn:SetSize(widths[3], 20)
     listBtn:SetPoint("LEFT", hereBtn, "RIGHT", gap, 0)
     listBtn:SetText("Checklist")
     listBtn:SetScript("OnClick", function() UI:ToggleChecklist() end)
 
     local arrowBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     self.arrowBtn = arrowBtn
-    arrowBtn:SetSize(btnW, 20)
+    arrowBtn:SetSize(widths[4], 20)
     arrowBtn:SetPoint("LEFT", listBtn, "RIGHT", gap, 0)
     arrowBtn:SetText("Arrow")
     arrowBtn:SetScript("OnClick", function() ZC:ToggleArrow() end)
 
     local filtersBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     self.filtersBtn = filtersBtn
-    filtersBtn:SetSize(contentW - 4 * btnW - 4 * gap, 20)
+    filtersBtn:SetSize(widths[5], 20)
     filtersBtn:SetPoint("LEFT", arrowBtn, "RIGHT", gap, 0)
     filtersBtn:SetText("Filters")
     filtersBtn:SetScript("OnClick", function() UI:ToggleFilters() end)
@@ -212,9 +217,15 @@ function UI:CreateTracker()
     self.recipeBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.78, 0.58, 0.18)
     self.recipeBar.holder:SetPoint("TOPLEFT", self.secretBar.holder, "BOTTOMLEFT", 0, -3)
 
+    self.petBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.42, 0.72, 0.38)
+    self.petBar.holder:SetPoint("TOPLEFT", self.recipeBar.holder, "BOTTOMLEFT", 0, -3)
+
+    self.trainerBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.62, 0.52, 0.86)
+    self.trainerBar.holder:SetPoint("TOPLEFT", self.petBar.holder, "BOTTOMLEFT", 0, -3)
+
     -- v1.2.0 party sync status line (shown only while Sync Group is on)
     local partyStatus = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    partyStatus:SetPoint("TOPLEFT", self.recipeBar.holder, "BOTTOMLEFT", 2, -4)
+    partyStatus:SetPoint("TOPLEFT", self.trainerBar.holder, "BOTTOMLEFT", 2, -4)
     partyStatus:SetPoint("RIGHT", f, "RIGHT", -14, 0)
     partyStatus:SetJustifyH("LEFT")
     partyStatus:SetWordWrap(false)
@@ -341,6 +352,14 @@ function UI:CreateTracker()
                 GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Skip", 0.55, 0.9, 0.55)
             elseif stop.kind == "RECIPE" then
                 GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Skip", 0.95, 0.82, 0.45)
+            elseif stop.kind == "PET" and stop.petEntry then
+                local e = stop.petEntry
+                GameTooltip:AddLine((ZC.PetsData and ZC.PetsData:SourceLabel(e) or "Pet") .. ": " .. (e.sourceName or ""), 0.9, 0.9, 0.9, true)
+                GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Skip", 0.55, 0.9, 0.55)
+            elseif stop.kind == "TRAINER" and stop.trainerEntry then
+                local e = stop.trainerEntry
+                GameTooltip:AddLine((e.tier or "Trainer") .. "  |  " .. (e.profession or ""), 0.85, 0.78, 1.0)
+                GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Skip", 0.85, 0.78, 1.0)
             else
                 GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Skip", 0.7, 0.7, 0.7)
             end
@@ -608,6 +627,12 @@ end
 
 
 function UI:ProgressAnchor()
+    if self.trainerBar and self.trainerBar.holder and self.trainerBar.holder:IsShown() then
+        return self.trainerBar.holder
+    end
+    if self.petBar and self.petBar.holder and self.petBar.holder:IsShown() then
+        return self.petBar.holder
+    end
     if self.recipeBar and self.recipeBar.holder and self.recipeBar.holder:IsShown() then
         return self.recipeBar.holder
     end
@@ -795,6 +820,8 @@ function UI:ApplyCollapsed()
         local bars = 1
         if self.secretBar and self.secretBar.holder and self.secretBar.holder:IsShown() then bars = bars + 1 end
         if self.recipeBar and self.recipeBar.holder and self.recipeBar.holder:IsShown() then bars = bars + 1 end
+        if self.petBar and self.petBar.holder and self.petBar.holder:IsShown() then bars = bars + 1 end
+        if self.trainerBar and self.trainerBar.holder and self.trainerBar.holder:IsShown() then bars = bars + 1 end
         self.tracker:SetHeight(52 + bars * 19)
         self:HidePartyPanel()
         if self.filtersFrame then self.filtersFrame:Hide() end
@@ -866,19 +893,29 @@ function UI:UpdateTracker(scan, route, deferredPickups)
 
     -- Quest progress bar
     local qDone, qTot = scan.stats.questsDone, scan.stats.questsTotal
-    local qPct = (qTot > 0) and math.floor((qDone / qTot) * 100 + 0.5) or 100
-    self.questBar:SetValue(qPct)
-    self.questBar.text:SetText(string.format("Quests: %d / %d (%d%%)", qDone, qTot, qPct))
+    local function paintBar(bar, done, total, filled, empty, r, g, b)
+        if not bar then return end
+        if total and total > 0 then
+            local pct = math.floor((done / total) * 100 + 0.5)
+            bar:SetValue(pct)
+            if bar.SetStatusBarColor then bar:SetStatusBarColor(r, g, b, 0.92) end
+            bar.text:SetText(filled)
+        else
+            bar:SetValue(0)
+            if bar.SetStatusBarColor then bar:SetStatusBarColor(0.22, 0.20, 0.16, 0.80) end
+            bar.text:SetText(empty)
+        end
+    end
+
+    paintBar(self.questBar, qDone, qTot,
+        string.format("Quests: %d / %d (%d%%)", qDone, qTot, (qTot > 0) and math.floor((qDone / qTot) * 100 + 0.5) or 0),
+        "Quests: None in this zone", 0.22, 0.65, 0.26)
 
     -- Books & Secrets progress bar
     local sDone, sTot = scan.stats.secretsDone, scan.stats.secretsTotal
-    local sPct = (sTot > 0) and math.floor((sDone / sTot) * 100 + 0.5) or 100
-    self.secretBar:SetValue(sPct)
-    if sTot > 0 then
-        self.secretBar.text:SetText(string.format("Books & Secrets: %d / %d (%d%%)", sDone, sTot, sPct))
-    else
-        self.secretBar.text:SetText("Books & Secrets: None in this zone")
-    end
+    paintBar(self.secretBar, sDone, sTot,
+        string.format("Books & Secrets: %d / %d (%d%%)", sDone, sTot, (sTot > 0) and math.floor((sDone / sTot) * 100 + 0.5) or 0),
+        "Books & Secrets: None in this zone", 0.26, 0.50, 0.85)
     if ZoneClearerDB.includeSecrets == false then
         self.secretBar.holder:Hide()
     else
@@ -890,13 +927,9 @@ function UI:UpdateTracker(scan, route, deferredPickups)
     -- Recipes progress bar
     if self.recipeBar then
         local rDone, rTot = scan.stats.recipesDone or 0, scan.stats.recipesTotal or 0
-        local rPct = (rTot > 0) and math.floor((rDone / rTot) * 100 + 0.5) or 100
-        self.recipeBar:SetValue(rPct)
-        if rTot > 0 then
-            self.recipeBar.text:SetText(string.format("Recipes: %d / %d (%d%%)", rDone, rTot, rPct))
-        else
-            self.recipeBar.text:SetText("Recipes: None in this zone")
-        end
+        paintBar(self.recipeBar, rDone, rTot,
+            string.format("Recipes: %d / %d (%d%%)", rDone, rTot, (rTot > 0) and math.floor((rDone / rTot) * 100 + 0.5) or 0),
+            "Recipes: None in this zone", 0.78, 0.58, 0.18)
         if ZoneClearerDB.includeRecipes == false then
             self.recipeBar.holder:Hide()
         else
@@ -904,6 +937,42 @@ function UI:UpdateTracker(scan, route, deferredPickups)
             self.recipeBar.holder:ClearAllPoints()
             local recipeAnchor = (self.secretBar.holder:IsShown() and self.secretBar.holder) or self.questBar.holder
             self.recipeBar.holder:SetPoint("TOPLEFT", recipeAnchor, "BOTTOMLEFT", 0, -3)
+        end
+    end
+
+    if self.petBar then
+        local pDone, pTot = scan.stats.petsDone or 0, scan.stats.petsTotal or 0
+        paintBar(self.petBar, pDone, pTot,
+            string.format("Pets: %d / %d (%d%%)", pDone, pTot, (pTot > 0) and math.floor((pDone / pTot) * 100 + 0.5) or 0),
+            "Pets: None in this zone", 0.42, 0.72, 0.38)
+        if ZoneClearerDB.includePets == false then
+            self.petBar.holder:Hide()
+        else
+            self.petBar.holder:Show()
+            self.petBar.holder:ClearAllPoints()
+            local petAnchor = (self.recipeBar and self.recipeBar.holder:IsShown() and self.recipeBar.holder)
+                or (self.secretBar.holder:IsShown() and self.secretBar.holder)
+                or self.questBar.holder
+            self.petBar.holder:SetPoint("TOPLEFT", petAnchor, "BOTTOMLEFT", 0, -3)
+        end
+    end
+
+    if self.trainerBar then
+        local tDone, tTot = scan.stats.trainersDone or 0, scan.stats.trainersTotal or 0
+        paintBar(self.trainerBar, tDone, tTot,
+            string.format("Trainers: %d / %d (%d%%)", tDone, tTot, (tTot > 0) and math.floor((tDone / tTot) * 100 + 0.5) or 0),
+            "Trainers: None in this zone", 0.62, 0.52, 0.86)
+        -- Trainer routing is off by default; the bar still shows when the zone has trainers to browse.
+        if ZoneClearerDB.includeTrainers ~= true and tTot == 0 then
+            self.trainerBar.holder:Hide()
+        else
+            self.trainerBar.holder:Show()
+            self.trainerBar.holder:ClearAllPoints()
+            local trainerAnchor = (self.petBar and self.petBar.holder:IsShown() and self.petBar.holder)
+                or (self.recipeBar and self.recipeBar.holder:IsShown() and self.recipeBar.holder)
+                or (self.secretBar.holder:IsShown() and self.secretBar.holder)
+                or self.questBar.holder
+            self.trainerBar.holder:SetPoint("TOPLEFT", trainerAnchor, "BOTTOMLEFT", 0, -3)
         end
     end
 
@@ -949,7 +1018,11 @@ function UI:UpdateTracker(scan, route, deferredPickups)
                 end
             end
             local catTag = ""
-            if stop.kind == "RECIPE" then
+            if stop.kind == "PET" then
+                catTag = "|cFF8CE07A[Pet]|r "
+            elseif stop.kind == "TRAINER" then
+                catTag = "|cFFC4B0FF[Trainer]|r "
+            elseif stop.kind == "RECIPE" then
                 local src = stop.source or (stop.recipeEntry and stop.recipeEntry.source)
                 if src == "VENDOR" then
                     catTag = "|cFFE8C36A[Vendor]|r "
@@ -1059,7 +1132,7 @@ end
 --------------------------------------------------------------------------------
 -- v1.9.0 pop-out Filters & Settings panel
 --------------------------------------------------------------------------------
-local FILTER_WIDTH = 248
+local FILTER_WIDTH = 260
 
 local function FilterSectionLabel(parent, text, y)
     local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -1082,7 +1155,7 @@ function UI:CreateFiltersPanel()
     if not self.tracker then return nil end
 
     local f = CreateFrame("Frame", "ZoneClearerFiltersFrame", UIParent, "BackdropTemplate")
-    f:SetSize(FILTER_WIDTH, 392)
+    f:SetSize(FILTER_WIDTH, 680)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -1171,6 +1244,36 @@ function UI:CreateFiltersPanel()
         ZoneClearerDB.recipesMyProfOnly = v; ZC:Refresh()
     end)
     self.fRecipesProf:SetPoint("TOPLEFT", f, "TOPLEFT", 28, y)
+    y = y - 22
+    self.fPets = CreateCompactCheck(f, "Companions / Pets", "Track zone-unique vendor, drop, and quest companion pets.", function(v)
+        ZoneClearerDB.includePets = v; ZC:Refresh()
+    end)
+    self.fPets:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fPetsVendor = CreateCompactCheck(f, "Vendor", "Include zone-exclusive companion vendors.", function(v)
+        ZoneClearerDB.petsVendor = v; ZC:Refresh()
+    end)
+    self.fPetsVendor:SetPoint("TOPLEFT", f, "TOPLEFT", 28, y)
+    y = y - 22
+    self.fPetsDrops = CreateCompactCheck(f, "Drops", "Include rare and mob-drop companions.", function(v)
+        ZoneClearerDB.petsDrops = v; ZC:Refresh()
+    end)
+    self.fPetsDrops:SetPoint("TOPLEFT", f, "TOPLEFT", 28, y)
+    y = y - 22
+    self.fPetsQuests = CreateCompactCheck(f, "Quest Rewards", "Include quests that reward unique companions.", function(v)
+        ZoneClearerDB.petsQuests = v; ZC:Refresh()
+    end)
+    self.fPetsQuests:SetPoint("TOPLEFT", f, "TOPLEFT", 28, y)
+    y = y - 22
+    self.fTrainers = CreateCompactCheck(f, "Profession Trainers", "Route to expert, artisan, master, and specialization trainers. Off by default so questing stays uncluttered. The Trainers checklist tab always lists them.", function(v)
+        ZoneClearerDB.includeTrainers = v; ZC:Refresh()
+    end)
+    self.fTrainers:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fTrainersProf = CreateCompactCheck(f, "My Professions Only", "Show trainers for professions this character has learned.", function(v)
+        ZoneClearerDB.trainersMyProfOnly = v; ZC:Refresh()
+    end)
+    self.fTrainersProf:SetPoint("TOPLEFT", f, "TOPLEFT", 28, y)
     y = y - 26
     y = FilterDivider(f, y)
 
@@ -1249,6 +1352,12 @@ function UI:SyncFiltersPanel()
     set(self.fRecipesDrops, ZoneClearerDB.recipesDrops ~= false)
     set(self.fRecipesQuests, ZoneClearerDB.recipesQuests ~= false)
     set(self.fRecipesProf, ZoneClearerDB.recipesMyProfOnly ~= false)
+    set(self.fPets, ZoneClearerDB.includePets ~= false)
+    set(self.fPetsVendor, ZoneClearerDB.petsVendor ~= false)
+    set(self.fPetsDrops, ZoneClearerDB.petsDrops ~= false)
+    set(self.fPetsQuests, ZoneClearerDB.petsQuests ~= false)
+    set(self.fTrainers, ZoneClearerDB.includeTrainers == true)
+    set(self.fTrainersProf, ZoneClearerDB.trainersMyProfOnly ~= false)
     set(self.fTrail, ZoneClearerDB.showTrail ~= false)
     set(self.fFlights, ZoneClearerDB.includeFlights ~= false)
     set(self.fSync, ZoneClearerDB.syncGroup == true)
@@ -1264,6 +1373,11 @@ function UI:SyncFiltersPanel()
     enable(self.fRecipesDrops, recipesOn)
     enable(self.fRecipesQuests, recipesOn)
     enable(self.fRecipesProf, recipesOn)
+    local petsOn = ZoneClearerDB.includePets ~= false
+    enable(self.fPetsVendor, petsOn)
+    enable(self.fPetsDrops, petsOn)
+    enable(self.fPetsQuests, petsOn)
+    enable(self.fTrainersProf, true)
 end
 
 function UI:ToggleFilters()
@@ -1381,7 +1495,7 @@ function UI:CreateChecklist()
     if self.checklist then return self.checklist end
 
     local f = CreateFrame("Frame", "ZoneClearerChecklistFrame", UIParent, "BackdropTemplate")
-    f:SetSize(530, 440)
+    f:SetSize(640, 460)
     f:SetPoint("CENTER", UIParent, "CENTER", 120, 0)
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -1409,21 +1523,26 @@ function UI:CreateChecklist()
 
     self.clTab = "QUESTS"
     local tabs = {
-        { key = "QUESTS",   label = "Quests", w = 88 },
-        { key = "SECRETS",  label = "Secrets", w = 88 },
-        { key = "RECIPES",  label = "Recipes", w = 88 },
-        { key = "FLIGHTS",  label = "Flights", w = 80 },
-        { key = "OUTBOUND", label = "Outbound", w = 84 },
+        { key = "QUESTS",   label = "Quests", w = 92 },
+        { key = "SECRETS",  label = "Secrets", w = 92 },
+        { key = "RECIPES",  label = "Recipes", w = 92 },
+        { key = "PETS",     label = "Pets", w = 78 },
+        { key = "TRAINERS", label = "Trainers", w = 96 },
+        { key = "FLIGHTS",  label = "Flights", w = 88 },
+        { key = "OUTBOUND", label = "Outbound", w = 96 },
     }
     self.clTabDefs = tabs
     self.clTabBtns = {}
     local prevBtn = nil
+    local rowBreak = 5
     for i = 1, #tabs do
         local t = tabs[i]
         local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
         b:SetSize(t.w, 22)
-        if not prevBtn then
+        if i == 1 then
             b:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", 0, -8)
+        elseif i == rowBreak + 1 then
+            b:SetPoint("TOPLEFT", self.clTabBtns["QUESTS"], "BOTTOMLEFT", 0, -4)
         else
             b:SetPoint("LEFT", prevBtn, "RIGHT", 4, 0)
         end
@@ -1437,11 +1556,11 @@ function UI:CreateChecklist()
     end
 
     local scroll = CreateFrame("ScrollFrame", "ZoneClearerChecklistScroll", f, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", self.clTabBtns["QUESTS"], "BOTTOMLEFT", 0, -8)
+    scroll:SetPoint("TOPLEFT", self.clTabBtns["FLIGHTS"], "BOTTOMLEFT", 0, -8)
     scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -32, 14)
 
     local content = CreateFrame("Frame", nil, scroll)
-    content:SetSize(440, 1)
+    content:SetSize(560, 1)
     scroll:SetScrollChild(content)
     self.clContent = content
     self.clRows = {}
@@ -1480,6 +1599,8 @@ function UI:PopulateChecklist(scan)
         QUESTS = scan and ((scan.questsRemaining and #scan.questsRemaining or 0) + (scan.questsCompleted and #scan.questsCompleted or 0)) or 0,
         SECRETS = scan and scan.secretsList and #scan.secretsList or 0,
         RECIPES = scan and scan.recipesList and #scan.recipesList or 0,
+        PETS = scan and scan.petsList and #scan.petsList or 0,
+        TRAINERS = scan and scan.trainersList and #scan.trainersList or 0,
         FLIGHTS = scan and scan.flightPoints and #scan.flightPoints or 0,
         OUTBOUND = scan and scan.outboundStops and #scan.outboundStops or 0,
     }
@@ -1569,6 +1690,53 @@ function UI:PopulateChecklist(scan)
                 tooltipCoords = string.format("Coords: (%.1f, %.1f)", e.x or 0, e.y or 0),
             }
         end
+    elseif self.clTab == "PETS" then
+        items[#items + 1] = { text = "|cFFAAAAAAZone-unique companions. Right-click a row to mark it owned.|r", right = "" }
+        for i = 1, #(scan.petsList or {}) do
+            local r = scan.petsList[i]
+            local e = r.entry
+            local status = r.owned and "Owned" or (r.skipped and "Skipped" or "Missing")
+            local color = r.owned and "|cFF77DD77" or (r.skipped and "|cFFAAAAAA" or "|cFFFFE8A3")
+            local src = (ZC.PetsData and ZC.PetsData:SourceLabel(e)) or e.source or "Pet"
+            items[#items + 1] = {
+                icon = ZC.Arrow.ICONS.PET,
+                text = string.format("%s%s|r  |cFFAAAAAA%s|r", color, e.name or e.id, src),
+                right = color .. status .. "|r",
+                petEntry = e,
+                owned = r.owned,
+                notes = e.notes,
+                tooltipTitle = e.name or e.id,
+                tooltipSub = string.format("%s — %s: %s (%.1f, %.1f)", status, src, e.sourceName or "", e.x or 0, e.y or 0),
+                tooltipCoords = string.format("Coords: (%.1f, %.1f)", e.x or 0, e.y or 0),
+            }
+        end
+    elseif self.clTab == "TRAINERS" then
+        local profNote = (ZoneClearerDB and ZoneClearerDB.trainersMyProfOnly ~= false)
+            and "Showing trainers for your professions. Toggle My Professions Only in Filters to list every profession."
+            or "Showing all professions."
+        items[#items + 1] = { text = "|cFFAAAAAA" .. profNote .. "|r", right = "" }
+        for i = 1, #(scan.trainersList or {}) do
+            local r = scan.trainersList[i]
+            local e = r.entry
+            local status = r.status or "available"
+            local label = status
+            if status == "outgrown" then label = "Outgrown"
+            elseif status == "done" then label = "Done"
+            elseif status == "untrained" then label = "Need profession"
+            elseif r.skipped then label = "Skipped"
+            else label = "Available" end
+            local color = (status == "done" or status == "outgrown") and "|cFF77DD77" or (r.skipped and "|cFFAAAAAA" or "|cFFFFE8A3")
+            items[#items + 1] = {
+                icon = ZC.Arrow.ICONS.TRAINER,
+                text = string.format("%s%s|r  |cFFAAAAAA%s|r", color, e.name or e.id, e.tier or e.profession or ""),
+                right = color .. label .. "|r",
+                trainerEntry = e,
+                notes = e.notes,
+                tooltipTitle = e.name or e.id,
+                tooltipSub = string.format("%s | %s | skill %s (%.1f, %.1f)", e.tier or "Trainer", e.profession or "", tostring(e.skillReq or 1), e.x or 0, e.y or 0),
+                tooltipCoords = string.format("Coords: (%.1f, %.1f)", e.x or 0, e.y or 0),
+            }
+        end
     elseif self.clTab == "FLIGHTS" then
         local fps = scan.flightPoints or {}
         if #fps > 0 and ZC.Flights and not ZC.Flights:HasScanned() then
@@ -1639,18 +1807,27 @@ function UI:PopulateChecklist(scan)
             if row.RegisterForClicks then row:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
             row:SetScript("OnMouseUp", function(selfRow, button)
                 local item = selfRow.item
-                if not item or not item.recipeEntry then return end
-                local e = item.recipeEntry
-                if button == "RightButton" then
-                    if ZC.ToggleRecipeKnown then
-                        ZC:ToggleRecipeKnown(e)
-                    elseif ZC.SkipStop and ZC.RecipesData then
-                        ZC:SkipStop({ id = ZC.RecipesData:StopID(e), name = e.name })
+                if not item then return end
+                if item.recipeEntry then
+                    local e = item.recipeEntry
+                    if button == "RightButton" then
+                        if ZC.ToggleRecipeKnown then ZC:ToggleRecipeKnown(e) end
+                    elseif ZC.RecipesData and ZC.PinStop then
+                        ZC:PinStop(ZC.RecipesData:BuildStop(e, e.mapID))
                     end
-                else
-                    if ZC.RecipesData and ZC.PinStop then
-                        local stop = ZC.RecipesData:BuildStop(e, e.mapID)
-                        ZC:PinStop(stop)
+                elseif item.petEntry then
+                    local e = item.petEntry
+                    if button == "RightButton" then
+                        if ZC.TogglePetOwned then ZC:TogglePetOwned(e) end
+                    elseif ZC.PetsData and ZC.PinStop then
+                        ZC:PinStop(ZC.PetsData:BuildStop(e, e.mapID))
+                    end
+                elseif item.trainerEntry then
+                    local e = item.trainerEntry
+                    if button == "RightButton" then
+                        if ZC.ToggleTrainerDone then ZC:ToggleTrainerDone(e) end
+                    elseif ZC.TrainersData and ZC.PinStop then
+                        ZC:PinStop(ZC.TrainersData:BuildStop(e, e.mapID))
                     end
                 end
             end)
@@ -1700,6 +1877,20 @@ function UI:PopulateChecklist(scan)
             row.actionBtn:SetText(it.known and "Known" or "Mark Known")
             row.actionBtn:SetScript("OnClick", function()
                 if ZC.ToggleRecipeKnown then ZC:ToggleRecipeKnown(it.recipeEntry) end
+            end)
+        elseif it.petEntry then
+            row.right:Hide()
+            row.actionBtn:Show()
+            row.actionBtn:SetText(it.owned and "Owned" or "Mark Owned")
+            row.actionBtn:SetScript("OnClick", function()
+                if ZC.TogglePetOwned then ZC:TogglePetOwned(it.petEntry) end
+            end)
+        elseif it.trainerEntry then
+            row.right:Hide()
+            row.actionBtn:Show()
+            row.actionBtn:SetText("Mark Done")
+            row.actionBtn:SetScript("OnClick", function()
+                if ZC.ToggleTrainerDone then ZC:ToggleTrainerDone(it.trainerEntry) end
             end)
         elseif it.outboundStop then
             row.right:Hide()
@@ -1762,6 +1953,8 @@ function UI:BuildDiagnosticsText()
         add(string.format("Quests completed/total: %d/%d", scan.stats.questsDone or 0, scan.stats.questsTotal or 0))
         add(string.format("Books & Secrets: %d/%d", scan.stats.secretsDone or 0, scan.stats.secretsTotal or 0))
         add(string.format("Recipes: %d/%d known", scan.stats.recipesDone or 0, scan.stats.recipesTotal or 0))
+        add(string.format("Pets: %d/%d owned", scan.stats.petsDone or 0, scan.stats.petsTotal or 0))
+        add(string.format("Trainers: %d/%d done", scan.stats.trainersDone or 0, scan.stats.trainersTotal or 0))
         add(string.format("Flight points: %d/%d unlocked", scan.stats.flightsDone or 0, scan.stats.flightsTotal or 0))
     end
     local skipped = 0
@@ -1773,6 +1966,8 @@ function UI:BuildDiagnosticsText()
     add("Flight master sync: " .. (scanned and "scanned" or "not scanned (open a flight master)"))
     add("Flight Points routing: " .. ((ZoneClearerDB and ZoneClearerDB.includeFlights ~= false) and "on" or "off"))
     add("Zone-Unique Recipes: " .. ((ZoneClearerDB and ZoneClearerDB.includeRecipes ~= false) and "on" or "off"))
+    add("Companions / Pets: " .. ((ZoneClearerDB and ZoneClearerDB.includePets ~= false) and "on" or "off"))
+    add("Profession Trainers routing: " .. ((ZoneClearerDB and ZoneClearerDB.includeTrainers == true) and "on" or "off"))
     add(string.format("Recipe sources: vendor %s, drops %s, quests %s, my professions %s",
         (ZoneClearerDB and ZoneClearerDB.recipesVendor ~= false) and "on" or "off",
         (ZoneClearerDB and ZoneClearerDB.recipesDrops ~= false) and "on" or "off",

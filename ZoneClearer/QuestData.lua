@@ -1709,6 +1709,8 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
         questsCompleted = {},
         secretsList = {},
         recipesList = {},
+        petsList = {},
+        trainersList = {},
         slotInfo = slotInfo,
         activeLog = activeLog,
         stats = {
@@ -1718,6 +1720,10 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
             secretsTotal = 0,
             recipesDone = 0,
             recipesTotal = 0,
+            petsDone = 0,
+            petsTotal = 0,
+            trainersDone = 0,
+            trainersTotal = 0,
             flightsDone = 0,
             flightsTotal = 0,
         },
@@ -2144,6 +2150,72 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
                 if not QuestAlreadyRouted(e.questID) then
                     result.stops[#result.stops + 1] = RD:BuildStop(e, targetMapID)
                 end
+            end
+        end
+    end
+
+    -- 3c) Zone-unique companions / pets
+    if ZC.PetsData and ZC.PetsData.GetEntriesForZone then
+        local PD = ZC.PetsData
+        local petOpts = {
+            petsVendor = opts.petsVendor,
+            petsDrops = opts.petsDrops,
+            petsQuests = opts.petsQuests,
+        }
+        local pets = PD:GetEntriesForZone(targetMapID, ctx.faction, petOpts)
+        for i = 1, #pets do
+            local e = pets[i]
+            local owned = PD:IsOwned(e)
+            local skipped = ZoneClearerDB and ZoneClearerDB.ignoredStops and ZoneClearerDB.ignoredStops[PD:StopID(e)]
+            local sourceOk = PD:SourceOK(e, petOpts)
+            result.petsList[#result.petsList + 1] = {
+                entry = e,
+                owned = owned,
+                skipped = skipped and true or false,
+                sourceOk = sourceOk,
+            }
+            if sourceOk then
+                result.stats.petsTotal = result.stats.petsTotal + 1
+                if owned or skipped then
+                    result.stats.petsDone = result.stats.petsDone + 1
+                end
+            end
+            if opts.includePets ~= false and sourceOk and not owned and not skipped then
+                result.stops[#result.stops + 1] = PD:BuildStop(e, targetMapID)
+            end
+        end
+    end
+
+    -- 3d) Profession trainers and specializations. Checklist always lists them;
+    -- routing stays off unless the player enables Profession Trainers.
+    if ZC.TrainersData and ZC.TrainersData.GetEntriesForZone then
+        local TD = ZC.TrainersData
+        local trainerOpts = {
+            includeDungeons = opts.includeDungeons,
+            trainersMyProfOnly = opts.trainersMyProfOnly,
+        }
+        local trainers = TD:GetEntriesForZone(targetMapID, ctx.faction, trainerOpts)
+        for i = 1, #trainers do
+            local e = trainers[i]
+            local status = TD:Status(e)
+            local skipped = ZoneClearerDB and ZoneClearerDB.ignoredStops and ZoneClearerDB.ignoredStops[TD:StopID(e)]
+            local profOk = TD:ProfessionOK(e, trainerOpts.trainersMyProfOnly ~= false)
+            local complete = TD:IsComplete(e)
+            result.trainersList[#result.trainersList + 1] = {
+                entry = e,
+                status = status,
+                skipped = skipped and true or false,
+                professionOk = profOk,
+                complete = complete,
+            }
+            if profOk then
+                result.stats.trainersTotal = result.stats.trainersTotal + 1
+                if complete or skipped then
+                    result.stats.trainersDone = result.stats.trainersDone + 1
+                end
+            end
+            if opts.includeTrainers == true and profOk and not complete and not skipped then
+                result.stops[#result.stops + 1] = TD:BuildStop(e, targetMapID)
             end
         end
     end

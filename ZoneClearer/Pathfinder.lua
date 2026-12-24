@@ -419,30 +419,53 @@ local function CellLinked(self, st, gx, gy)
     return false
 end
 
-local function SnapCell(self, st, gx, gy)
-    if CellLinked(self, st, gx, gy) then return gx, gy end
-    local walkX, walkY
-    if CellValue(self, st, gx, gy) ~= 0 then walkX, walkY = gx, gy end
-    local bestX, bestY, bestD
-    for r = 1, self.SNAP do
+-- Linked cells near an endpoint, nearest first. A walkable city cell can have
+-- no directed links (Thatog in Orgrimmar). The nearest linked neighbour may sit
+-- on the canyon face and be unreachable from the Valley of Strength road, so
+-- callers try later candidates instead of falling back to an undirected cut.
+local function LinkedCandidates(self, st, gx, gy, radius)
+    local out = {}
+    radius = radius or self.SNAP or 6
+    if CellLinked(self, st, gx, gy) then
+        out[1] = { x = gx, y = gy, d = 0 }
+    end
+    for r = 1, radius do
         for dx = -r, r do
             for dy = -r, r do
                 if abs(dx) == r or abs(dy) == r then
                     local nx, ny = gx + dx, gy + dy
                     if CellLinked(self, st, nx, ny) then
-                        local d = dx * dx + dy * dy
-                        if not bestD or d < bestD then
-                            bestX, bestY, bestD = nx, ny, d
-                        end
-                    elseif not walkX and CellValue(self, st, nx, ny) ~= 0 then
-                        walkX, walkY = nx, ny
+                        out[#out + 1] = { x = nx, y = ny, d = dx * dx + dy * dy }
                     end
                 end
             end
         end
-        if bestX then return bestX, bestY end
     end
-    return walkX, walkY
+    table.sort(out, function(a, b)
+        if a.d ~= b.d then return a.d < b.d end
+        if a.x ~= b.x then return a.x < b.x end
+        return a.y < b.y
+    end)
+    return out
+end
+
+local function SnapCell(self, st, gx, gy)
+    local cands = LinkedCandidates(self, st, gx, gy, self.SNAP)
+    if cands[1] then return cands[1].x, cands[1].y, cands end
+    if CellValue(self, st, gx, gy) ~= 0 then return gx, gy, cands end
+    for r = 1, self.SNAP do
+        for dx = -r, r do
+            for dy = -r, r do
+                if abs(dx) == r or abs(dy) == r then
+                    local nx, ny = gx + dx, gy + dy
+                    if CellValue(self, st, nx, ny) ~= 0 then
+                        return nx, ny, cands
+                    end
+                end
+            end
+        end
+    end
+    return nil, nil, cands
 end
 
 local function RoadCoverage(self, st, gx, gy)
@@ -916,8 +939,9 @@ local function PrepareWorldSearch(self, mapID, x1, y1, x2, y2)
     local _, _, sgx, sgy = Locate(st, wx1, wy1)
     local _, _, ggx, ggy = Locate(st, wx2, wy2)
     if not sgx or not ggx then return nil end
-    sgx, sgy = SnapCell(self, st, sgx, sgy)
-    ggx, ggy = SnapCell(self, st, ggx, ggy)
+    local startCands, goalCands
+    sgx, sgy, startCands = SnapCell(self, st, sgx, sgy)
+    ggx, ggy, goalCands = SnapCell(self, st, ggx, ggy)
     if not sgx or not ggx then return nil end
     local walkable, roadAt, waterAt, stepOpen = BuildWorldAccessors(self, st)
     return {
@@ -930,7 +954,56 @@ local function PrepareWorldSearch(self, mapID, x1, y1, x2, y2)
         waterAt = waterAt,
         stepOpen = stepOpen,
         sgx = sgx, sgy = sgy, ggx = ggx, ggy = ggy,
+        startCands = startCands or {},
+        goalCands = goalCands or {},
+        startIndex = 1,
+        goalIndex = 1,
     }
+end
+
+-- Directed search, retrying later linked snap cells when the nearest neighbour
+-- is a cliff pocket the road cannot reach.
+local function SearchDirectedSnapped(self, prep, sync)
+    local starts = prep.startCands
+    local goals = prep.goalCands
+    if not starts or #starts == 0 then
+        starts = { { x = prep.sgx, y = prep.sgy } }
+    end
+    if not goals or #goals == 0 then
+        goals = { { x = prep.ggx, y = prep.ggy } }
+    end
+    local startLimit = min(#starts, 4)
+    local goalLimit = min(#goals, 16)
+    for si = 1, startLimit do
+        local start = starts[si]
+        for gi = 1, goalLimit do
+            local goal = goals[gi]
+            local cells, cost = SearchGrid({
+                sx = start.x, sy = start.y, gx = goal.x, gy = goal.y,
+                walkable = prep.walkable,
+                roadAt = prep.roadAt,
+                waterAt = prep.waterAt,
+                stepOpen = prep.stepOpen,
+                cellYards = prep.st.cs,
+                maxExpand = self.MAX_EXPAND,
+                st = prep.st,
+                pf = self,
+            })
+            if cells then
+                prep.sgx, prep.sgy = start.x, start.y
+                prep.ggx, prep.ggy = goal.x, goal.y
+                prep.startIndex, prep.goalIndex = si, gi
+                return cells, cost
+            end
+            if not sync then
+                -- Live searches stay time-sliced; the caller retries the next
+                -- candidate on a later Pump instead of burning the frame here.
+                prep.startIndex, prep.goalIndex = si, gi
+                return nil, nil, true
+            end
+        end
+    end
+    return nil
 end
 
 local function FinishWorldPath(prep, cells, cost)
@@ -1044,20 +1117,10 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
         self.pathCache[key] = straight
         return straight
     end
-    local cells, cost = SearchGrid({
-        sx = prep.sgx, sy = prep.sgy, gx = prep.ggx, gy = prep.ggy,
-        walkable = prep.walkable,
-        roadAt = prep.roadAt,
-        waterAt = prep.waterAt,
-        stepOpen = prep.stepOpen,
-        cellYards = prep.st.cs,
-        maxExpand = self.MAX_EXPAND,
-        st = prep.st,
-        pf = self,
-    })
-    -- Directed links can isolate a walkable city cell. Search the walkable
-    -- grid before the coarse fallback, which samples every 4th cell and can
-    -- leave the Valley of Strength road for the canyon wall.
+    local cells, cost = SearchDirectedSnapped(self, prep, true)
+    -- Directed links can isolate a walkable city cell. Only after every nearby
+    -- linked snap fails, search the walkable grid. The coarse fallback samples
+    -- every 4th cell and can leave the Valley of Strength road for the canyon.
     if not cells then
         cells, cost = SearchGrid({
             sx = prep.sgx, sy = prep.sgy, gx = prep.ggx, gy = prep.ggy,
@@ -1330,7 +1393,61 @@ local function FinishJob(self, job)
             cells[i] = { x = src[i].x * job.coarseScale, y = src[i].y * job.coarseScale }
         end
         path = FinishWorldPath(job.prep, cells, nil)
-    elseif not job.coarse and job.prep then
+    elseif not job.coarse and not job.walkableRetry and job.prep then
+        -- Nearest linked snap can be an unreachable cliff pocket. Try the next
+        -- linked goal (then start) on later frames before any undirected cut.
+        local prep = job.prep
+        local goals = prep.goalCands or {}
+        local starts = prep.startCands or {}
+        local gi = prep.goalIndex or 1
+        local si = prep.startIndex or 1
+        local guard = 0
+        while guard < 64 do
+            guard = guard + 1
+            gi = gi + 1
+            if gi > math.min(#goals, 16) then
+                gi = 1
+                si = si + 1
+            end
+            if si > math.min(#starts, 4) or not goals[gi] or not starts[si] then
+                break
+            end
+            prep.startIndex, prep.goalIndex = si, gi
+            prep.sgx, prep.sgy = starts[si].x, starts[si].y
+            prep.ggx, prep.ggy = goals[gi].x, goals[gi].y
+            local search = BeginSearch({
+                sx = prep.sgx, sy = prep.sgy, gx = prep.ggx, gy = prep.ggy,
+                walkable = prep.walkable,
+                roadAt = prep.roadAt,
+                waterAt = prep.waterAt,
+                stepOpen = prep.stepOpen,
+                cellYards = prep.st.cs,
+                maxExpand = self.MAX_EXPAND,
+                st = prep.st,
+                pf = self,
+            })
+            if search then
+                job.search = search
+                job.status = "running"
+                return false
+            end
+        end
+        -- Directed snaps exhausted. Walkable fine grid next, still sliced.
+        job.walkableRetry = true
+        local search = BeginSearch({
+            sx = prep.sgx, sy = prep.sgy, gx = prep.ggx, gy = prep.ggy,
+            walkable = prep.walkable,
+            roadAt = prep.roadAt,
+            waterAt = prep.waterAt,
+            cellYards = prep.st.cs,
+            maxExpand = self.MAX_EXPAND,
+        })
+        if search then
+            job.search = search
+            job.status = "running"
+            return false
+        end
+    elseif job.walkableRetry and not job.coarse and job.prep then
         -- Fall back to a coarse grid on later frames rather than hitching now.
         job.coarse = true
         local coarse = self.COARSE

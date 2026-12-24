@@ -16,6 +16,8 @@ CORE_FILES=(
   ZoneClearer.toc
   SecretsData.lua
   RecipesData.lua
+  PetsData.lua
+  TrainersData.lua
   QuestData.lua
   Pathfinder.lua
   Router.lua
@@ -107,6 +109,8 @@ cp -p "${ROOT}/THIRD_PARTY_LICENSES.md" "${STAGE}/ZoneClearer/THIRD_PARTY_LICENS
   echo
   echo "SecretsData.lua"
   echo "RecipesData.lua"
+  echo "PetsData.lua"
+  echo "TrainersData.lua"
   echo "QuestData.lua"
   for file in "${NAV_LUA[@]}"; do
     echo "Nav/$(basename "${file}")"

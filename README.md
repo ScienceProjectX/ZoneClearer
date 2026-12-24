@@ -13,6 +13,7 @@ ZoneClearer picks a zone and builds a walking route through everything you haven
 - **Terrain-aware zone routing** across 54 WoW: Forever zones, covering quests you can pick up, quests in progress, and turn-ins, including gray, group and incoming cross-zone quests based on your filters. When nav data is installed, stop order uses walkable, road-preferring travel cost instead of straight-line distance.
 - **World Map & Minimap breadcrumb trails**: a dotted trail follows the smoothed walking path to the current stop. Toggle with the Map Trail checkbox or `/zc trail`.
 - **Library Books & Secrets**: 40 library books and 8 secrets are tracked automatically and added to the route (can be toggled).
+- **Zone-unique recipes, companions, and profession trainers**: vendor, drop, and quest recipes and pets, plus expert, artisan, master, and specialization trainers. Pets route when enabled. Trainer routing is off until Profession Trainers is turned on in Filters; the Trainers checklist tab always lists them.
 - **Zone-Unique Recipes**: vendor, drop, and quest-reward profession recipes unique to a zone are tracked, filtered by faction and learned professions, and added to the route. Open a profession window once so ZoneClearer can cache recipes that are not visible through spell checks alone.
 - **Filters panel**: quest, collectible, navigation, and party toggles live in a pop-out panel beside the tracker (`Filters` button or `/zc filters`).
 - **Flight Master sync & flight-point routing**: open any flight master once so ZoneClearer can read your unlocked flight paths, then it routes you to the ones you're missing.
@@ -64,6 +65,8 @@ CurseForge uploads need a repository secret named `CF_API_KEY`. Create a token a
 | `/zc recipes` | Open the checklist on the Recipes tab |
 | `/zc filters` | Open or close the Filters & Settings panel |
 | `/zc checklist` | Open the zone checklist |
+| `/zc pets` | Open the checklist on the Pets tab |
+| `/zc trainers` | Open the checklist on the Trainers tab |
 | `/zc arrow` | Toggle the compass arrow |
 | `/zc trail` | Toggle World Map and Minimap breadcrumb trails |
 | `/zc sync` | Toggle opt-in Party Sync and the Party Progress box |
