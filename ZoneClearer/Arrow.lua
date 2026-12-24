@@ -500,8 +500,14 @@ function Arrow:UpdateNavigation()
         return
     end
     self:SetAreaPulse(false)
-    local dist = (ZC.Router.WalkYards and ZC.Router:WalkYards(curMap, px, py, stop.routeX or stop.x, stop.routeY or stop.y))
-        or ZC.Router:DistanceYards(curMap, px, py, stop.x, stop.y)
+    -- Read the already-computed active path. Never start A* from OnUpdate.
+    local dist
+    if ZC.Pathfinder and ZC.Pathfinder.GetActiveWalkYards and ZC.Pathfinder:HasNavData() then
+        dist = ZC.Pathfinder:GetActiveWalkYards(curMap, px, py, stop)
+    end
+    if type(dist) ~= "number" then
+        dist = ZC.Router:DistanceYards(curMap, px, py, stop.routeX or stop.x, stop.routeY or stop.y)
+    end
     local facing = GetPlayerFacing and GetPlayerFacing() or 0
     local dx = (stop.x - px)
     local dy = (stop.y - py)

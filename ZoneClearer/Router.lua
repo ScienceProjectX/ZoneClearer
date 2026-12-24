@@ -21,10 +21,12 @@ function Router:DistanceYards(uiMapID, x1, y1, x2, y2)
 end
 
 -- Walking / road-weighted yards when nav data is installed; otherwise Euclidean.
+-- Live clients never run A* here: Pathfinder returns a cached cost or a
+-- straight-line estimate and fills missing pairs across later frames.
 function Router:TravelYards(uiMapID, x1, y1, x2, y2, useBudget)
     local PF = ZC.Pathfinder
     if PF and PF.HasNavData and PF:HasNavData() then
-        local cost = PF:TravelCost(uiMapID, x1, y1, x2, y2, { useBudget = useBudget and true or false })
+        local cost = PF:TravelCost(uiMapID, x1, y1, x2, y2, { useBudget = useBudget ~= false })
         if type(cost) == "number" then return cost end
     end
     return self:DistanceYards(uiMapID, x1, y1, x2, y2)
@@ -133,8 +135,21 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
         end
     end
 
+    -- Memoize pairwise yards for this solve. 2-opt and relocation query the
+    -- same edges thousands of times; without this a 24-stop refresh costs tens of ms.
+    local distMemo = {}
     local function dist(ax, ay, bx, by)
-        return self:TravelYards(uiMapID, ax, ay, bx, by, true)
+        local a = distMemo[ax]
+        if not a then a = {}; distMemo[ax] = a end
+        local b = a[ay]
+        if not b then b = {}; a[ay] = b end
+        local c = b[bx]
+        if not c then c = {}; b[bx] = c end
+        local cached = c[by]
+        if cached then return cached end
+        local yards = self:TravelYards(uiMapID, ax, ay, bx, by, true)
+        c[by] = yards
+        return yards
     end
     local function stopXY(stop)
         return stop.routeX or stop.x, stop.routeY or stop.y
@@ -318,10 +333,11 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
             local mx, my = stopXY(route[i])
             local nx, ny = nodeXY(i + 1)
             local removeSave = dist(px, py, mx, my) + (nx and dist(mx, my, nx, ny) or 0) - (nx and dist(px, py, nx, ny) or 0)
+            local trial = {}
             for pos = startIdx, #route + 1 do
                 if pos ~= i and pos ~= i + 1 then
-                    local trial = {}
                     for k = 1, #route do trial[k] = route[k] end
+                    for k = #route + 1, #trial do trial[k] = nil end
                     table.remove(trial, i)
                     local insertAt = pos
                     if pos > i then insertAt = pos - 1 end

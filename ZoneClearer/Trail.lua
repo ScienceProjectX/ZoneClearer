@@ -74,17 +74,34 @@ function Trail:InsideCircle(x, y, radius)
     return (x * x + y * y) <= ((radius or 1) * (radius or 1) + 0.01)
 end
 
+local function EnsureDot(dots, index, x, y)
+    local d = dots[index]
+    if not d then
+        d = { x = x, y = y }
+        dots[index] = d
+    else
+        d.x, d.y = x, y
+    end
+    return d
+end
+
 -- Place dots every `spacing` pixels along a projected polyline.
-function Trail:SampleDots(points, spacing)
+-- When `out` is provided, points are written into that reused table.
+function Trail:SampleDotsInto(points, spacing, out)
     spacing = spacing or self.DOT_SPACING
-    local dots = {}
-    if type(points) ~= "table" or #points == 0 then return dots end
+    local dots = out or {}
+    if type(points) ~= "table" or #points == 0 then
+        for i = 1, #dots do dots[i] = nil end
+        return dots
+    end
     if #points == 1 then
-        dots[1] = { x = points[1].x, y = points[1].y }
+        EnsureDot(dots, 1, points[1].x, points[1].y)
+        for i = 2, #dots do dots[i] = nil end
         return dots
     end
     local carry = 0
-    dots[1] = { x = points[1].x, y = points[1].y }
+    local n = 1
+    EnsureDot(dots, 1, points[1].x, points[1].y)
     for i = 2, #points do
         local ax, ay = points[i - 1].x, points[i - 1].y
         local bx, by = points[i].x, points[i].y
@@ -94,18 +111,25 @@ function Trail:SampleDots(points, spacing)
             local dist = spacing - carry
             while dist <= seg do
                 local t = dist / seg
-                dots[#dots + 1] = { x = ax + dx * t, y = ay + dy * t }
+                n = n + 1
+                EnsureDot(dots, n, ax + dx * t, ay + dy * t)
                 dist = dist + spacing
             end
             carry = (carry + seg) % spacing
         end
     end
     local last = points[#points]
-    local prev = dots[#dots]
+    local prev = dots[n]
     if not prev or abs(prev.x - last.x) > 0.5 or abs(prev.y - last.y) > 0.5 then
-        dots[#dots + 1] = { x = last.x, y = last.y }
+        n = n + 1
+        EnsureDot(dots, n, last.x, last.y)
     end
+    for i = n + 1, #dots do dots[i] = nil end
     return dots
+end
+
+function Trail:SampleDots(points, spacing)
+    return self:SampleDotsInto(points, spacing, {})
 end
 
 local function AcquireDot(pool, parent, index)
@@ -187,6 +211,7 @@ function Trail:Create()
             Trail.miniAccum = (Trail.miniAccum or 0) + (elapsed or 0)
             if Trail.miniAccum < 0.08 then return end
             Trail.miniAccum = 0
+            if ZoneClearerDB and ZoneClearerDB.showTrail == false then return end
             Trail:RefreshMinimap()
         end)
     end
@@ -215,9 +240,23 @@ end
 
 function Trail:RefreshWorld()
     if not self.worldFrame then return end
-    if self:ShouldHide() then self:HideWorld(); return end
-    local canvas = WorldMapFrame and WorldMapFrame.GetCanvas and WorldMapFrame:GetCanvas()
-    if not canvas or not WorldMapFrame.IsShown or not WorldMapFrame:IsShown() then
+    -- Never do trail work while the World Map is hidden.
+    if not WorldMapFrame or not WorldMapFrame.IsShown or not WorldMapFrame:IsShown() then
+        if self._worldVisible then
+            self:HideWorld()
+            self._worldVisible = false
+            self._worldSig = nil
+        end
+        return
+    end
+    if self:ShouldHide() then
+        self:HideWorld()
+        self._worldVisible = false
+        self._worldSig = nil
+        return
+    end
+    local canvas = WorldMapFrame.GetCanvas and WorldMapFrame:GetCanvas()
+    if not canvas then
         self:HideWorld()
         return
     end
@@ -225,16 +264,31 @@ function Trail:RefreshWorld()
     local path, mapID = self:CurrentPath()
     if not path or (shownMap and shownMap ~= mapID) then
         self:HideWorld()
+        self._worldVisible = false
+        self._worldSig = nil
         return
     end
-    self.worldFrame:Show()
     local w, h = canvas:GetWidth() or 0, canvas:GetHeight() or 0
-    local projected = {}
-    for i = 1, #(path.points or {}) do
-        local px, py = self:WorldMapProject(path.points[i].x, path.points[i].y, w, h)
-        projected[i] = { x = px, y = py }
+    local sig = tostring(mapID) .. ":" .. tostring(shownMap) .. ":" .. tostring(#(path.points or {})) .. ":" .. tostring(path.walkYards) .. ":" .. tostring(w) .. "x" .. tostring(h)
+    if path.points and path.points[1] and path.points[#path.points] then
+        sig = sig .. string.format(":%.2f:%.2f:%.2f:%.2f", path.points[1].x, path.points[1].y, path.points[#path.points].x, path.points[#path.points].y)
     end
-    local dots = self:SampleDots(projected, self.DOT_SPACING)
+    if self._worldSig == sig and self._worldVisible then return end
+    self._worldSig = sig
+    self._worldVisible = true
+    self.worldFrame:Show()
+    self._worldProj = self._worldProj or {}
+    local projected = self._worldProj
+    local pts = path.points or {}
+    for i = 1, #pts do
+        local px, py = self:WorldMapProject(pts[i].x, pts[i].y, w, h)
+        local slot = projected[i]
+        if not slot then slot = {}; projected[i] = slot end
+        slot.x, slot.y = px, py
+    end
+    for i = #pts + 1, #projected do projected[i] = nil end
+    self._worldDotsSample = self._worldDotsSample or {}
+    local dots = self:SampleDotsInto(projected, self.DOT_SPACING, self._worldDotsSample)
     local n = min(#dots, self.MAX_DOTS)
     for i = 1, n do
         local dot = AcquireDot(self.worldDots, self.worldFrame, i)
@@ -274,22 +328,41 @@ function Trail:RefreshMinimap()
     local view = self:MinimapViewRadius()
     local size = Minimap:GetWidth() or 140
     local radius = size / 2
-    local mapW, mapH = 1000, 1000
-    if C_Map and C_Map.GetMapWorldSize then
+    local mapW, mapH = self._mapW or 1000, self._mapH or 1000
+    if self._mapSizeID ~= mapID and C_Map and C_Map.GetMapWorldSize then
         local ok, w, h = pcall(C_Map.GetMapWorldSize, mapID)
-        if ok and type(w) == "number" and w > 100 then mapW, mapH = w, h end
+        if ok and type(w) == "number" and w > 100 then
+            mapW, mapH = w, h
+            self._mapW, self._mapH, self._mapSizeID = w, h, mapID
+        end
+    elseif self._mapSizeID == mapID then
+        mapW, mapH = self._mapW, self._mapH
     end
 
-    local sig = string.format("%.2f:%.2f:%.3f:%s:%.1f:%s", px, py, facing, tostring(rotate), view, tostring(path.walkYards))
-    if self._miniSig == sig then return end
-    self._miniSig = sig
-
-    local projected = {}
-    for i = 1, #(path.points or {}) do
-        local mx, my = self:MinimapProject(px, py, path.points[i].x, path.points[i].y, mapW, mapH, view, facing, rotate, size)
-        projected[i] = { x = mx, y = my }
+    local moved = true
+    if self._miniPX and abs(px - self._miniPX) < 0.002 and abs(py - self._miniPY) < 0.002
+        and abs(facing - (self._miniFacing or 0)) < 0.01
+        and rotate == self._miniRotate and abs(view - (self._miniView or 0)) < 0.5
+        and path.walkYards == self._miniWalk then
+        moved = false
     end
-    local dots = self:SampleDots(projected, self.DOT_SPACING)
+    if not moved then return end
+    self._miniPX, self._miniPY = px, py
+    self._miniFacing, self._miniRotate, self._miniView = facing, rotate, view
+    self._miniWalk = path.walkYards
+
+    self._miniProj = self._miniProj or {}
+    local projected = self._miniProj
+    local pts = path.points or {}
+    for i = 1, #pts do
+        local mx, my = self:MinimapProject(px, py, pts[i].x, pts[i].y, mapW, mapH, view, facing, rotate, size)
+        local slot = projected[i]
+        if not slot then slot = {}; projected[i] = slot end
+        slot.x, slot.y = mx, my
+    end
+    for i = #pts + 1, #projected do projected[i] = nil end
+    self._miniDotsSample = self._miniDotsSample or {}
+    local dots = self:SampleDotsInto(projected, self.DOT_SPACING, self._miniDotsSample)
     local shown = 0
     for i = 1, min(#dots, self.MAX_DOTS) do
         local x, y, inside = self:ClipToCircle(dots[i].x, dots[i].y, radius - 3)
@@ -305,8 +378,14 @@ end
 
 function Trail:Refresh()
     self:Create()
-    self:RefreshWorld()
-    self._miniSig = nil
+    if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() then
+        self:RefreshWorld()
+    elseif self._worldVisible then
+        self:HideWorld()
+        self._worldVisible = false
+        self._worldSig = nil
+    end
+    self._miniWalk = nil
     self:RefreshMinimap()
 end
 

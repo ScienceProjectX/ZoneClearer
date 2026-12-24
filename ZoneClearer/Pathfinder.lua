@@ -24,10 +24,14 @@ Pathfinder.OFFROAD = 1.5
 Pathfinder.SWIM = 3.0
 Pathfinder.TILE = 1600 / 3
 Pathfinder.SNAP = 6
-Pathfinder.OFFPATH_YARDS = 18
+Pathfinder.OFFPATH_YARDS = 38
 Pathfinder.PAIR_BUDGET = 12
 Pathfinder.MAX_EXPAND = 18000
 Pathfinder.COARSE = 4
+Pathfinder.FRAME_MS = 1.8
+Pathfinder.FRAME_NODES = 48
+Pathfinder.REPATH_COOLDOWN = 1.5
+Pathfinder.DECODE_CLUSTER_CAP = 80
 
 local floor, sqrt, abs, max, min, huge = math.floor, math.sqrt, math.abs, math.max, math.min, math.huge
 local byte = string.byte
@@ -177,6 +181,10 @@ function Pathfinder:InstallMockGrid(spec)
     self.pathCache = {}
     self.costCache = {}
     self.pairBudgetUsed = 0
+    self.costQueue = {}
+    self.costQueued = {}
+    self.job = nil
+    self.active = nil
 end
 
 function Pathfinder:ClearMockGrid()
@@ -184,6 +192,10 @@ function Pathfinder:ClearMockGrid()
     self.clusterCache = {}
     self.pathCache = {}
     self.costCache = {}
+    self.costQueue = {}
+    self.costQueued = {}
+    self.job = nil
+    self.active = nil
 end
 
 function Pathfinder:HasNavData()
@@ -303,8 +315,33 @@ local function ClusterState(self, continent)
     return st
 end
 
+function Pathfinder:DropDecodedContinent(continent)
+    local st = self.states and self.states[continent]
+    if not st then return end
+    st.val, st.moves, st.road = {}, {}, {}
+    st.decoded, st.decodedN = {}, 0
+end
+
+function Pathfinder:SetActiveContinent(continent)
+    if not continent then return end
+    if self.activeContinent and self.activeContinent ~= continent then
+        self:DropDecodedContinent(self.activeContinent)
+        self.pathCache = {}
+        self.costCache = {}
+        self.costQueue = {}
+        self.costQueued = {}
+        self.job = nil
+        self.active = nil
+    end
+    self.activeContinent = continent
+end
+
 local function DecodeCluster(self, st, k)
     if st.val[k] ~= nil then return st.val[k] end
+    -- Keep only the active continent's decoded grids in the Lua heap.
+    if self.activeContinent and st.continent ~= self.activeContinent then
+        return false
+    end
     local raw = UnpackField(st.D, "grid", k + 1)
     if not raw then
         st.val[k] = false
@@ -316,6 +353,20 @@ local function DecodeCluster(self, st, k)
     local roads = ZC.RoadCells and ZC.RoadCells[st.continent]
     local packed = roads and roads[k + 1]
     st.road[k] = packed and DecodeRoadCells(packed, st.C) or false
+    st.decoded = st.decoded or {}
+    st.decodedN = (st.decodedN or 0) + 1
+    st.decoded[st.decodedN] = k
+    local cap = self.DECODE_CLUSTER_CAP or 48
+    if st.decodedN > cap then
+        local drop = st.decoded[1]
+        table.remove(st.decoded, 1)
+        st.decodedN = st.decodedN - 1
+        if drop ~= k then
+            st.val[drop] = nil
+            st.moves[drop] = nil
+            st.road[drop] = nil
+        end
+    end
     return val
 end
 
@@ -378,105 +429,275 @@ local function RoadCoverage(self, st, gx, gy)
 end
 
 ---------------------------------------------------------------------------
--- Binary heap A*
+-- Fast A*: reused heap arrays, integer keys, generation stamps, no inner alloc.
 ---------------------------------------------------------------------------
-local function HeapPush(heap, node)
-    local i = #heap + 1
-    heap[i] = node
+local profileStop = debugprofilestop
+local function ClockMs()
+    if profileStop then return profileStop() end
+    return os.clock() * 1000
+end
+
+local function Now()
+    if type(GetTime) == "function" then
+        local ok, t = pcall(GetTime)
+        if ok and type(t) == "number" then return t end
+    end
+    return os.clock()
+end
+
+local scratch = {
+    heapF = {},
+    heapK = {},
+    heapN = 0,
+    gScore = {},
+    gGen = {},
+    came = {},
+    cGen = {},
+    closed = {},
+    clGen = {},
+    gen = 0,
+}
+
+local function ScratchReset()
+    scratch.gen = scratch.gen + 1
+    if scratch.gen > 1000000000 then
+        scratch.gScore, scratch.gGen = {}, {}
+        scratch.came, scratch.cGen = {}, {}
+        scratch.closed, scratch.clGen = {}, {}
+        scratch.gen = 1
+    end
+    scratch.heapN = 0
+end
+
+local function HeapPush(key, f)
+    local n = scratch.heapN + 1
+    local heapF, heapK = scratch.heapF, scratch.heapK
+    heapF[n], heapK[n] = f, key
+    scratch.heapN = n
+    local i = n
     while i > 1 do
         local p = floor(i / 2)
-        if heap[p].f <= node.f then break end
-        heap[i] = heap[p]
+        if heapF[p] <= f then break end
+        heapF[i], heapK[i] = heapF[p], heapK[p]
         i = p
     end
-    heap[i] = node
+    heapF[i], heapK[i] = f, key
 end
 
-local function HeapPop(heap)
-    local n = #heap
+local function HeapPop()
+    local n = scratch.heapN
     if n == 0 then return nil end
-    local root = heap[1]
-    local last = heap[n]
-    heap[n] = nil
-    if n == 1 then return root end
+    local heapF, heapK = scratch.heapF, scratch.heapK
+    local rootK, rootF = heapK[1], heapF[1]
+    local lastF, lastK = heapF[n], heapK[n]
+    heapF[n], heapK[n] = nil, nil
+    n = n - 1
+    scratch.heapN = n
+    if n == 0 then return rootK, rootF end
     local i = 1
     while true do
-        local l, r = i * 2, i * 2 + 1
-        if l > #heap then break end
+        local l = i * 2
+        if l > n then break end
+        local r = l + 1
         local s = l
-        if r <= #heap and heap[r].f < heap[l].f then s = r end
-        if heap[s].f >= last.f then break end
-        heap[i] = heap[s]
+        if r <= n and heapF[r] < heapF[l] then s = r end
+        if heapF[s] >= lastF then break end
+        heapF[i], heapK[i] = heapF[s], heapK[s]
         i = s
     end
-    heap[i] = last
-    return root
+    heapF[i], heapK[i] = lastF, lastK
+    return rootK, rootF
 end
 
-local function Reconstruct(came, key, nodes)
-    local path = {}
+local function KeyOf(x, y)
+    return x * 4096 + y
+end
+
+local function KeyX(key)
+    return floor(key / 4096)
+end
+
+local function KeyY(key)
+    return key % 4096
+end
+
+local function Octile(ax, ay, bx, by, cellYards)
+    local dx, dy = abs(bx - ax), abs(by - ay)
+    if dx < dy then dx, dy = dy, dx end
+    return (dx + 0.41421356237 * dy) * cellYards
+end
+
+local function BeginSearch(opts)
+    ScratchReset()
+    local sx, sy, gx, gy = opts.sx, opts.sy, opts.gx, opts.gy
+    local walkable = opts.walkable
+    if not walkable(sx, sy) or not walkable(gx, gy) then
+        return nil
+    end
+    local startKey, goalKey = KeyOf(sx, sy), KeyOf(gx, gy)
+    local gen = scratch.gen
+    scratch.gScore[startKey] = 0
+    scratch.gGen[startKey] = gen
+    HeapPush(startKey, Octile(sx, sy, gx, gy, opts.cellYards or 8))
+    return {
+        opts = opts,
+        sx = sx, sy = sy, gx = gx, gy = gy,
+        startKey = startKey,
+        goalKey = goalKey,
+        gen = gen,
+        expand = 0,
+        maxExpand = opts.maxExpand or Pathfinder.MAX_EXPAND,
+        cellYards = opts.cellYards or 8,
+        status = "running",
+    }
+end
+
+local function ReconstructKeys(goalKey, gen)
+    local cells = {}
+    local key = goalKey
+    local guard = 0
     while key do
-        local n = nodes[key]
-        path[#path + 1] = n
-        key = came[key]
+        guard = guard + 1
+        if guard > 200000 then break end
+        cells[#cells + 1] = { x = KeyX(key), y = KeyY(key) }
+        if scratch.cGen[key] ~= gen then break end
+        key = scratch.came[key]
     end
     local out = {}
-    for i = #path, 1, -1 do out[#out + 1] = path[i] end
+    for i = #cells, 1, -1 do
+        out[#out + 1] = cells[i]
+    end
     return out
 end
 
-local function SearchGrid(opts)
-    local sx, sy, gx, gy = opts.sx, opts.sy, opts.gx, opts.gy
-    local walkable, roadAt, stepOpen = opts.walkable, opts.roadAt, opts.stepOpen
-    local cellYards = opts.cellYards or 8
-    local maxExpand = opts.maxExpand or Pathfinder.MAX_EXPAND
-    if not walkable(sx, sy) or not walkable(gx, gy) then return nil end
+local cellCK, cellVal, cellMoves, cellRoad, cellST
+local function FastWorldCell(self, st, x, y)
+    if x < 0 or y < 0 or x >= st.GX or y >= st.GY then return 0, nil, 0, nil end
+    local C = st.C
+    local k = floor(x / C) * st.ny + floor(y / C)
+    if k ~= cellCK or st ~= cellST then
+        local val = st.val[k]
+        if val == nil then val = DecodeCluster(self, st, k) end
+        cellCK, cellST = k, st
+        cellVal, cellMoves, cellRoad = val, st.moves[k], st.road[k]
+    end
+    local val = cellVal
+    if not val then return 0, nil, 0, nil end
+    local lc = (x % C) * C + (y % C)
+    return val[lc + 1] or 0, cellMoves, lc, cellRoad
+end
 
-    local function keyOf(x, y) return x * 4096 + y end
-    local startKey, goalKey = keyOf(sx, sy), keyOf(gx, gy)
-    local open, nodes, came, gScore, closed = {}, {}, {}, {}, {}
-    nodes[startKey] = { x = sx, y = sy }
-    gScore[startKey] = 0
-    local h0 = sqrt((gx - sx) * (gx - sx) + (gy - sy) * (gy - sy)) * cellYards
-    HeapPush(open, { key = startKey, f = h0 })
-
-    local expand = 0
-    while #open > 0 do
-        local cur = HeapPop(open)
-        if not closed[cur.key] then
-            closed[cur.key] = true
-            if cur.key == goalKey then
-                return Reconstruct(came, goalKey, nodes), gScore[goalKey]
+local function StepSearch(job, nodeBudget, deadlineMs)
+    if not job or job.status ~= "running" then
+        return job and job.status or "fail"
+    end
+    local opts = job.opts
+    local walkable, roadAt, stepOpen, waterAt = opts.walkable, opts.roadAt, opts.stepOpen, opts.waterAt
+    local st, pf = opts.st, opts.pf
+    local gx, gy = job.gx, job.gy
+    local cellYards = job.cellYards
+    local gen = job.gen
+    local gScore, gGen = scratch.gScore, scratch.gGen
+    local came, cGen = scratch.came, scratch.cGen
+    local closed, clGen = scratch.closed, scratch.clGen
+    local expanded = 0
+    local useClock = deadlineMs ~= nil
+    local offroad = Pathfinder.OFFROAD
+    local swim = Pathfinder.SWIM
+    while scratch.heapN > 0 do
+        if expanded >= nodeBudget then
+            return "running"
+        end
+        if useClock and ClockMs() >= deadlineMs then
+            return "running"
+        end
+        local curKey = HeapPop()
+        if clGen[curKey] ~= gen then
+            closed[curKey] = true
+            clGen[curKey] = gen
+            if curKey == job.goalKey then
+                job.cells = ReconstructKeys(job.goalKey, gen)
+                job.cost = gScore[job.goalKey]
+                job.status = "done"
+                return "done"
             end
-            expand = expand + 1
-            if expand > maxExpand then return nil end
-            local cn = nodes[cur.key]
-            for d = 0, 7 do
-                local nx, ny = cn.x + DX[d], cn.y + DY[d]
-                if walkable(nx, ny) and (not stepOpen or stepOpen(cn.x, cn.y, DX[d], DY[d])) then
-                    local nk = keyOf(nx, ny)
-                    if not closed[nk] then
-                        local dist = ((DX[d] ~= 0 and DY[d] ~= 0) and 1.41421356237 or 1) * cellYards
-                        local cov = ((roadAt(cn.x, cn.y) or 0) + (roadAt(nx, ny) or 0)) / 2
-                        local factor = 1 + (Pathfinder.OFFROAD - 1) * (1 - cov)
-                        local step = dist * factor
-                        if opts.waterAt and (opts.waterAt(cn.x, cn.y) or opts.waterAt(nx, ny)) then
-                            step = step * Pathfinder.SWIM
+            job.expand = job.expand + 1
+            expanded = expanded + 1
+            if job.expand > job.maxExpand then
+                job.status = "fail"
+                return "fail"
+            end
+            local cx, cy = KeyX(curKey), KeyY(curKey)
+            local gCur = gScore[curKey]
+            if st then
+                local a, moves, lc, road = FastWorldCell(pf, st, cx, cy)
+                if a ~= 0 and moves then
+                    local bits = moves[lc + 1] or 0
+                    local covA = (road and road[lc]) or 0
+                    for d = 0, 7 do
+                        local dir = d
+                        if floor(bits / DIRBIT[dir]) % 2 == 1 then
+                            local nx, ny = cx + DX[d], cy + DY[d]
+                            local b, _, lcB, roadB = FastWorldCell(pf, st, nx, ny)
+                            if b ~= 0 then
+                                local nk = KeyOf(nx, ny)
+                                if clGen[nk] ~= gen then
+                                    local dist = ((DX[d] ~= 0 and DY[d] ~= 0) and 1.41421356237 or 1) * cellYards
+                                    local cov = (covA + ((roadB and roadB[lcB]) or 0)) / 2
+                                    local step = dist * (1 + (offroad - 1) * (1 - cov))
+                                    if a == 2 or b == 2 then step = step * swim end
+                                    local tentative = gCur + step
+                                    if gGen[nk] ~= gen or tentative < gScore[nk] then
+                                        came[nk] = curKey
+                                        cGen[nk] = gen
+                                        gScore[nk] = tentative
+                                        gGen[nk] = gen
+                                        HeapPush(nk, tentative + Octile(nx, ny, gx, gy, cellYards))
+                                    end
+                                end
+                            end
                         end
-                        local tentative = gScore[cur.key] + step
-                        if not gScore[nk] or tentative < gScore[nk] then
-                            came[nk] = cur.key
-                            gScore[nk] = tentative
-                            nodes[nk] = { x = nx, y = ny }
-                            local h = sqrt((gx - nx) * (gx - nx) + (gy - ny) * (gy - ny)) * cellYards
-                            HeapPush(open, { key = nk, f = tentative + h })
+                    end
+                end
+            else
+                for d = 0, 7 do
+                    local nx, ny = cx + DX[d], cy + DY[d]
+                    if walkable(nx, ny) and (not stepOpen or stepOpen(cx, cy, DX[d], DY[d])) then
+                        local nk = KeyOf(nx, ny)
+                        if clGen[nk] ~= gen then
+                            local dist = ((DX[d] ~= 0 and DY[d] ~= 0) and 1.41421356237 or 1) * cellYards
+                            local cov = ((roadAt(cx, cy) or 0) + (roadAt(nx, ny) or 0)) / 2
+                            local factor = 1 + (offroad - 1) * (1 - cov)
+                            local step = dist * factor
+                            if waterAt and (waterAt(cx, cy) or waterAt(nx, ny)) then
+                                step = step * swim
+                            end
+                            local tentative = gCur + step
+                            if gGen[nk] ~= gen or tentative < gScore[nk] then
+                                came[nk] = curKey
+                                cGen[nk] = gen
+                                gScore[nk] = tentative
+                                gGen[nk] = gen
+                                HeapPush(nk, tentative + Octile(nx, ny, gx, gy, cellYards))
+                            end
                         end
                     end
                 end
             end
         end
     end
-    return nil
+    job.status = "fail"
+    return "fail"
+end
+
+local function SearchGrid(opts)
+    local job = BeginSearch(opts)
+    if not job then return nil end
+    while true do
+        local status = StepSearch(job, 1000000, nil)
+        if status == "done" then return job.cells, job.cost end
+        if status ~= "running" then return nil end
+    end
 end
 
 ---------------------------------------------------------------------------
@@ -512,14 +733,6 @@ function Pathfinder:SmoothCells(cells, walkable)
     return out
 end
 
-local function PathLengthYards(points, yardsFn)
-    local total = 0
-    for i = 2, #points do
-        total = total + yardsFn(points[i - 1], points[i])
-    end
-    return total
-end
-
 ---------------------------------------------------------------------------
 -- Public path queries
 ---------------------------------------------------------------------------
@@ -544,6 +757,220 @@ local function CacheKey(mapID, x1, y1, x2, y2)
     return string.format("%s:%.2f:%.2f:%.2f:%.2f", tostring(mapID), x1, y1, x2, y2)
 end
 
+local function EstimateYards(mapID, x1, y1, x2, y2)
+    if ZC.Router and ZC.Router.DistanceYards then
+        return ZC.Router:DistanceYards(mapID, x1, y1, x2, y2)
+    end
+    local dx, dy = (x2 - x1) * 35, (y2 - y1) * 23.33
+    return sqrt(dx * dx + dy * dy)
+end
+
+local function CopyPointsInto(dst, src)
+    local n = src and #src or 0
+    for i = 1, n do
+        local p = dst[i]
+        if not p then
+            p = { x = src[i].x, y = src[i].y }
+            dst[i] = p
+        else
+            p.x, p.y = src[i].x, src[i].y
+        end
+    end
+    for i = n + 1, #dst do dst[i] = nil end
+    return dst
+end
+
+function Pathfinder:ClosestOnPath(mapID, px, py, points)
+    if type(points) ~= "table" or #points == 0 then
+        return huge, 1, px, py, 0
+    end
+    if #points == 1 then
+        local d = EstimateYards(mapID, px, py, points[1].x, points[1].y)
+        return d, 1, points[1].x, points[1].y, 0
+    end
+    local bestD, bestI, bestX, bestY = huge, 1, points[1].x, points[1].y
+    local prefix = 0
+    local bestPrefix = 0
+    local sx, sy = 35.0, 23.33
+    if ZC.Router and ZC.Router.GetMapScale then
+        sx, sy = ZC.Router:GetMapScale(mapID)
+    end
+    for i = 1, #points - 1 do
+        local ax, ay = points[i].x, points[i].y
+        local bx, by = points[i + 1].x, points[i + 1].y
+        local abx, aby = (bx - ax) * sx, (by - ay) * sy
+        local apx, apy = (px - ax) * sx, (py - ay) * sy
+        local ab2 = abx * abx + aby * aby
+        local t = 0
+        if ab2 > 1e-8 then
+            t = (apx * abx + apy * aby) / ab2
+            if t < 0 then t = 0 elseif t > 1 then t = 1 end
+        end
+        local cx = ax + (bx - ax) * t
+        local cy = ay + (by - ay) * t
+        local dx, dy = (px - cx) * sx, (py - cy) * sy
+        local d = sqrt(dx * dx + dy * dy)
+        local seg = sqrt(ab2)
+        if d < bestD then
+            bestD, bestI, bestX, bestY = d, i, cx, cy
+            bestPrefix = prefix + seg * t
+        end
+        prefix = prefix + seg
+    end
+    local remain = prefix - bestPrefix
+    if remain < 0 then remain = 0 end
+    return bestD, bestI, bestX, bestY, remain
+end
+
+function Pathfinder:TrimPath(path, mapID, px, py)
+    if not path or type(path.points) ~= "table" or #path.points == 0 then return path end
+    local dist, idx, cx, cy, remain = self:ClosestOnPath(mapID, px, py, path.points)
+    path.offPathYards = dist
+    path.remainYards = remain
+    local trimmed = path._trim
+    if not trimmed then
+        trimmed = { mapID = path.mapID, points = {}, fallback = path.fallback, continent = path.continent }
+        path._trim = trimmed
+    end
+    trimmed.mapID = path.mapID
+    trimmed.fallback = path.fallback
+    trimmed.walkYards = remain
+    trimmed.costYards = path.costYards
+    trimmed.offPathYards = dist
+    local pts = trimmed.points
+    local n = 0
+    n = n + 1
+    local p = pts[n]
+    if not p then p = {}; pts[n] = p end
+    p.x, p.y = px, py
+    -- Keep the closest point when it is not already the player cell.
+    if abs((cx or px) - px) > 0.001 or abs((cy or py) - py) > 0.001 then
+        n = n + 1
+        p = pts[n]
+        if not p then p = {}; pts[n] = p end
+        p.x, p.y = cx, cy
+    end
+    for i = idx + 1, #path.points do
+        n = n + 1
+        p = pts[n]
+        if not p then p = {}; pts[n] = p end
+        p.x, p.y = path.points[i].x, path.points[i].y
+    end
+    for i = n + 1, #pts do pts[i] = nil end
+    return trimmed
+end
+
+local function BuildWorldAccessors(self, st)
+    local function walkable(x, y)
+        return CellValue(self, st, x, y) ~= 0
+    end
+    local function roadAt(x, y)
+        return RoadCoverage(self, st, x, y)
+    end
+    local function waterAt(x, y)
+        return CellValue(self, st, x, y) == 2
+    end
+    local function stepOpen(x, y, dx, dy)
+        return StepOpen(self, st, x, y, dx, dy)
+    end
+    return walkable, roadAt, waterAt, stepOpen
+end
+
+local function PrepareWorldSearch(self, mapID, x1, y1, x2, y2)
+    local c1, wx1, wy1 = MapToWorld(mapID, x1, y1)
+    local c2, wx2, wy2 = MapToWorld(mapID, x2, y2)
+    local continent = c1 or c2 or ContinentForMap(mapID)
+    if not continent or not wx1 or not wy1 or not wx2 or not wy2 then
+        return nil
+    end
+    self:SetActiveContinent(continent)
+    local st = ClusterState(self, continent)
+    if not st then return nil end
+    local _, _, sgx, sgy = Locate(st, wx1, wy1)
+    local _, _, ggx, ggy = Locate(st, wx2, wy2)
+    if not sgx or not ggx then return nil end
+    sgx, sgy = SnapCell(self, st, sgx, sgy)
+    ggx, ggy = SnapCell(self, st, ggx, ggy)
+    if not sgx or not ggx then return nil end
+    local walkable, roadAt, waterAt, stepOpen = BuildWorldAccessors(self, st)
+    return {
+        mapID = mapID,
+        x1 = x1, y1 = y1, x2 = x2, y2 = y2,
+        continent = continent,
+        st = st,
+        walkable = walkable,
+        roadAt = roadAt,
+        waterAt = waterAt,
+        stepOpen = stepOpen,
+        sgx = sgx, sgy = sgy, ggx = ggx, ggy = ggy,
+    }
+end
+
+local function FinishWorldPath(prep, cells, cost)
+    local self = Pathfinder
+    local st = prep.st
+    local smooth = self:SmoothCells(cells, prep.walkable)
+    local points = { { x = prep.x1, y = prep.y1 } }
+    for i = 1, #smooth do
+        local wx = st.x0 + (smooth[i].x + 0.5) * st.cs
+        local wy = st.y0 + (smooth[i].y + 0.5) * st.cs
+        local mx, my = WorldToMap(prep.mapID, prep.continent, wx, wy)
+        if mx and my then points[#points + 1] = { x = mx, y = my } end
+    end
+    points[#points + 1] = { x = prep.x2, y = prep.y2 }
+    local walk = 0
+    for i = 2, #cells do
+        local dx, dy = cells[i].x - cells[i - 1].x, cells[i].y - cells[i - 1].y
+        walk = walk + sqrt(dx * dx + dy * dy) * st.cs
+    end
+    if not cost then cost = walk end
+    return {
+        mapID = prep.mapID,
+        points = points,
+        walkYards = walk,
+        costYards = cost,
+        fallback = false,
+        continent = prep.continent,
+    }
+end
+
+local function FinishMockPath(mock, mapID, x1, y1, x2, y2, cells, cost, walkable)
+    local smooth = Pathfinder:SmoothCells(cells, walkable)
+    local points = { { x = x1, y = y1 } }
+    for i = 1, #smooth do
+        local mx, my = MockToMap(mock, smooth[i].x, smooth[i].y)
+        points[#points + 1] = { x = mx, y = my }
+    end
+    points[#points + 1] = { x = x2, y = y2 }
+    local walk = 0
+    local cellYards = mock.cellYards or 10
+    for i = 2, #cells do
+        local dx, dy = cells[i].x - cells[i - 1].x, cells[i].y - cells[i - 1].y
+        walk = walk + ((dx ~= 0 and dy ~= 0) and 1.41421356237 or 1) * cellYards
+    end
+    return {
+        mapID = mapID,
+        points = points,
+        cells = cells,
+        smoothCells = smooth,
+        walkYards = walk,
+        costYards = cost or walk,
+        fallback = false,
+    }
+end
+
+local function SnapMock(walkable, sx, sy)
+    if walkable(sx, sy) then return sx, sy end
+    for r = 1, 4 do
+        for dx = -r, r do
+            for dy = -r, r do
+                if walkable(sx + dx, sy + dy) then return sx + dx, sy + dy end
+            end
+        end
+    end
+    return sx, sy
+end
+
 function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
     opts = opts or {}
     if not mapID or type(x1) ~= "number" or type(y1) ~= "number" or type(x2) ~= "number" or type(y2) ~= "number" then
@@ -560,19 +987,7 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
         local sx, sy = MapToMock(mock, x1, y1)
         local gx, gy = MapToMock(mock, x2, y2)
         local function walkable(x, y) return MockWalkable(mock, x, y) end
-        if not walkable(sx, sy) then
-            -- snap
-            local found
-            for r = 1, 4 do
-                for dx = -r, r do
-                    for dy = -r, r do
-                        if walkable(sx + dx, sy + dy) then sx, sy, found = sx + dx, sy + dy, true; break end
-                    end
-                    if found then break end
-                end
-                if found then break end
-            end
-        end
+        sx, sy = SnapMock(walkable, sx, sy)
         local cells, cost = SearchGrid({
             sx = sx, sy = sy, gx = gx, gy = gy,
             walkable = walkable,
@@ -580,33 +995,12 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
             cellYards = mock.cellYards or 10,
             maxExpand = mock.maxExpand or 8000,
         })
+        local result
         if not cells then
-            local straight = StraightPath(mapID, x1, y1, x2, y2)
-            self.pathCache[key] = straight
-            return straight
+            result = StraightPath(mapID, x1, y1, x2, y2)
+        else
+            result = FinishMockPath(mock, mapID, x1, y1, x2, y2, cells, cost, walkable)
         end
-        local smooth = self:SmoothCells(cells, walkable)
-        local points = { { x = x1, y = y1 } }
-        for i = 1, #smooth do
-            local mx, my = MockToMap(mock, smooth[i].x, smooth[i].y)
-            points[#points + 1] = { x = mx, y = my }
-        end
-        points[#points + 1] = { x = x2, y = y2 }
-        local walk = 0
-        local cellYards = mock.cellYards or 10
-        for i = 2, #cells do
-            local dx, dy = cells[i].x - cells[i - 1].x, cells[i].y - cells[i - 1].y
-            walk = walk + ((dx ~= 0 and dy ~= 0) and 1.41421356237 or 1) * cellYards
-        end
-        local result = {
-            mapID = mapID,
-            points = points,
-            cells = cells,
-            smoothCells = smooth,
-            walkYards = walk,
-            costYards = cost or walk,
-            fallback = false,
-        }
         self.pathCache[key] = result
         return result
     end
@@ -617,59 +1011,34 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
         return straight
     end
 
-    local c1, wx1, wy1 = MapToWorld(mapID, x1, y1)
-    local c2, wx2, wy2 = MapToWorld(mapID, x2, y2)
-    local continent = c1 or c2 or ContinentForMap(mapID)
-    if not continent or not wx1 or not wy1 or not wx2 or not wy2 then
+    local prep = PrepareWorldSearch(self, mapID, x1, y1, x2, y2)
+    if not prep then
         local straight = StraightPath(mapID, x1, y1, x2, y2)
         self.pathCache[key] = straight
         return straight
-    end
-    local st = ClusterState(self, continent)
-    if not st then
-        local straight = StraightPath(mapID, x1, y1, x2, y2)
-        self.pathCache[key] = straight
-        return straight
-    end
-    local _, _, sgx, sgy = Locate(st, wx1, wy1)
-    local _, _, ggx, ggy = Locate(st, wx2, wy2)
-    if not sgx or not ggx then
-        local straight = StraightPath(mapID, x1, y1, x2, y2)
-        self.pathCache[key] = straight
-        return straight
-    end
-    sgx, sgy = SnapCell(self, st, sgx, sgy)
-    ggx, ggy = SnapCell(self, st, ggx, ggy)
-    if not sgx or not ggx then
-        local straight = StraightPath(mapID, x1, y1, x2, y2)
-        self.pathCache[key] = straight
-        return straight
-    end
-
-    local function walkable(x, y)
-        return CellValue(self, st, x, y) ~= 0
     end
     local cells, cost = SearchGrid({
-        sx = sgx, sy = sgy, gx = ggx, gy = ggy,
-        walkable = walkable,
-        roadAt = function(x, y) return RoadCoverage(self, st, x, y) end,
-        waterAt = function(x, y) return CellValue(self, st, x, y) == 2 end,
-        stepOpen = function(x, y, dx, dy) return StepOpen(self, st, x, y, dx, dy) end,
-        cellYards = st.cs,
+        sx = prep.sgx, sy = prep.sgy, gx = prep.ggx, gy = prep.ggy,
+        walkable = prep.walkable,
+        roadAt = prep.roadAt,
+        waterAt = prep.waterAt,
+        stepOpen = prep.stepOpen,
+        cellYards = prep.st.cs,
         maxExpand = self.MAX_EXPAND,
+        st = prep.st,
+        pf = self,
     })
     if not cells then
-        -- Coarse fallback: subsample every COARSE cells, then refine endpoints.
         local coarse = self.COARSE
         local function cwalk(x, y)
-            return walkable(x * coarse, y * coarse)
+            return prep.walkable(x * coarse, y * coarse)
         end
         local ccells = SearchGrid({
-            sx = floor(sgx / coarse), sy = floor(sgy / coarse),
-            gx = floor(ggx / coarse), gy = floor(ggy / coarse),
+            sx = floor(prep.sgx / coarse), sy = floor(prep.sgy / coarse),
+            gx = floor(prep.ggx / coarse), gy = floor(prep.ggy / coarse),
             walkable = cwalk,
-            roadAt = function(x, y) return RoadCoverage(self, st, x * coarse, y * coarse) end,
-            cellYards = st.cs * coarse,
+            roadAt = function(x, y) return prep.roadAt(x * coarse, y * coarse) end,
+            cellYards = prep.st.cs * coarse,
             maxExpand = 12000,
         })
         if not ccells then
@@ -683,33 +1052,37 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
         end
         cost = nil
     end
-
-    local smooth = self:SmoothCells(cells, walkable)
-    local points = { { x = x1, y = y1 } }
-    for i = 1, #smooth do
-        local wx = st.x0 + (smooth[i].x + 0.5) * st.cs
-        local wy = st.y0 + (smooth[i].y + 0.5) * st.cs
-        local mx, my = WorldToMap(mapID, continent, wx, wy)
-        if mx and my then points[#points + 1] = { x = mx, y = my } end
-    end
-    points[#points + 1] = { x = x2, y = y2 }
-
-    local walk = 0
-    for i = 2, #cells do
-        local dx, dy = cells[i].x - cells[i - 1].x, cells[i].y - cells[i - 1].y
-        walk = walk + sqrt(dx * dx + dy * dy) * st.cs
-    end
-    if not cost then cost = walk end
-    local result = {
-        mapID = mapID,
-        points = points,
-        walkYards = walk,
-        costYards = cost,
-        fallback = false,
-        continent = continent,
-    }
+    local result = FinishWorldPath(prep, cells, cost)
     self.pathCache[key] = result
     return result
+end
+
+function Pathfinder:QueueCost(mapID, x1, y1, x2, y2)
+    self.costCache = self.costCache or {}
+    self.costQueue = self.costQueue or {}
+    self.costQueued = self.costQueued or {}
+    local key = CacheKey(mapID, x1, y1, x2, y2)
+    if self.costCache[key] or self.costQueued[key] then return end
+    self.costQueued[key] = true
+    self.costQueue[#self.costQueue + 1] = { mapID = mapID, x1 = x1, y1 = y1, x2 = x2, y2 = y2, key = key }
+    self.costsPending = true
+end
+
+function Pathfinder:CostsReady()
+    return not self.costsPending and not self.job and #(self.costQueue or {}) == 0
+end
+
+local function CacheCost(self, key, path, euclid)
+    self.costCache = self.costCache or {}
+    self.costQueued = self.costQueued or {}
+    local cost = (path and path.costYards) or euclid
+    local walk = (path and path.walkYards) or euclid
+    local fallback = not path or path.fallback
+    self.costCache[key] = { cost = cost, walk = walk, fallback = fallback }
+    if path then
+        self.pathCache = self.pathCache or {}
+        self.pathCache[key] = path
+    end
 end
 
 function Pathfinder:TravelCost(mapID, x1, y1, x2, y2, opts)
@@ -719,59 +1092,302 @@ function Pathfinder:TravelCost(mapID, x1, y1, x2, y2, opts)
     local cached = self.costCache[key]
     if cached then return cached.cost, cached.walk, cached.fallback end
 
-    local euclid = 0
-    if ZC.Router and ZC.Router.DistanceYards then
-        euclid = ZC.Router:DistanceYards(mapID, x1, y1, x2, y2)
-    end
-
+    local euclid = EstimateYards(mapID, x1, y1, x2, y2)
     if not self:HasNavData() then
         return euclid, euclid, true
     end
 
-    if opts.useBudget then
-        self.pairBudgetUsed = (self.pairBudgetUsed or 0) + 1
-        if self.pairBudgetUsed > (opts.budget or self.PAIR_BUDGET) then
-            return euclid, euclid, true
-        end
+    -- Unit tests on the tiny mock grid still resolve costs immediately.
+    if self.mock or opts.sync then
+        local path = self:FindPath(mapID, x1, y1, x2, y2)
+        CacheCost(self, key, path, euclid)
+        local c = self.costCache[key]
+        return c.cost, c.walk, c.fallback
     end
 
-    local path = self:FindPath(mapID, x1, y1, x2, y2)
-    local cost = path.costYards or euclid
-    local walk = path.walkYards or euclid
-    self.costCache[key] = { cost = cost, walk = walk, fallback = path.fallback }
-    return cost, walk, path.fallback
+    -- Live client: never run A* on the calling frame. Queue the pair and
+    -- return a straight-line estimate until Pump fills the cache.
+    self:QueueCost(mapID, x1, y1, x2, y2)
+    return euclid, euclid, true
 end
 
 function Pathfinder:WalkYards(mapID, x1, y1, x2, y2)
+    local active = self.active
+    if active and active.path and active.mapID == mapID and active.tx and active.ty then
+        if abs(active.tx - x2) < 0.05 and abs(active.ty - y2) < 0.05 then
+            local trimmed = self:TrimPath(active.path, mapID, x1, y1)
+            if trimmed and (trimmed.offPathYards or 0) <= self.OFFPATH_YARDS then
+                return trimmed.walkYards or active.path.walkYards, active.path.fallback
+            end
+        end
+    end
     local _, walk, fallback = self:TravelCost(mapID, x1, y1, x2, y2)
     return walk, fallback
 end
 
-function Pathfinder:GetActivePath(mapID, px, py, stop)
+function Pathfinder:RequestActivePath(mapID, px, py, stop)
     if not stop or type(stop.x) ~= "number" or type(stop.y) ~= "number" then return nil end
     local tx, ty = stop.routeX or stop.x, stop.routeY or stop.y
-    local key = tostring(stop.id or "") .. ":" .. CacheKey(mapID, px, py, tx, ty)
-    local cached = self.activePath
-    if cached and cached.key == key then
-        return cached.path
+    self.active = self.active or {}
+    local active = self.active
+    local sameStop = active.stopID == stop.id and active.tx == tx and active.ty == ty and active.mapID == mapID
+    if sameStop and active.path and not active.path.fallback then
+        local trimmed = self:TrimPath(active.path, mapID, px, py)
+        if (trimmed.offPathYards or 0) <= self.OFFPATH_YARDS then
+            active.display = trimmed
+            active.walkYards = trimmed.walkYards
+            return trimmed
+        end
+        local now = Now()
+        if (now - (active.lastRepathAt or 0)) < (self.REPATH_COOLDOWN or 1.5) then
+            active.display = trimmed
+            active.walkYards = trimmed.walkYards or active.path.walkYards
+            return active.display
+        end
     end
-    if cached and cached.path and not cached.path.fallback and cached.stopID == stop.id then
-        -- Reuse while the player stays near the previous path.
-        local pts = cached.path.points
-        local near = false
-        if pts then
-            for i = 1, #pts do
-                local d = ZC.Router and ZC.Router:DistanceYards(mapID, px, py, pts[i].x, pts[i].y) or 0
-                if d <= self.OFFPATH_YARDS then near = true; break end
+
+    -- Keep showing the previous valid path while a new one computes.
+    if self.mock or not self:HasNavData() then
+        local path = self:FindPath(mapID, px, py, tx, ty)
+        active.mapID, active.stopID, active.tx, active.ty = mapID, stop.id, tx, ty
+        active.path = path
+        active.lastRepathAt = Now()
+        active.display = self:TrimPath(path, mapID, px, py)
+        active.walkYards = active.display.walkYards or path.walkYards
+        return active.display
+    end
+
+    local needNew = (not sameStop) or (not active.path) or ((active.display and (active.display.offPathYards or 0) or 999) > self.OFFPATH_YARDS)
+    if needNew then
+        local already = self.job and self.job.kind == "active" and self.job.stopID == stop.id and self.job.tx == tx and self.job.ty == ty
+        if not already then
+            self.pendingActive = { mapID = mapID, px = px, py = py, tx = tx, ty = ty, stopID = stop.id }
+        end
+        active.mapID = mapID
+        active.stopID = stop.id
+        active.tx, active.ty = tx, ty
+        if not active.path then
+            active.path = StraightPath(mapID, px, py, tx, ty)
+        end
+        active.lastRepathAt = Now()
+    end
+    if active.path then
+        active.display = self:TrimPath(active.path, mapID, px, py)
+        active.walkYards = active.display.walkYards or active.path.walkYards
+        return active.display
+    end
+    return nil
+end
+
+function Pathfinder:GetActivePath(mapID, px, py, stop)
+    return self:RequestActivePath(mapID, px, py, stop)
+end
+
+function Pathfinder:GetActiveWalkYards(mapID, px, py, stop)
+    local path = self:RequestActivePath(mapID, px, py, stop)
+    if path and type(path.walkYards) == "number" then
+        return path.walkYards, path.fallback
+    end
+    if stop then
+        return EstimateYards(mapID, px, py, stop.routeX or stop.x, stop.routeY or stop.y), true
+    end
+    return 0, true
+end
+
+local function StartJob(self, spec)
+    local job
+    if spec.kind == "mock" then
+        return nil
+    end
+    local prep = PrepareWorldSearch(self, spec.mapID, spec.x1, spec.y1, spec.x2, spec.y2)
+    if not prep then
+        return { status = "fail", spec = spec, kind = spec.kind }
+    end
+    -- Pairwise route costs use the coarse grid so hundreds of stop-to-stop
+    -- queries can fill in without monopolizing later frames. The live arrow
+    -- path still searches the fine grid.
+    local search, coarseScale
+    if spec.kind == "cost" then
+        local coarse = self.COARSE or 4
+        local function cwalk(x, y)
+            return prep.walkable(x * coarse, y * coarse)
+        end
+        search = BeginSearch({
+            sx = floor(prep.sgx / coarse), sy = floor(prep.sgy / coarse),
+            gx = floor(prep.ggx / coarse), gy = floor(prep.ggy / coarse),
+            walkable = cwalk,
+            roadAt = function(x, y) return prep.roadAt(x * coarse, y * coarse) end,
+            cellYards = prep.st.cs * coarse,
+            maxExpand = 12000,
+        })
+        coarseScale = coarse
+    else
+        search = BeginSearch({
+            sx = prep.sgx, sy = prep.sgy, gx = prep.ggx, gy = prep.ggy,
+            walkable = prep.walkable,
+            roadAt = prep.roadAt,
+            waterAt = prep.waterAt,
+            stepOpen = prep.stepOpen,
+            cellYards = prep.st.cs,
+            maxExpand = self.MAX_EXPAND,
+            st = prep.st,
+            pf = self,
+        })
+    end
+    if not search then
+        return { status = "fail", spec = spec, kind = spec.kind, prep = prep }
+    end
+    job = {
+        kind = spec.kind,
+        spec = spec,
+        prep = prep,
+        search = search,
+        status = "running",
+        stopID = spec.stopID,
+        tx = spec.x2,
+        ty = spec.y2,
+        coarse = coarseScale ~= nil,
+        coarseScale = coarseScale,
+    }
+    return job
+end
+
+local function FinishJob(self, job)
+    local spec = job.spec
+    local path
+    if job.status == "done" and job.search and job.search.cells and not job.coarseScale then
+        path = FinishWorldPath(job.prep, job.search.cells, job.search.cost)
+    elseif job.status == "done" and job.coarseScale and job.search and job.search.cells then
+        local cells = {}
+        local src = job.search.cells
+        for i = 1, #src do
+            cells[i] = { x = src[i].x * job.coarseScale, y = src[i].y * job.coarseScale }
+        end
+        path = FinishWorldPath(job.prep, cells, nil)
+    elseif not job.coarse and job.prep then
+        -- Fall back to a coarse grid on later frames rather than hitching now.
+        job.coarse = true
+        local coarse = self.COARSE
+        local prep = job.prep
+        local function cwalk(x, y)
+            return prep.walkable(x * coarse, y * coarse)
+        end
+        local search = BeginSearch({
+            sx = floor(prep.sgx / coarse), sy = floor(prep.sgy / coarse),
+            gx = floor(prep.ggx / coarse), gy = floor(prep.ggy / coarse),
+            walkable = cwalk,
+            roadAt = function(x, y) return prep.roadAt(x * coarse, y * coarse) end,
+            cellYards = prep.st.cs * coarse,
+            maxExpand = 12000,
+        })
+        if search then
+            job.search = search
+            job.status = "running"
+            job.coarseScale = coarse
+            return false
+        end
+    end
+    if not path then
+        path = StraightPath(spec.mapID, spec.x1, spec.y1, spec.x2, spec.y2)
+    end
+    local key = spec.key or CacheKey(spec.mapID, spec.x1, spec.y1, spec.x2, spec.y2)
+    CacheCost(self, key, path, path.walkYards)
+    if job.kind == "active" then
+        self.active = self.active or {}
+        local active = self.active
+        if active.stopID == spec.stopID then
+            active.path = path
+            active.mapID = spec.mapID
+            active.tx, active.ty = spec.x2, spec.y2
+        end
+        self.activePathUpdated = true
+    end
+    if spec.key then
+        self.costQueued[spec.key] = nil
+    end
+    return true
+end
+
+function Pathfinder:HasWork()
+    if self.job then return true end
+    if self.pendingActive then return true end
+    if self.costQueue and #self.costQueue > 0 then return true end
+    return false
+end
+
+function Pathfinder:Pump(budgetMs)
+    if self.mock or not self:HasNavData() then
+        self.costsPending = false
+        return false
+    end
+    budgetMs = budgetMs or self.FRAME_MS or 1.8
+    local deadline = ClockMs() + budgetMs
+    local nodeCap = self.FRAME_NODES or 280
+    local progressed = false
+
+    local function startNext()
+        if self.pendingActive then
+            local p = self.pendingActive
+            self.pendingActive = nil
+            return StartJob(self, {
+                kind = "active",
+                mapID = p.mapID, x1 = p.px, y1 = p.py, x2 = p.tx, y2 = p.ty,
+                stopID = p.stopID,
+            })
+        end
+        local q = self.costQueue
+        if q and #q > 0 then
+            local item = table.remove(q, 1)
+            return StartJob(self, {
+                kind = "cost",
+                mapID = item.mapID, x1 = item.x1, y1 = item.y1, x2 = item.x2, y2 = item.y2,
+                key = item.key,
+            })
+        end
+        return nil
+    end
+
+    while ClockMs() < deadline do
+        if not self.job then
+            self.job = startNext()
+            if not self.job then break end
+            if self.job.status == "fail" then
+                FinishJob(self, self.job)
+                self.job = nil
+                progressed = true
             end
         end
-        if near and cached.tx == tx and cached.ty == ty then
-            return cached.path
+        local job = self.job
+        if job and job.search then
+            local status = StepSearch(job.search, nodeCap, deadline)
+            progressed = true
+            if status == "running" then
+                break
+            end
+            job.status = status
+            local finished = FinishJob(self, job)
+            if finished then
+                self.job = nil
+            end
+        elseif job then
+            FinishJob(self, job)
+            self.job = nil
+        else
+            break
         end
+        -- One slice uses the whole frame budget; leftover work waits.
+        if ClockMs() >= deadline then break end
     end
-    local path = self:FindPath(mapID, px, py, tx, ty)
-    self.activePath = { key = key, path = path, stopID = stop.id, tx = tx, ty = ty }
-    return path
+
+    if (not self.job) and (not self.pendingActive) and #(self.costQueue or {}) == 0 then
+        if self.costsPending then
+            self.costsPending = false
+            self.costsJustFinished = true
+        end
+    else
+        self.costsPending = true
+    end
+    return progressed
 end
 
 function Pathfinder:PickObjectiveEntry(mapID, fromX, fromY, stop)
@@ -799,3 +1415,4 @@ Pathfinder._DecodeDirectedGrid = DecodeDirectedGrid
 Pathfinder._DecodeRoadCells = DecodeRoadCells
 Pathfinder._DecodeBase64 = DecodeBase64
 Pathfinder._SearchGrid = SearchGrid
+Pathfinder._ClockMs = ClockMs
