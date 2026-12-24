@@ -20,6 +20,62 @@ function Router:DistanceYards(uiMapID, x1, y1, x2, y2)
     return math.sqrt(dx * dx + dy * dy)
 end
 
+-- Walking / road-weighted yards when nav data is installed; otherwise Euclidean.
+function Router:TravelYards(uiMapID, x1, y1, x2, y2, useBudget)
+    local PF = ZC.Pathfinder
+    if PF and PF.HasNavData and PF:HasNavData() then
+        local cost = PF:TravelCost(uiMapID, x1, y1, x2, y2, { useBudget = useBudget and true or false })
+        if type(cost) == "number" then return cost end
+    end
+    return self:DistanceYards(uiMapID, x1, y1, x2, y2)
+end
+
+function Router:WalkYards(uiMapID, x1, y1, x2, y2)
+    local PF = ZC.Pathfinder
+    if PF and PF.WalkYards and PF.HasNavData and PF:HasNavData() then
+        local walk = PF:WalkYards(uiMapID, x1, y1, x2, y2)
+        if type(walk) == "number" then return walk end
+    end
+    return self:DistanceYards(uiMapID, x1, y1, x2, y2)
+end
+
+local KIND_RANK = { PICKUP = 1, OBJECTIVE = 2, TURNIN = 3 }
+
+local function PrecedenceOK(route)
+    local seen = {}
+    for i = 1, #route do
+        local s = route[i]
+        local qid = s.questID
+        if qid then
+            local rank = KIND_RANK[s.kind]
+            if rank then
+                local prev = seen[qid] or 0
+                if rank < prev then return false end
+                if s.kind == "PICKUP" and prev >= 2 then return false end
+                if s.kind == "OBJECTIVE" and prev >= 3 then return false end
+                if rank > prev then seen[qid] = rank end
+            end
+        end
+    end
+    return true
+end
+
+local function PendingEarlierStop(stop, active, used)
+    local qid = stop.questID
+    local rank = KIND_RANK[stop.kind]
+    if not qid or not rank or rank <= 1 then return false end
+    for i = 1, #active do
+        if not used[i] then
+            local s = active[i]
+            if s.questID == qid then
+                local r = KIND_RANK[s.kind]
+                if r and r < rank then return true end
+            end
+        end
+    end
+    return false
+end
+
 -- Check whether a candidate route order never exceeds maxSlots at any point
 local function IsSlotSafe(route, startSlots, maxSlots)
     local slots = startSlots
@@ -59,15 +115,60 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
     local n = #active
     if n == 0 then return {} end
 
-    local sx, sy = self:GetMapScale(uiMapID)
+    if ZC.Pathfinder and ZC.Pathfinder.ResetBudget then
+        ZC.Pathfinder:ResetBudget()
+    end
+
+    for i = 1, n do
+        local s = active[i]
+        if s.kind == "OBJECTIVE" and ZC.Pathfinder and ZC.Pathfinder.PickObjectiveEntry then
+            if not s.areaPoints and ZC.QuestData and ZC.QuestData.ObjectiveAreaPoints then
+                local okA, pts = pcall(ZC.QuestData.ObjectiveAreaPoints, ZC.QuestData, s)
+                if okA and pts then s.areaPoints = pts end
+            end
+            local ex, ey = ZC.Pathfinder:PickObjectiveEntry(uiMapID, startX or 50, startY or 50, s)
+            if ex and ey then s.routeX, s.routeY = ex, ey end
+        else
+            s.routeX, s.routeY = s.x, s.y
+        end
+    end
+
     local function dist(ax, ay, bx, by)
-        local dx = (bx - ax) * sx
-        local dy = (by - ay) * sy
-        return math.sqrt(dx * dx + dy * dy)
+        return self:TravelYards(uiMapID, ax, ay, bx, by, true)
+    end
+    local function stopXY(stop)
+        return stop.routeX or stop.x, stop.routeY or stop.y
+    end
+
+    local flightPoints = self.flightPoints
+    local function flightWalk(ax, ay, bx, by)
+        local direct = dist(ax, ay, bx, by)
+        if type(flightPoints) ~= "table" then return direct end
+        local unlocked = {}
+        for i = 1, #flightPoints do
+            if flightPoints[i].known then unlocked[#unlocked + 1] = flightPoints[i] end
+        end
+        if #unlocked < 2 then return direct end
+        local best = direct
+        for i = 1, #unlocked do
+            local a = unlocked[i]
+            local toA = dist(ax, ay, a.x, a.y)
+            if toA < best then
+                for j = 1, #unlocked do
+                    if i ~= j then
+                        local b = unlocked[j]
+                        local via = toA + dist(b.x, b.y, bx, by)
+                        if via < best then best = via end
+                    end
+                end
+            end
+        end
+        return best
     end
 
     local function stepCost(fromX, fromY, stop, simSlots)
-        local d = dist(fromX, fromY, stop.x, stop.y)
+        local tx, ty = stopXY(stop)
+        local d = flightWalk(fromX, fromY, tx, ty)
         local freeSlots = maxSlots - simSlots
         -- When log is nearly full, strongly prioritize TURNINs and OBJECTIVEs to free slots
         if freeSlots <= 1 then
@@ -99,7 +200,7 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
                 local s = active[i]
                 route[1] = s
                 used[i] = true
-                curX, curY = s.x, s.y
+                curX, curY = s.routeX or s.x, s.routeY or s.y
                 if s.kind == "PICKUP" then simSlots = simSlots + 1
                 elseif s.kind == "TURNIN" then simSlots = math.max(0, simSlots - 1) end
                 break
@@ -120,6 +221,9 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
                         allowed = false
                     end
                 end
+                if allowed and PendingEarlierStop(s, active, used) then
+                    allowed = false
+                end
                 if allowed then
                     local sc = stepCost(curX, curY, s, simSlots)
                     if sc < bestScore then
@@ -134,7 +238,7 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
         used[bestIdx] = true
         local chosen = active[bestIdx]
         route[#route + 1] = chosen
-        curX, curY = chosen.x, chosen.y
+        curX, curY = stopXY(chosen)
         if chosen.kind == "PICKUP" then
             simSlots = simSlots + 1
         elseif chosen.kind == "TURNIN" then
@@ -163,13 +267,19 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
         improved = false
         iter = iter + 1
         for i = startIdx, #route - 1 do
-            local prevX = (i == 1) and (startX or 50) or route[i - 1].x
-            local prevY = (i == 1) and (startY or 50) or route[i - 1].y
+            local prevX, prevY
+            if i == 1 then
+                prevX, prevY = startX or 50, startY or 50
+            else
+                prevX, prevY = stopXY(route[i - 1])
+            end
             for j = i + 1, #route do
                 local a, b = route[i], route[j]
                 local c = route[j + 1]
-                local before = dist(prevX, prevY, a.x, a.y) + (c and dist(b.x, b.y, c.x, c.y) or 0)
-                local after  = dist(prevX, prevY, b.x, b.y) + (c and dist(a.x, a.y, c.x, c.y) or 0)
+                local ax, ay = stopXY(a)
+                local bx, by = stopXY(b)
+                local before = dist(prevX, prevY, ax, ay) + (c and dist(bx, by, stopXY(c)) or 0)
+                local after  = dist(prevX, prevY, bx, by) + (c and dist(ax, ay, stopXY(c)) or 0)
                 if after + 5.0 < before then
                     local l, r = i, j
                     while l < r do
@@ -177,10 +287,9 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
                         l = l + 1
                         r = r - 1
                     end
-                    if IsSlotSafe(route, startSlots, maxSlots) then
+                    if IsSlotSafe(route, startSlots, maxSlots) and PrecedenceOK(route) then
                         improved = true
                     else
-                        -- Revert swap if it would overflow quest slots
                         l, r = i, j
                         while l < r do
                             route[l], route[r] = route[r], route[l]
@@ -193,6 +302,57 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
         end
     end
 
+    -- Or-opt / single-stop relocation using the same walking-cost matrix.
+    local function nodeXY(idx)
+        if idx < 1 then return startX or 50, startY or 50 end
+        if idx > #route then return nil end
+        return stopXY(route[idx])
+    end
+    local relocIter, relocImproved = 0, true
+    while relocImproved and relocIter < 8 and #route >= 2 do
+        relocImproved = false
+        relocIter = relocIter + 1
+        for i = startIdx, #route do
+            local bestPos, bestGain = i, 0
+            local px, py = nodeXY(i - 1)
+            local mx, my = stopXY(route[i])
+            local nx, ny = nodeXY(i + 1)
+            local removeSave = dist(px, py, mx, my) + (nx and dist(mx, my, nx, ny) or 0) - (nx and dist(px, py, nx, ny) or 0)
+            for pos = startIdx, #route + 1 do
+                if pos ~= i and pos ~= i + 1 then
+                    local trial = {}
+                    for k = 1, #route do trial[k] = route[k] end
+                    table.remove(trial, i)
+                    local insertAt = pos
+                    if pos > i then insertAt = pos - 1 end
+                    if insertAt < startIdx then insertAt = startIdx end
+                    if insertAt > #trial + 1 then insertAt = #trial + 1 end
+                    table.insert(trial, insertAt, route[i])
+                    if IsSlotSafe(trial, startSlots, maxSlots) and PrecedenceOK(trial) then
+                        local ax, ay
+                        if insertAt == 1 then ax, ay = startX or 50, startY or 50
+                        else ax, ay = stopXY(trial[insertAt - 1]) end
+                        local bx, by = stopXY(trial[insertAt])
+                        local cx, cy = nil, nil
+                        if trial[insertAt + 1] then cx, cy = stopXY(trial[insertAt + 1]) end
+                        local insertCost = dist(ax, ay, bx, by) + (cx and dist(bx, by, cx, cy) or 0) - (cx and dist(ax, ay, cx, cy) or 0)
+                        local gain = removeSave - insertCost
+                        if gain > bestGain + 5.0 then
+                            bestGain, bestPos = gain, insertAt
+                        end
+                    end
+                end
+            end
+            if bestPos ~= i and bestGain > 5.0 then
+                local moving = route[i]
+                table.remove(route, i)
+                table.insert(route, bestPos, moving)
+                relocImproved = true
+                break
+            end
+        end
+    end
+
     -- If the cheap route starts at a pickup while an unfinished objective is
     -- within 45 yards and closer than that pickup, start at the objective unless
     -- the pickup-first route is shorter by at least 80 yards. A few yards of
@@ -200,11 +360,11 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
     if not lockedStopID and route[1] and route[1].kind == "PICKUP" then
         local nearObj, nearDist = nil, 45
         local px, py = startX or 50, startY or 50
-        local pickupDist = dist(px, py, route[1].x, route[1].y)
+        local pickupDist = dist(px, py, stopXY(route[1]))
         for i = 1, n do
             local s = active[i]
-            if s.kind == "OBJECTIVE" then
-                local d = dist(px, py, s.x, s.y)
+            if s.kind == "OBJECTIVE" and not PendingEarlierStop(s, active, {}) then
+                local d = dist(px, py, stopXY(s))
                 if d <= nearDist and d < pickupDist then
                     nearDist = d
                     nearObj = s
@@ -215,8 +375,9 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
             local function yardsOf(r)
                 local total, cx, cy = 0, px, py
                 for i = 1, #r do
-                    total = total + dist(cx, cy, r[i].x, r[i].y)
-                    cx, cy = r[i].x, r[i].y
+                    local x, y = stopXY(r[i])
+                    total = total + dist(cx, cy, x, y)
+                    cx, cy = x, y
                 end
                 return total
             end
@@ -227,12 +388,13 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
         end
     end
 
-    -- Attach live distance from player
+    -- Attach live walking distance from player (Euclidean when nav data is absent).
     for i = 1, #route do
-        route[i].distYards = dist(startX or 50, startY or 50, route[i].x, route[i].y)
+        local x, y = stopXY(route[i])
+        route[i].distYards = self:WalkYards(uiMapID, startX or 50, startY or 50, x, y)
     end
     for i = 1, #deferredPickups do
-        deferredPickups[i].distYards = dist(startX or 50, startY or 50, deferredPickups[i].x, deferredPickups[i].y)
+        deferredPickups[i].distYards = self:WalkYards(uiMapID, startX or 50, startY or 50, deferredPickups[i].x, deferredPickups[i].y)
     end
 
     return route, deferredPickups

@@ -2,7 +2,7 @@
 
 **Zone completion router and waypoint arrow for WoW: Forever (1.60.1).**
 
-ZoneClearer picks a zone and builds a shortest-path route through everything you haven't finished there, with a compact tracker and a built-in compass arrow. It depends on **QuestieDB**.
+ZoneClearer picks a zone and builds a walking route through everything you haven't finished there, with a compact tracker, a built-in compass arrow, and dotted World Map / Minimap trails. It depends on **[QuestieDB](https://github.com/Questie/QuestieDB)**. Walking paths use nav and road data from **[Shortest Path Forever](https://github.com/cjber/shortest-path-forever)** by **cjber**.
 
 ## Features
 
@@ -10,7 +10,8 @@ ZoneClearer picks a zone and builds a shortest-path route through everything you
 - **Dungeon/Raid filter** (off by default): dungeon and raid quests are controlled by the `Dungeon/Raid` checkbox, while `Group/Elite` controls only open-world group and elite quests.
 - **In-area pulse**: when you are inside the current objective area, the arrow becomes a pulsing emerald ring labeled `In area`.
 
-- **Shortest-path zone routing** across 54 WoW: Forever zones, covering quests you can pick up, quests in progress, and turn-ins, including gray, group and incoming cross-zone quests based on your filters.
+- **Terrain-aware zone routing** across 54 WoW: Forever zones, covering quests you can pick up, quests in progress, and turn-ins, including gray, group and incoming cross-zone quests based on your filters. When nav data is installed, stop order uses walkable, road-preferring travel cost instead of straight-line distance.
+- **World Map & Minimap breadcrumb trails**: a dotted trail follows the smoothed walking path to the current stop. Toggle with the Map Trail checkbox or `/zc trail`.
 - **Library Books & Secrets**: 40 library books and 8 secrets are tracked automatically and added to the route (can be toggled).
 - **Flight Master sync & flight-point routing**: open any flight master once so ZoneClearer can read your unlocked flight paths, then it routes you to the ones you're missing.
 - **Outbound / Leaving Zone list**: turn-ins and breadcrumbs that lead out of the zone are kept in their own section with destination tags.
@@ -29,7 +30,7 @@ ZoneClearer picks a zone and builds a shortest-path route through everything you
 ## Requirements
 
 - WoW: Forever (Interface `16001`).
-- QuestieDB installed and enabled.
+- [QuestieDB](https://github.com/Questie/QuestieDB) installed and enabled.
 
 ## Install via WowUp
 
@@ -42,9 +43,11 @@ Alternatively, download `ZoneClearer-vX.Y.Z-forever.zip` from the [Releases](htt
 
 ## Releases
 
-Pushing a version tag such as `v1.7.7` runs the Release GitHub Action. It builds `ZoneClearer-vX.Y.Z-forever.zip` and `ZoneClearer-vX.Y.Z.zip`, attaches both to the GitHub release, and uploads the Forever zip to CurseForge project `1888239`.
+Pushing a version tag such as `v1.8.0` runs the Release GitHub Action. It fetches Shortest Path Forever nav/road data, builds `ZoneClearer-vX.Y.Z-forever.zip` and `ZoneClearer-vX.Y.Z.zip`, attaches both to the GitHub release, and uploads the Forever zip to CurseForge project `1888239`.
 
-Each zip contains only the `ZoneClearer/` folder and these files: `ZoneClearer.toc`, `SecretsData.lua`, `QuestData.lua`, `Router.lua`, `Arrow.lua`, `UI.lua`, `Core.lua`, and `ZoneClearerIcon.tga`.
+Each zip contains only the `ZoneClearer/` folder: the addon Lua/TOC/icon files, fetched `Nav/` and `Data/Road*.lua` files, and GPL license/credit files.
+
+The ~35 MB nav/road payload is **not** stored in this git repository. Local checkouts still load; pathfinding falls back to straight-line distance until those files are fetched with `bash .github/scripts/fetch-spf-nav.sh`.
 
 CurseForge uploads need a repository secret named `CF_API_KEY`. Create a token at [CurseForge authors API tokens](https://authors.curseforge.com/#/settings/api-tokens), then add it under GitHub **Settings → Secrets and variables → Actions**. If the secret is missing, the GitHub release still publishes and the CurseForge upload is skipped.
 
@@ -53,10 +56,12 @@ CurseForge uploads need a repository secret named `CF_API_KEY`. Create a token a
 | Command | What it does |
 | --- | --- |
 | `/zc` | Show or hide the tracker |
+| `/zc help` | List commands and credits |
 | `/zc zone` | Lock the route to your current zone |
 | `/zc flights` | Open the checklist on the Flight Points tab |
 | `/zc checklist` | Open the zone checklist |
 | `/zc arrow` | Toggle the compass arrow |
+| `/zc trail` | Toggle World Map and Minimap breadcrumb trails |
 | `/zc sync` | Toggle opt-in Party Sync and the Party Progress box |
 | `/zc share` | Share pushable quests your party is missing |
 | `/zc minimap` | Show or hide the minimap button |
@@ -64,10 +69,20 @@ CurseForge uploads need a repository secret named `CF_API_KEY`. Create a token a
 | `/zc refresh` | Rebuild the route |
 | `/zc reset` | Reset window positions |
 
+## Credits
+
+ZoneClearer would not walk the world nearly as well without these projects.
+
+**[Shortest Path Forever](https://github.com/cjber/shortest-path-forever)** by **cjber** — thank you for the WoW: Forever walkable terrain nav grids, road network data, and pathfinding foundation. ZoneClearer's terrain-aware routes, walking distances, and breadcrumb trails stand on that work. Shortest Path Forever is GPL-3.0-or-later; release zips include its nav/road data and license notice.
+
+**[QuestieDB](https://github.com/Questie/QuestieDB)** — thank you for the quest, NPC, object, and item database ZoneClearer reads for every stop, filter, and checklist row. QuestieDB is a required separate addon and is not bundled here.
+
+See [CREDITS.md](CREDITS.md) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for full attribution and license notices.
+
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+GPL-3.0-or-later. See [LICENSE](LICENSE).

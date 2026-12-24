@@ -734,7 +734,7 @@ function Flights:SuggestIntraZoneFlight(mapID, px, py, stop, flightPoints)
     if not mapID or not px or not py or not stop or type(flightPoints) ~= "table" then return nil end
     if stop.mapID and stop.mapID ~= mapID then return nil end
     local R = ZC.Router
-    local direct = R:DistanceYards(mapID, px, py, stop.x, stop.y)
+    local direct = (R.WalkYards and R:WalkYards(mapID, px, py, stop.x, stop.y)) or R:DistanceYards(mapID, px, py, stop.x, stop.y)
     if direct <= 900 then return nil end
     local unlocked = {}
     for i = 1, #flightPoints do
@@ -744,7 +744,7 @@ function Flights:SuggestIntraZoneFlight(mapID, px, py, stop, flightPoints)
 
     local near, nearD = nil, 350
     for i = 1, #unlocked do
-        local d = R:DistanceYards(mapID, px, py, unlocked[i].x, unlocked[i].y)
+        local d = (R.WalkYards and R:WalkYards(mapID, px, py, unlocked[i].x, unlocked[i].y)) or R:DistanceYards(mapID, px, py, unlocked[i].x, unlocked[i].y)
         if d < nearD then nearD, near = d, unlocked[i] end
     end
     if not near then return nil end
@@ -753,7 +753,7 @@ function Flights:SuggestIntraZoneFlight(mapID, px, py, stop, flightPoints)
     for i = 1, #unlocked do
         local fp = unlocked[i]
         if fp ~= near then
-            local dDest = R:DistanceYards(mapID, fp.x, fp.y, stop.x, stop.y)
+            local dDest = (R.WalkYards and R:WalkYards(mapID, fp.x, fp.y, stop.x, stop.y)) or R:DistanceYards(mapID, fp.x, fp.y, stop.x, stop.y)
             local saving = direct - (nearD + dDest)
             if saving > bestSave and dDest < direct then
                 bestSave, bestDest, bestDestD = saving, fp, dDest

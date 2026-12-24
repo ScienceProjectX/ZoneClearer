@@ -15,6 +15,7 @@ local DEFAULTS = {
     syncGroup = false,
     minimapAngle = 220,
     minimapHide = false,
+    showTrail = true,
     flightNodes = { names = {}, npcs = {}, keys = {}, scanned = false },
 }
 
@@ -40,6 +41,12 @@ end
 
 function ZC:Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cFFFFD100[ZoneClearer]|r " .. tostring(msg))
+end
+
+function ZC:PrintHelp()
+    self:Print("Commands: /zc, /zc zone, /zc checklist, /zc flights, /zc arrow, /zc trail, /zc sync, /zc share, /zc minimap, /zc refresh, /zc reset, /zc bug")
+    self:Print("Thank you to |cFFFFE8A3cjber|r and |cFFFFE8A3Shortest Path Forever|r for the WoW: Forever walkable terrain nav grids, road network data, and pathfinding foundation.")
+    self:Print("Quest data comes from |cFFFFE8A3QuestieDB|r. Type |cFFFFE8A3/zc trail|r to show or hide World Map and Minimap breadcrumbs.")
 end
 
 -- Player-facing version always comes from ZoneClearer.toc, so a later build
@@ -191,6 +198,9 @@ function ZC:Refresh()
     -- only by the anti-flicker margin below (see KeepTopWithinMargin).
     local prevTopID = self.lockedTopID
     local lockID = pinnedLocal and self.pinnedStopID or nil
+    if self.Router then
+        self.Router.flightPoints = (ZoneClearerDB.includeFlights ~= false) and scan.flightPoints or nil
+    end
     local route, deferred = self.Router:Solve(targetMapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, lockID, scan.slotInfo)
     if not pinnedLocal then
         route, deferred = self:KeepTopWithinMargin(targetMapID, scan, route, deferred, startX, startY, prevTopID)
@@ -248,6 +258,9 @@ function ZC:Refresh()
         self.UI:PopulateChecklist(scan)
     end
     self.Arrow:SetTarget(arrowTarget, scan.activeLog)
+    if self.Trail and self.Trail.Refresh then
+        pcall(self.Trail.Refresh, self.Trail)
+    end
 end
 
 -- Debounced refresh scheduler
@@ -359,6 +372,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ZC:Log("Addon loaded v" .. ZC:GetAddonVersion())
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
+        if ZC.Trail and ZC.Trail.Create then pcall(ZC.Trail.Create, ZC.Trail) end
         ZC.UI:CreateTracker()
         ZC.UI:RestorePosition()
         if ZC.UI.CreateMinimapButton then pcall(ZC.UI.CreateMinimapButton, ZC.UI) end
@@ -495,6 +509,10 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         ZC.UI:ToggleChecklist()
     elseif cmd == "arrow" then
         ZC:ToggleArrow()
+    elseif cmd == "trail" then
+        if ZC.Trail and ZC.Trail.Toggle then ZC.Trail:Toggle() end
+    elseif cmd == "help" or cmd == "?" then
+        ZC:PrintHelp()
     elseif cmd == "flights" or cmd == "flight" then
         if ZC.UI.OpenChecklistTab then
             ZC.UI:OpenChecklistTab("FLIGHTS")
@@ -769,7 +787,8 @@ local function RouteTotalYards(router, mapID, r, startX, startY)
     if not router or not router.DistanceYards then return 0 end
     local total, cx, cy = 0, startX or 50, startY or 50
     for i = 1, #r do
-        total = total + router:DistanceYards(mapID, cx, cy, r[i].x, r[i].y)
+        local yards = (router.TravelYards and router:TravelYards(mapID, cx, cy, r[i].x, r[i].y)) or router:DistanceYards(mapID, cx, cy, r[i].x, r[i].y)
+        total = total + yards
         cx, cy = r[i].x, r[i].y
     end
     return total

@@ -1,0 +1,32 @@
+ZoneClearer
+Copyright (C) 2026 Shaun Achée
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+---------------------------------------------------------------------------
+Third-party data and adapted pathfinding
+---------------------------------------------------------------------------
+
+Release packages include navigation and road data from:
+
+  Shortest Path Forever
+  https://github.com/cjber/shortest-path-forever
+  Copyright (C) cjber
+  License: GPL-3.0-or-later
+
+That data (Nav/*.lua, Data/RoadCells.lua, Data/RoadEdges.lua) is fetched at
+package time and is not stored in the ZoneClearer git repository. Adapted
+grid decoding, road weighting, and path smoothing in ZoneClearer/Pathfinder.lua
+are derived from Shortest Path Forever's routing format and PathGrid logic.
+See THIRD_PARTY_LICENSES.md.
