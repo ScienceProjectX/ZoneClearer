@@ -15,6 +15,7 @@ OUT_DIR="$(cd "${OUT_DIR}" && pwd)"
 CORE_FILES=(
   ZoneClearer.toc
   SecretsData.lua
+  RecipesData.lua
   QuestData.lua
   Pathfinder.lua
   Router.lua
@@ -105,6 +106,7 @@ cp -p "${ROOT}/THIRD_PARTY_LICENSES.md" "${STAGE}/ZoneClearer/THIRD_PARTY_LICENS
   grep -E '^##' "${ADDON_DIR}/ZoneClearer.toc"
   echo
   echo "SecretsData.lua"
+  echo "RecipesData.lua"
   echo "QuestData.lua"
   for file in "${NAV_LUA[@]}"; do
     echo "Nav/$(basename "${file}")"

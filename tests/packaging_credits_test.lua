@@ -35,7 +35,8 @@ ok(readme:find("https://github.com/cjber/shortest-path-forever", 1, true), "READ
 ok(readme:find("https://github.com/Questie/QuestieDB", 1, true), "README links QuestieDB")
 
 local toc = read("ZoneClearer/ZoneClearer.toc")
-ok(toc:find("## Version: 1.8.2", 1, true), "TOC version is 1.8.2")
+ok(toc:find("## Version: 1.9.0", 1, true), "TOC version is 1.9.0")
+ok(toc:find("RecipesData.lua", 1, true), "dev TOC loads RecipesData.lua")
 ok(toc:find("X-Credits:", 1, true), "TOC has an X-Credits field")
 ok(toc:find("Shortest Path Forever", 1, true), "TOC credits Shortest Path Forever")
 ok(toc:find("QuestieDB", 1, true), "TOC credits QuestieDB")
@@ -43,11 +44,15 @@ ok(toc:find("Pathfinder.lua", 1, true), "dev TOC loads Pathfinder.lua")
 ok(toc:find("Trail.lua", 1, true), "dev TOC loads Trail.lua")
 eq(toc:find("Nav/Nav0.lua", 1, true), nil, "dev TOC does not list missing nav files")
 
+local packageScript = read(".github/scripts/package-addon.sh")
+ok(packageScript:find("RecipesData.lua", 1, true), "package script ships RecipesData.lua")
+
 local gitignore = read(".gitignore")
 ok(gitignore:find("ZoneClearer/Nav/", 1, true), "gitignore excludes fetched Nav data")
 ok(gitignore:find("ZoneClearer/Data/", 1, true), "gitignore excludes fetched road data")
 
 local changelog = read("CHANGELOG.md")
+ok(changelog:find("## v1.9.0", 1, true), "CHANGELOG has a v1.9.0 section")
 ok(changelog:find("## v1.8.2", 1, true), "CHANGELOG has a v1.8.2 section")
 ok(changelog:find("## v1.8.1", 1, true), "CHANGELOG has a v1.8.1 section")
 ok(changelog:find("## v1.8.0", 1, true), "CHANGELOG has a v1.8.0 section")

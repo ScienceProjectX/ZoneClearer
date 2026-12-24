@@ -614,7 +614,9 @@ function Trail:Toggle()
         self:Refresh()
         ZC:Print("Map trail shown.")
     end
-    if ZC.UI and ZC.UI.cbTrail then
+    if ZC.UI and ZC.UI.fTrail then
+        ZC.UI.fTrail:SetChecked(ZoneClearerDB.showTrail ~= false)
+    elseif ZC.UI and ZC.UI.cbTrail then
         ZC.UI.cbTrail:SetChecked(ZoneClearerDB.showTrail ~= false)
     end
 end

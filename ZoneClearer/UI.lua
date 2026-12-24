@@ -10,7 +10,7 @@ local MAX_OUTBOUND_ROWS = 3
 local UI_LAYOUT = {
     WIDTH = 320,
     MARGIN = 14,
-    TOP_TO_STOPS = 218,    -- top edge -> first stop row (includes trail checkbox row)
+    TOP_TO_STOPS = 148,    -- top edge -> first stop row (slim header, no checkbox stack)
     STOP_ROW = 24,         -- 22px row + 2px gap
     HINT_ROW = 18,
     OUTBOUND_HEAD = 22,
@@ -102,6 +102,9 @@ function UI:CreateTracker()
         if ZoneClearerDB then
             ZoneClearerDB.trackerPos = { point = point, relPoint = relPoint, x = x, y = y }
         end
+        if UI.filtersFrame and UI.filtersFrame:IsShown() and not (ZoneClearerDB and ZoneClearerDB.filtersPos) then
+            UI:AnchorFilters()
+        end
     end)
 
     -- Close button (native Blizzard UI)
@@ -111,6 +114,7 @@ function UI:CreateTracker()
     closeBtn:SetScript("OnClick", function()
         f:Hide()
         UI:HidePartyPanel()
+        if UI.filtersFrame then UI.filtersFrame:Hide() end
         if ZoneClearerDB then ZoneClearerDB.showTracker = false end
     end)
 
@@ -154,7 +158,7 @@ function UI:CreateTracker()
 
     local contentW = UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN
     local gap = 4
-    local btnW = math.floor((contentW - 3 * gap) / 4)
+    local btnW = math.floor((contentW - 4 * gap) / 5)
 
     local zoneBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     self.zoneBtn = zoneBtn
@@ -179,94 +183,38 @@ function UI:CreateTracker()
 
     local arrowBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     self.arrowBtn = arrowBtn
-    arrowBtn:SetSize(contentW - 3 * btnW - 3 * gap, 20)
+    arrowBtn:SetSize(btnW, 20)
     arrowBtn:SetPoint("LEFT", listBtn, "RIGHT", gap, 0)
     arrowBtn:SetText("Arrow")
     arrowBtn:SetScript("OnClick", function() ZC:ToggleArrow() end)
-    self.arrowBtn = arrowBtn
 
-    -- Progress bars (Quests + Books & Secrets)
-    self.questBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 17, 0.22, 0.65, 0.26)
-    self.questBar.holder:SetPoint("TOPLEFT", zoneBtn, "BOTTOMLEFT", 0, -7)
-
-    self.secretBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 17, 0.26, 0.50, 0.85)
-    self.secretBar.holder:SetPoint("TOPLEFT", self.questBar.holder, "BOTTOMLEFT", 0, -4)
-
-    -- Filter checkboxes row 1 & 2
-    self.cbSecrets = CreateCompactCheck(f, "Books/Secrets", "Include WoW: Forever library books and zone secrets in the route.", function(v)
-        ZoneClearerDB.includeSecrets = v; ZC:Refresh()
-    end)
-    self.cbSecrets:SetPoint("TOPLEFT", self.secretBar.holder, "BOTTOMLEFT", -2, -5)
-
-    self.cbGray = CreateCompactCheck(f, "Gray Quests", "Include low-level (gray) quests for 100% zone completion.", function(v)
-        ZoneClearerDB.includeGray = v; ZC:Refresh()
-    end)
-    self.cbGray:SetPoint("LEFT", self.cbSecrets, "LEFT", 118, 0)
-
-    self.cbGroup = CreateCompactCheck(f, "Group/Elite", "Include open-world group and elite quests. Dungeon, raid and PvP quests use Dungeon/Raid/PvP.", function(v)
-        ZoneClearerDB.includeGroup = v; ZC:Refresh()
-    end)
-    self.cbGroup:SetPoint("TOPLEFT", self.cbSecrets, "BOTTOMLEFT", 0, 2)
-
-    self.cbNoBread = CreateCompactCheck(f, "Hold Outbound", "Hold cross-zone breadcrumbs in Outbound section until local stops finish.", function(v)
-        ZoneClearerDB.noBreadcrumbs = v; ZC:Refresh()
-    end)
-    self.cbNoBread:SetPoint("LEFT", self.cbGroup, "LEFT", 118, 0)
-
-    self.cbFlights = CreateCompactCheck(f, "Flight Points", "Add undiscovered Flight Masters in this zone as 'Grab Flight Point' stops.", function(v)
-        ZoneClearerDB.includeFlights = v; ZC:Refresh()
-    end)
-    self.cbFlights:SetPoint("TOPLEFT", self.cbGroup, "BOTTOMLEFT", 0, 2)
-
-    self.flightText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    self.flightText:SetPoint("LEFT", self.cbFlights, "LEFT", 118, 0)
-    self.flightText:SetJustifyH("LEFT")
-    self.flightText:SetWordWrap(false)
-    self.flightText:SetText("")
-
-    -- v1.2.0 Sync Group checkbox (opt-in party catch-up, off by default)
-    self.cbSync = CreateFrame("CheckButton", nil, f, "UICheckButtonTemplate")
-    self.cbSync:SetSize(20, 20)
-    self.cbSync:SetPoint("TOPLEFT", self.cbFlights, "BOTTOMLEFT", 0, 2)
-    local syncLbl = self.cbSync:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    syncLbl:SetPoint("LEFT", self.cbSync, "RIGHT", 1, 0)
-    syncLbl:SetText("Sync Group")
-    self.cbSync.label = syncLbl
-    self.cbSync:SetScript("OnClick", function(selfBtn)
-        ZC:SetSyncGroup(selfBtn:GetChecked() == true)
-    end)
-    self.cbSync:SetScript("OnEnter", function(selfBtn)
-        GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
-        GameTooltip:AddLine("Sync Group", 1, 0.82, 0)
-        GameTooltip:AddLine("Opt in to party catch-up. Shares your zone progress with party members who also have Sync Group on, and adds catch-up stops for quests they still need. Off by default. Also: /zc sync", 0.9, 0.9, 0.9, true)
+    local filtersBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    self.filtersBtn = filtersBtn
+    filtersBtn:SetSize(contentW - 4 * btnW - 4 * gap, 20)
+    filtersBtn:SetPoint("LEFT", arrowBtn, "RIGHT", gap, 0)
+    filtersBtn:SetText("Filters")
+    filtersBtn:SetScript("OnClick", function() UI:ToggleFilters() end)
+    filtersBtn:SetScript("OnEnter", function(b)
+        GameTooltip:SetOwner(b, "ANCHOR_TOP")
+        GameTooltip:AddLine("Filters & Settings", 1, 0.82, 0)
+        GameTooltip:AddLine("Open quest, collectible, navigation, and party filters. Also: /zc filters", 0.9, 0.9, 0.9, true)
         GameTooltip:Show()
     end)
-    self.cbSync:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    filtersBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    -- v1.6.0 Dungeons checkbox, column 2 of the Sync Group row
-    self.cbDungeons = CreateCompactCheck(f, "Dungeon/Raid/PvP", "Include dungeon, raid, and PvP/battleground quests (for example Wailing Caverns or Warsong Gulch) in the route. Off by default.", function(v)
-        ZoneClearerDB.includeDungeons = v; ZC:Refresh()
-    end)
-    self.cbDungeons:SetPoint("LEFT", self.cbSync, "LEFT", 118, 0)
-    -- Constrain flight label to the tracker's inner right edge so it can never overflow
-    self.flightText:SetPoint("RIGHT", f, "RIGHT", -14, 0)
+    -- Progress bars (Quests + Books & Secrets + Recipes)
+    self.questBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.22, 0.65, 0.26)
+    self.questBar.holder:SetPoint("TOPLEFT", zoneBtn, "BOTTOMLEFT", 0, -6)
 
-    -- v1.8.0 World Map / Minimap breadcrumb trail toggle (on by default)
-    self.cbTrail = CreateCompactCheck(f, "Map Trail", "Draw a dotted walking trail on the World Map and Minimap to the current stop. Also: /zc trail", function(v)
-        ZoneClearerDB.showTrail = v and true or false
-        if ZC.Trail then
-            ZC.Trail._worldSig = nil
-            ZC.Trail._miniWalk = nil
-            if v then ZC.Trail:Refresh() else ZC.Trail:HideWorld(); ZC.Trail:HideMinimap() end
-        end
-    end)
-    self.cbTrail:SetPoint("TOPLEFT", self.cbSync, "BOTTOMLEFT", 0, 2)
+    self.secretBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.26, 0.50, 0.85)
+    self.secretBar.holder:SetPoint("TOPLEFT", self.questBar.holder, "BOTTOMLEFT", 0, -3)
 
-    -- Divider line
+    self.recipeBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.78, 0.58, 0.18)
+    self.recipeBar.holder:SetPoint("TOPLEFT", self.secretBar.holder, "BOTTOMLEFT", 0, -3)
 
     -- v1.2.0 party sync status line (shown only while Sync Group is on)
     local partyStatus = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    partyStatus:SetPoint("TOPLEFT", self.cbTrail or self.cbSync, "BOTTOMLEFT", 2, -3)
+    partyStatus:SetPoint("TOPLEFT", self.recipeBar.holder, "BOTTOMLEFT", 2, -4)
     partyStatus:SetPoint("RIGHT", f, "RIGHT", -14, 0)
     partyStatus:SetJustifyH("LEFT")
     partyStatus:SetWordWrap(false)
@@ -279,7 +227,7 @@ function UI:CreateTracker()
     local shareBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     shareBtn:SetSize(72, 18)
     shareBtn:SetPoint("RIGHT", f, "RIGHT", -12, 0)
-    shareBtn:SetPoint("TOP", self.cbTrail or self.cbSync, "BOTTOM", 0, -1)
+    shareBtn:SetPoint("TOP", self.recipeBar.holder, "BOTTOM", 0, -2)
     shareBtn:SetText("Share (0)")
     shareBtn:SetScript("OnClick", function()
         if ZC.Sync and ZC.Sync.ShareMissingQuests then
@@ -375,6 +323,14 @@ function UI:CreateTracker()
             if stop.sublabel then
                 GameTooltip:AddLine(stop.sublabel, 0.95, 0.92, 0.82, true)
             end
+            if stop.kind == "RECIPE" and stop.recipeEntry then
+                local e = stop.recipeEntry
+                GameTooltip:AddLine((e.profession or "Profession") .. (e.skillReq and ("  |  skill " .. e.skillReq) or ""), 0.95, 0.82, 0.45)
+                GameTooltip:AddLine((ZC.RecipesData and ZC.RecipesData:SourceLabel(e) or "Recipe") .. ": " .. (e.sourceName or ""), 0.9, 0.9, 0.9, true)
+                if e.limited then
+                    GameTooltip:AddLine("Limited supply vendor recipe.", 1.0, 0.72, 0.28)
+                end
+            end
             if stop.notes then
                 GameTooltip:AddLine(stop.notes, 0.78, 0.88, 1.0, true)
             end
@@ -383,6 +339,8 @@ function UI:CreateTracker()
                 GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin)", 0.7, 0.7, 0.7)
             elseif stop.secretEntry then
                 GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Skip", 0.55, 0.9, 0.55)
+            elseif stop.kind == "RECIPE" then
+                GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Skip", 0.95, 0.82, 0.45)
             else
                 GameTooltip:AddLine("Left-click: Focus arrow (click again to unpin) | Right-click: Skip", 0.7, 0.7, 0.7)
             end
@@ -510,6 +468,7 @@ function UI:CreateTracker()
 
     self.tracker = f
     self:CreatePartyPanel()
+    self:CreateFiltersPanel()
     return f
 end
 
@@ -648,14 +607,25 @@ function UI:UpdatePartyPanel()
 end
 
 
--- v1.2.0: divider sits under the flight row, or under the party status line when Sync Group is on.
+function UI:ProgressAnchor()
+    if self.recipeBar and self.recipeBar.holder and self.recipeBar.holder:IsShown() then
+        return self.recipeBar.holder
+    end
+    if self.secretBar and self.secretBar.holder and self.secretBar.holder:IsShown() then
+        return self.secretBar.holder
+    end
+    return self.questBar and self.questBar.holder
+end
+
+-- Divider sits under the last visible progress bar, or under the party status line when Sync Group is on.
 function UI:AnchorDivider()
-    if not self.div1 or not self.cbFlights then return end
+    if not self.div1 then return end
     self.div1:ClearAllPoints()
     if self.partyStatusShown and self.partyStatus then
         self.div1:SetPoint("TOPLEFT", self.partyStatus, "BOTTOMLEFT", 0, -3)
     else
-        self.div1:SetPoint("TOPLEFT", self.cbTrail or self.cbSync, "BOTTOMLEFT", 2, -4)
+        local anchor = self:ProgressAnchor() or self.questBar.holder
+        self.div1:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -6)
     end
     self.div1:SetPoint("RIGHT", self.tracker or self.div1:GetParent(), "RIGHT", -14, 0)
 end
@@ -677,8 +647,14 @@ function UI:UpdateShareButton(statusText)
     -- Anchor the status text to the tracker only, never to the Share button
     -- (the button is positioned from the checkbox, so anchoring both ways is circular).
     self.partyStatus:ClearAllPoints()
-    self.partyStatus:SetPoint("TOPLEFT", self.cbTrail or self.cbSync, "BOTTOMLEFT", 2, -3)
+    local anchor = self:ProgressAnchor() or self.questBar.holder
+    self.partyStatus:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 2, -4)
     self.partyStatus:SetPoint("RIGHT", self.tracker, "RIGHT", rightInset, 0)
+    if self.shareBtn then
+        self.shareBtn:ClearAllPoints()
+        self.shareBtn:SetPoint("RIGHT", self.tracker, "RIGHT", -12, 0)
+        self.shareBtn:SetPoint("TOP", anchor, "BOTTOM", 0, -2)
+    end
     if not show then return end
     local n = 0
     local ok, list = pcall(ZC.Sync.GetShareableQuests)
@@ -783,9 +759,8 @@ end
 -- v1.5.0 collapse-to-bar and Zone Cleared banner
 ---------------------------------------------------------------------------
 function UI:CollapsibleWidgets()
-    local list = { self.zoneText, self.zoneBtn, self.hereBtn, self.listBtn, self.arrowBtn,
-        self.cbSecrets, self.cbGray, self.cbGroup, self.cbNoBread, self.cbFlights, self.flightText,
-        self.cbSync, self.cbDungeons, self.cbTrail, self.partyStatus, self.shareBtn, self.div1, self.routeHeader, self.flightHintText,
+    local list = { self.zoneText, self.zoneBtn, self.hereBtn, self.listBtn, self.arrowBtn, self.filtersBtn,
+        self.partyStatus, self.shareBtn, self.div1, self.routeHeader, self.flightHintText,
         self.outboundDiv, self.outboundHeader, self.footerDiv, self.refreshBtn, self.restoreBtn, self.clearedPanel }
     for i = 1, #(self.stopRows or {}) do list[#list + 1] = self.stopRows[i] end
     for i = 1, #(self.outboundRows or {}) do list[#list + 1] = self.outboundRows[i] end
@@ -796,10 +771,8 @@ end
 -- Conditional widgets (party status, Share, flight hint, outbound, stop rows,
 -- cleared panel) are deliberately left out; UpdateTracker decides those.
 function UI:ExpandedPermanentWidgets()
-    return { self.zoneText, self.zoneBtn, self.hereBtn, self.listBtn, self.arrowBtn,
-        self.cbSecrets, self.cbGray, self.cbGroup, self.cbNoBread, self.cbFlights, self.flightText,
-        self.cbSync, self.cbDungeons, self.cbTrail, self.div1, self.routeHeader,
-        self.footerDiv, self.refreshBtn, self.restoreBtn }
+    return { self.zoneText, self.zoneBtn, self.hereBtn, self.listBtn, self.arrowBtn, self.filtersBtn,
+        self.div1, self.routeHeader, self.footerDiv, self.refreshBtn, self.restoreBtn }
 end
 
 function UI:ApplyCollapsed()
@@ -818,9 +791,13 @@ function UI:ApplyCollapsed()
                 w:Hide()
             end
         end
-        -- title bar (~34) + two progress bars (17 + 4 + 17) + padding
-        self.tracker:SetHeight(86)
+        -- title bar + compact progress bars
+        local bars = 1
+        if self.secretBar and self.secretBar.holder and self.secretBar.holder:IsShown() then bars = bars + 1 end
+        if self.recipeBar and self.recipeBar.holder and self.recipeBar.holder:IsShown() then bars = bars + 1 end
+        self.tracker:SetHeight(52 + bars * 19)
         self:HidePartyPanel()
+        if self.filtersFrame then self.filtersFrame:Hide() end
     else
         -- v1.7.4: expanding restores exactly the widgets collapse hid, then
         -- UpdateTracker below re-applies each conditional widget's own state.
@@ -902,14 +879,42 @@ function UI:UpdateTracker(scan, route, deferredPickups)
     else
         self.secretBar.text:SetText("Books & Secrets: None in this zone")
     end
+    if ZoneClearerDB.includeSecrets == false then
+        self.secretBar.holder:Hide()
+    else
+        self.secretBar.holder:Show()
+        self.secretBar.holder:ClearAllPoints()
+        self.secretBar.holder:SetPoint("TOPLEFT", self.questBar.holder, "BOTTOMLEFT", 0, -3)
+    end
 
-    -- Sync checkboxes
-    self.cbSecrets:SetChecked(ZoneClearerDB.includeSecrets)
-    self.cbGray:SetChecked(ZoneClearerDB.includeGray)
-    self.cbGroup:SetChecked(ZoneClearerDB.includeGroup)
-    if self.cbDungeons then self.cbDungeons:SetChecked(ZoneClearerDB.includeDungeons == true) end
-    if self.cbTrail then self.cbTrail:SetChecked(ZoneClearerDB.showTrail ~= false) end
-    self.cbNoBread:SetChecked(ZoneClearerDB.noBreadcrumbs)
+    -- Recipes progress bar
+    if self.recipeBar then
+        local rDone, rTot = scan.stats.recipesDone or 0, scan.stats.recipesTotal or 0
+        local rPct = (rTot > 0) and math.floor((rDone / rTot) * 100 + 0.5) or 100
+        self.recipeBar:SetValue(rPct)
+        if rTot > 0 then
+            self.recipeBar.text:SetText(string.format("Recipes: %d / %d (%d%%)", rDone, rTot, rPct))
+        else
+            self.recipeBar.text:SetText("Recipes: None in this zone")
+        end
+        if ZoneClearerDB.includeRecipes == false then
+            self.recipeBar.holder:Hide()
+        else
+            self.recipeBar.holder:Show()
+            self.recipeBar.holder:ClearAllPoints()
+            local recipeAnchor = (self.secretBar.holder:IsShown() and self.secretBar.holder) or self.questBar.holder
+            self.recipeBar.holder:SetPoint("TOPLEFT", recipeAnchor, "BOTTOMLEFT", 0, -3)
+        end
+    end
+
+    if self.filtersBtn then
+        local open = self.filtersFrame and self.filtersFrame:IsShown()
+        self.filtersBtn:SetText(open and "|cFFFFD100Filters|r" or "Filters")
+    end
+    if self.filtersFrame and self.filtersFrame:IsShown() then
+        self:SyncFiltersPanel()
+        if not (ZoneClearerDB and ZoneClearerDB.filtersPos) then self:AnchorFilters() end
+    end
 
     if not scan.dbReady then
         self.routeHeader:SetText("|cFFFF4444QuestieDB not loaded! Enable QuestieDB.|r")
@@ -943,7 +948,28 @@ function UI:UpdateTracker(scan, route, deferredPickups)
                     tagPrefix = "|cFF7FB4FF[" .. stop.partyTag .. "]|r "
                 end
             end
-            row.text:SetText(tagPrefix .. pinPrefix .. (stop.name or "Stop"))
+            local catTag = ""
+            if stop.kind == "RECIPE" then
+                local src = stop.source or (stop.recipeEntry and stop.recipeEntry.source)
+                if src == "VENDOR" then
+                    catTag = "|cFFE8C36A[Vendor]|r "
+                elseif src == "DROP" then
+                    catTag = "|cFFFFAA33[Drop]|r "
+                elseif src == "QUEST" then
+                    catTag = "|cFF73E6D9[Quest]|r "
+                else
+                    catTag = "|cFFE8C36A[Recipe]|r "
+                end
+            elseif stop.kind == "BOOK" then
+                catTag = "|cFF73B8FF[Book]|r "
+            elseif stop.kind == "SECRET" then
+                catTag = "|cFFD4A0FF[Secret]|r "
+            elseif stop.kind == "FLIGHT" then
+                catTag = "|cFF66E6D9[Flight]|r "
+            elseif stop.kind ~= "CORPSE" then
+                catTag = "|cFFFFD100[Quest]|r "
+            end
+            row.text:SetText(tagPrefix .. pinPrefix .. catTag .. (stop.name or "Stop"))
             row.dist:SetText(stop.distYards and (tostring(math.floor(stop.distYards + 0.5)) .. "y") or "")
             row:Show()
         else
@@ -952,32 +978,11 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         end
     end
 
-    -- v1.2.0 Sync Group checkbox + party status line
-    if self.cbSync then
-        self.cbSync:SetChecked(ZoneClearerDB.syncGroup == true)
-    end
     local partyText = nil
     if ZoneClearerDB.syncGroup == true then
         partyText = scan.partyStatus or "|cFF7FB4FFParty Sync:|r waiting for group..."
     end
     self:SetPartyStatus(partyText)
-
-    -- Flight points summary + checkbox
-    if self.cbFlights then self.cbFlights:SetChecked(ZoneClearerDB.includeFlights ~= false) end
-    if self.flightText then
-        local fTot = scan.stats.flightsTotal or 0
-        local fDone = scan.stats.flightsDone or 0
-        if fTot > 0 then
-            local synced = not (ZC.Flights and not ZC.Flights:HasScanned())
-            if synced then
-                self.flightText:SetText(string.format("Unlocked: %d/%d synced", fDone, fTot))
-            else
-                self.flightText:SetText(string.format("Unlocked: %d/%d |cFFAAAAAA(open FM to sync)|r", fDone, fTot))
-            end
-        else
-            self.flightText:SetText("|cFFAAAAAANone in this zone|r")
-        end
-    end
 
     -- Flight suggestion line
     local hintShown = false
@@ -1049,6 +1054,230 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         for _ in pairs(ZoneClearerDB.ignoredStops) do skippedCount = skippedCount + 1 end
     end
     self.restoreBtn:SetText("Restore Skipped (" .. skippedCount .. ")")
+end
+
+--------------------------------------------------------------------------------
+-- v1.9.0 pop-out Filters & Settings panel
+--------------------------------------------------------------------------------
+local FILTER_WIDTH = 248
+
+local function FilterSectionLabel(parent, text, y)
+    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    fs:SetPoint("TOPLEFT", parent, "TOPLEFT", 14, y)
+    fs:SetText("|cFFFFD100" .. text .. "|r")
+    return fs, y - 16
+end
+
+local function FilterDivider(parent, y)
+    local tex = parent:CreateTexture(nil, "ARTWORK")
+    tex:SetColorTexture(0.75, 0.60, 0.22, 0.40)
+    tex:SetHeight(1)
+    tex:SetPoint("TOPLEFT", parent, "TOPLEFT", 12, y)
+    tex:SetPoint("RIGHT", parent, "RIGHT", -12, 0)
+    return y - 8
+end
+
+function UI:CreateFiltersPanel()
+    if self.filtersFrame then return self.filtersFrame end
+    if not self.tracker then return nil end
+
+    local f = CreateFrame("Frame", "ZoneClearerFiltersFrame", UIParent, "BackdropTemplate")
+    f:SetSize(FILTER_WIDTH, 392)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("DIALOG")
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
+        tile = true, tileSize = 32, edgeSize = 24,
+        insets = { left = 6, right = 6, top = 6, bottom = 6 },
+    })
+    f:SetBackdropColor(0.08, 0.06, 0.04, 0.96)
+    f:SetScript("OnDragStart", function(sf) sf:StartMoving() end)
+    f:SetScript("OnDragStop", function(sf)
+        sf:StopMovingOrSizing()
+        local point, _, relPoint, x, y = sf:GetPoint()
+        if ZoneClearerDB then
+            ZoneClearerDB.filtersPos = { point = point, relPoint = relPoint, x = x, y = y }
+        end
+    end)
+    RegisterSpecialFrame("ZoneClearerFiltersFrame")
+
+    local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+    closeBtn:SetScript("OnClick", function()
+        f:Hide()
+        if UI.filtersBtn then UI.filtersBtn:SetText("Filters") end
+    end)
+
+    local hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    hdr:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -14)
+    hdr:SetText("|cFFFFD100Filters & Settings|r")
+
+    local y = -36
+    local _, ny = FilterSectionLabel(f, "Quests", y)
+    y = ny
+    self.fGray = CreateCompactCheck(f, "Low-Level / Gray", "Include low-level (gray) quests for 100% zone completion.", function(v)
+        ZoneClearerDB.includeGray = v; ZC:Refresh()
+    end)
+    self.fGray:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fGroup = CreateCompactCheck(f, "Group / Elite", "Include open-world group and elite quests. Dungeon, raid and PvP quests use Dungeon/Raid/PvP.", function(v)
+        ZoneClearerDB.includeGroup = v; ZC:Refresh()
+    end)
+    self.fGroup:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fNoBread = CreateCompactCheck(f, "Skip Breadcrumbs", "Hold cross-zone breadcrumbs in Outbound until local stops finish.", function(v)
+        ZoneClearerDB.noBreadcrumbs = v; ZC:Refresh()
+    end)
+    self.fNoBread:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fDungeons = CreateCompactCheck(f, "Dungeon / Raid / PvP", "Include dungeon, raid, and PvP/battleground quests in the route. Off by default.", function(v)
+        ZoneClearerDB.includeDungeons = v; ZC:Refresh()
+    end)
+    self.fDungeons:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 26
+    y = FilterDivider(f, y)
+
+    _, y = FilterSectionLabel(f, "Collectibles", y)
+    self.fSecrets = CreateCompactCheck(f, "Books & Secrets", "Include WoW: Forever library books and zone secrets in the route.", function(v)
+        ZoneClearerDB.includeSecrets = v; ZC:Refresh()
+    end)
+    self.fSecrets:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fRecipes = CreateCompactCheck(f, "Zone-Unique Recipes", "Track vendor, drop, and quest-reward recipes unique to this zone.", function(v)
+        ZoneClearerDB.includeRecipes = v; ZC:Refresh()
+    end)
+    self.fRecipes:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fRecipesVendor = CreateCompactCheck(f, "Vendor", "Include zone-exclusive and limited-supply vendor recipes.", function(v)
+        ZoneClearerDB.recipesVendor = v; ZC:Refresh()
+    end)
+    self.fRecipesVendor:SetPoint("TOPLEFT", f, "TOPLEFT", 28, y)
+    y = y - 22
+    self.fRecipesDrops = CreateCompactCheck(f, "Drops", "Include iconic zone-specific mob and rare drop recipes.", function(v)
+        ZoneClearerDB.recipesDrops = v; ZC:Refresh()
+    end)
+    self.fRecipesDrops:SetPoint("TOPLEFT", f, "TOPLEFT", 28, y)
+    y = y - 22
+    self.fRecipesQuests = CreateCompactCheck(f, "Quest Rewards", "Include quests that reward or teach unique recipes.", function(v)
+        ZoneClearerDB.recipesQuests = v; ZC:Refresh()
+    end)
+    self.fRecipesQuests:SetPoint("TOPLEFT", f, "TOPLEFT", 28, y)
+    y = y - 22
+    self.fRecipesProf = CreateCompactCheck(f, "My Professions Only", "Show only recipes for professions this character has learned. Turn off to list every profession.", function(v)
+        ZoneClearerDB.recipesMyProfOnly = v; ZC:Refresh()
+    end)
+    self.fRecipesProf:SetPoint("TOPLEFT", f, "TOPLEFT", 28, y)
+    y = y - 26
+    y = FilterDivider(f, y)
+
+    _, y = FilterSectionLabel(f, "Navigation & Party", y)
+    self.fTrail = CreateCompactCheck(f, "Map Trail", "Draw a dotted walking trail on the World Map and Minimap to the current stop. Also: /zc trail", function(v)
+        ZoneClearerDB.showTrail = v and true or false
+        if ZC.Trail then
+            ZC.Trail._worldSig = nil
+            ZC.Trail._miniWalk = nil
+            if v then ZC.Trail:Refresh() else ZC.Trail:HideWorld(); ZC.Trail:HideMinimap() end
+        end
+    end)
+    self.fTrail:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fFlights = CreateCompactCheck(f, "Flight Paths", "Add undiscovered Flight Masters in this zone as Grab Flight Point stops.", function(v)
+        ZoneClearerDB.includeFlights = v; ZC:Refresh()
+    end)
+    self.fFlights:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fSync = CreateCompactCheck(f, "Sync Group", "Opt in to party catch-up. Off by default. Also: /zc sync", function(v)
+        ZC:SetSyncGroup(v)
+    end)
+    self.fSync:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+
+    f:SetScript("OnHide", function()
+        if UI.filtersBtn then UI.filtersBtn:SetText("Filters") end
+    end)
+    f:Hide()
+    self.filtersFrame = f
+    if self.tracker and self.tracker.HookScript then
+        self.tracker:HookScript("OnHide", function()
+            if UI.filtersFrame then UI.filtersFrame:Hide() end
+        end)
+    end
+    return f
+end
+
+function UI:AnchorFilters()
+    local f = self.filtersFrame
+    local t = self.tracker
+    if not f or not t then return end
+    f:ClearAllPoints()
+    if ZoneClearerDB and ZoneClearerDB.filtersPos then
+        local p = ZoneClearerDB.filtersPos
+        f:SetPoint(p.point or "TOPLEFT", UIParent, p.relPoint or "TOPLEFT", p.x or 0, p.y or 0)
+        return
+    end
+    local screenW = (UIParent and UIParent.GetWidth and UIParent:GetWidth()) or 1920
+    local right = t.GetRight and t:GetRight()
+    local left = t.GetLeft and t:GetLeft()
+    local placeLeft = false
+    if type(right) == "number" and (right + FILTER_WIDTH + 8) > screenW then
+        placeLeft = true
+    elseif type(left) == "number" and left < (FILTER_WIDTH + 8) and type(right) == "number" and (right + FILTER_WIDTH + 8) <= screenW then
+        placeLeft = false
+    end
+    if placeLeft then
+        f:SetPoint("TOPRIGHT", t, "TOPLEFT", -6, 0)
+    else
+        f:SetPoint("TOPLEFT", t, "TOPRIGHT", 6, 0)
+    end
+end
+
+function UI:SyncFiltersPanel()
+    if not self.filtersFrame or not ZoneClearerDB then return end
+    local function set(cb, val)
+        if cb and cb.SetChecked then cb:SetChecked(val and true or false) end
+    end
+    set(self.fGray, ZoneClearerDB.includeGray)
+    set(self.fGroup, ZoneClearerDB.includeGroup)
+    set(self.fNoBread, ZoneClearerDB.noBreadcrumbs)
+    set(self.fDungeons, ZoneClearerDB.includeDungeons == true)
+    set(self.fSecrets, ZoneClearerDB.includeSecrets ~= false)
+    set(self.fRecipes, ZoneClearerDB.includeRecipes ~= false)
+    set(self.fRecipesVendor, ZoneClearerDB.recipesVendor ~= false)
+    set(self.fRecipesDrops, ZoneClearerDB.recipesDrops ~= false)
+    set(self.fRecipesQuests, ZoneClearerDB.recipesQuests ~= false)
+    set(self.fRecipesProf, ZoneClearerDB.recipesMyProfOnly ~= false)
+    set(self.fTrail, ZoneClearerDB.showTrail ~= false)
+    set(self.fFlights, ZoneClearerDB.includeFlights ~= false)
+    set(self.fSync, ZoneClearerDB.syncGroup == true)
+    local recipesOn = ZoneClearerDB.includeRecipes ~= false
+    local function enable(cb, on)
+        if not cb then return end
+        if on then if cb.Enable then cb:Enable() end else if cb.Disable then cb:Disable() end end
+        if cb.label and cb.label.SetTextColor then
+            if on then cb.label:SetTextColor(1, 1, 1) else cb.label:SetTextColor(0.55, 0.55, 0.55) end
+        end
+    end
+    enable(self.fRecipesVendor, recipesOn)
+    enable(self.fRecipesDrops, recipesOn)
+    enable(self.fRecipesQuests, recipesOn)
+    enable(self.fRecipesProf, recipesOn)
+end
+
+function UI:ToggleFilters()
+    if not self.tracker then self:CreateTracker() end
+    if not self.filtersFrame then self:CreateFiltersPanel() end
+    if self.filtersFrame:IsShown() then
+        self.filtersFrame:Hide()
+        if self.filtersBtn then self.filtersBtn:SetText("Filters") end
+    else
+        self:SyncFiltersPanel()
+        self:AnchorFilters()
+        self.filtersFrame:Show()
+        if self.filtersBtn then self.filtersBtn:SetText("|cFFFFD100Filters|r") end
+    end
 end
 
 --------------------------------------------------------------------------------
@@ -1178,13 +1407,13 @@ function UI:CreateChecklist()
     hdr:SetText("Zone Checklist")
     self.clHeader = hdr
 
-    self.clTab = "REMAINING"
+    self.clTab = "QUESTS"
     local tabs = {
-        { key = "REMAINING", label = "Remaining", w = 92 },
-        { key = "COMPLETED", label = "Completed", w = 92 },
-        { key = "SECRETS",   label = "Books & Secrets", w = 114 },
-        { key = "FLIGHTS",   label = "Flight Points", w = 96 },
-        { key = "OUTBOUND",  label = "Outbound", w = 84 },
+        { key = "QUESTS",   label = "Quests", w = 88 },
+        { key = "SECRETS",  label = "Secrets", w = 88 },
+        { key = "RECIPES",  label = "Recipes", w = 88 },
+        { key = "FLIGHTS",  label = "Flights", w = 80 },
+        { key = "OUTBOUND", label = "Outbound", w = 84 },
     }
     self.clTabDefs = tabs
     self.clTabBtns = {}
@@ -1208,7 +1437,7 @@ function UI:CreateChecklist()
     end
 
     local scroll = CreateFrame("ScrollFrame", "ZoneClearerChecklistScroll", f, "UIPanelScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", self.clTabBtns["REMAINING"], "BOTTOMLEFT", 0, -8)
+    scroll:SetPoint("TOPLEFT", self.clTabBtns["QUESTS"], "BOTTOMLEFT", 0, -8)
     scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -32, 14)
 
     local content = CreateFrame("Frame", nil, scroll)
@@ -1224,6 +1453,7 @@ end
 
 function UI:OpenChecklistTab(tabKey)
     if not self.checklist then self:CreateChecklist() end
+    if tabKey == "REMAINING" or tabKey == "COMPLETED" then tabKey = "QUESTS" end
     if tabKey then self.clTab = tabKey end
     self:PopulateChecklist(ZC.lastScan)
     self.checklist:Show()
@@ -1245,16 +1475,25 @@ function UI:PopulateChecklist(scan)
         if scanFn then pcall(scanFn, ZC.SecretsData) end
     end
     if not self.checklist then return end
+    if self.clTab == "REMAINING" or self.clTab == "COMPLETED" then self.clTab = "QUESTS" end
+    local counts = {
+        QUESTS = scan and ((scan.questsRemaining and #scan.questsRemaining or 0) + (scan.questsCompleted and #scan.questsCompleted or 0)) or 0,
+        SECRETS = scan and scan.secretsList and #scan.secretsList or 0,
+        RECIPES = scan and scan.recipesList and #scan.recipesList or 0,
+        FLIGHTS = scan and scan.flightPoints and #scan.flightPoints or 0,
+        OUTBOUND = scan and scan.outboundStops and #scan.outboundStops or 0,
+    }
     if self.clTabDefs and self.clTabBtns then
         for i = 1, #self.clTabDefs do
             local t = self.clTabDefs[i]
             local btn = self.clTabBtns[t.key]
             if btn then
+                local label = t.label .. " (" .. tostring(counts[t.key] or 0) .. ")"
                 if self.clTab == t.key then
-                    btn:SetText("|cFFFFD100" .. t.label .. "|r")
+                    btn:SetText("|cFFFFD100" .. label .. "|r")
                     if btn.Disable then btn:Disable() end
                 else
-                    btn:SetText(t.label)
+                    btn:SetText(label)
                     if btn.Enable then btn:Enable() end
                 end
             end
@@ -1266,8 +1505,8 @@ function UI:PopulateChecklist(scan)
     for i = 1, #self.clRows do self.clRows[i]:Hide() end
 
     local items = {}
-    if self.clTab == "REMAINING" then
-        for i = 1, #scan.questsRemaining do
+    if self.clTab == "QUESTS" or self.clTab == "REMAINING" then
+        for i = 1, #(scan.questsRemaining or {}) do
             local q = scan.questsRemaining[i]
             items[#items + 1] = {
                 icon = (q.status == "TURNIN" and ZC.Arrow.ICONS.TURNIN)
@@ -1279,8 +1518,7 @@ function UI:PopulateChecklist(scan)
                 tooltipSub = string.format("Quest Level %d — %s (ID %s)", q.level or 0, q.status or "AVAILABLE", tostring(q.questID or q.id or "?")),
             }
         end
-    elseif self.clTab == "COMPLETED" then
-        for i = 1, #scan.questsCompleted do
+        for i = 1, #(scan.questsCompleted or {}) do
             local q = scan.questsCompleted[i]
             items[#items + 1] = {
                 icon = ZC.Arrow.ICONS.TURNIN,
@@ -1304,6 +1542,31 @@ function UI:PopulateChecklist(scan)
                 notes = e.notes,
                 tooltipTitle = e.name or e.id,
                 tooltipSub = string.format("%s — %s (%.1f, %.1f)", e.kind == "BOOK" and "Library Book" or "Secret", statusLabel, e.x or 0, e.y or 0),
+            }
+        end
+    elseif self.clTab == "RECIPES" then
+        local profNote = (ZoneClearerDB and ZoneClearerDB.recipesMyProfOnly ~= false)
+            and "Showing recipes for your professions. Toggle My Professions Only in Filters to list every profession."
+            or "Showing all professions."
+        items[#items + 1] = { text = "|cFFAAAAAA" .. profNote .. "|r", right = "" }
+        for i = 1, #(scan.recipesList or {}) do
+            local r = scan.recipesList[i]
+            local e = r.entry
+            local status = r.known and "Known" or (r.skipped and "Skipped" or "Unknown")
+            local color = r.known and "|cFF77DD77" or (r.skipped and "|cFFAAAAAA" or "|cFFFFE8A3")
+            local mismatch = (r.professionMatch == false) and "  |cFFAAAAAA(other profession)|r" or ""
+            local src = (ZC.RecipesData and ZC.RecipesData:SourceLabel(e)) or e.source or "Recipe"
+            items[#items + 1] = {
+                icon = ZC.Arrow.ICONS.RECIPE,
+                text = string.format("%s%s|r  |cFFAAAAAA%s %s|r%s", color, e.name or e.id, e.profession or "", e.skillReq and tostring(e.skillReq) or "", mismatch),
+                right = color .. status .. "|r",
+                recipeEntry = e,
+                known = r.known,
+                skipped = r.skipped,
+                notes = e.notes,
+                tooltipTitle = e.name or e.id,
+                tooltipSub = string.format("%s — %s %s | %s: %s (%.1f, %.1f)", status, e.profession or "Profession", e.skillReq and tostring(e.skillReq) or "", src, e.sourceName or "", e.x or 0, e.y or 0),
+                tooltipCoords = string.format("Coords: (%.1f, %.1f)", e.x or 0, e.y or 0),
             }
         end
     elseif self.clTab == "FLIGHTS" then
@@ -1373,6 +1636,25 @@ function UI:PopulateChecklist(scan)
             text:SetWordWrap(false)
             row.text = text
 
+            if row.RegisterForClicks then row:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+            row:SetScript("OnMouseUp", function(selfRow, button)
+                local item = selfRow.item
+                if not item or not item.recipeEntry then return end
+                local e = item.recipeEntry
+                if button == "RightButton" then
+                    if ZC.ToggleRecipeKnown then
+                        ZC:ToggleRecipeKnown(e)
+                    elseif ZC.SkipStop and ZC.RecipesData then
+                        ZC:SkipStop({ id = ZC.RecipesData:StopID(e), name = e.name })
+                    end
+                else
+                    if ZC.RecipesData and ZC.PinStop then
+                        local stop = ZC.RecipesData:BuildStop(e, e.mapID)
+                        ZC:PinStop(stop)
+                    end
+                end
+            end)
+
             row:SetScript("OnEnter", function(selfRow)
                 local item = selfRow.item
                 if not item or not item.tooltipTitle then return end
@@ -1411,6 +1693,13 @@ function UI:PopulateChecklist(scan)
             row.actionBtn:SetText(it.collected and "Found" or "Mark Found")
             row.actionBtn:SetScript("OnClick", function()
                 ZC:ToggleSecretCollected(it.secretEntry)
+            end)
+        elseif it.recipeEntry then
+            row.right:Hide()
+            row.actionBtn:Show()
+            row.actionBtn:SetText(it.known and "Known" or "Mark Known")
+            row.actionBtn:SetScript("OnClick", function()
+                if ZC.ToggleRecipeKnown then ZC:ToggleRecipeKnown(it.recipeEntry) end
             end)
         elseif it.outboundStop then
             row.right:Hide()
@@ -1472,6 +1761,7 @@ function UI:BuildDiagnosticsText()
     if scan and scan.stats then
         add(string.format("Quests completed/total: %d/%d", scan.stats.questsDone or 0, scan.stats.questsTotal or 0))
         add(string.format("Books & Secrets: %d/%d", scan.stats.secretsDone or 0, scan.stats.secretsTotal or 0))
+        add(string.format("Recipes: %d/%d known", scan.stats.recipesDone or 0, scan.stats.recipesTotal or 0))
         add(string.format("Flight points: %d/%d unlocked", scan.stats.flightsDone or 0, scan.stats.flightsTotal or 0))
     end
     local skipped = 0
@@ -1482,6 +1772,21 @@ function UI:BuildDiagnosticsText()
     local scanned = ZC.Flights and ZC.Flights:HasScanned()
     add("Flight master sync: " .. (scanned and "scanned" or "not scanned (open a flight master)"))
     add("Flight Points routing: " .. ((ZoneClearerDB and ZoneClearerDB.includeFlights ~= false) and "on" or "off"))
+    add("Zone-Unique Recipes: " .. ((ZoneClearerDB and ZoneClearerDB.includeRecipes ~= false) and "on" or "off"))
+    add(string.format("Recipe sources: vendor %s, drops %s, quests %s, my professions %s",
+        (ZoneClearerDB and ZoneClearerDB.recipesVendor ~= false) and "on" or "off",
+        (ZoneClearerDB and ZoneClearerDB.recipesDrops ~= false) and "on" or "off",
+        (ZoneClearerDB and ZoneClearerDB.recipesQuests ~= false) and "on" or "off",
+        (ZoneClearerDB and ZoneClearerDB.recipesMyProfOnly ~= false) and "on" or "off"))
+    if ZC.RecipesData then
+        local profs = {}
+        for name in pairs(ZC.RecipesData.PROFESSIONS) do
+            local has = ZC.RecipesData:PlayerHasProfession(name)
+            if has then profs[#profs + 1] = name end
+        end
+        table.sort(profs)
+        add("Learned professions: " .. (#profs > 0 and table.concat(profs, ", ") or "none detected"))
+    end
 
     local syncOn = ZoneClearerDB and ZoneClearerDB.syncGroup == true
     add("Sync Group: " .. (syncOn and "ON" or "OFF"))
@@ -1633,6 +1938,9 @@ function UI:MinimapTooltip(b)
         tip:AddDoubleLine("Zone", scan.zoneName or "None", 0.9, 0.9, 0.9, 1, 0.82, 0)
         tip:AddDoubleLine("Quests", string.format("%d / %d (%d%%)", done, total, pct), 0.9, 0.9, 0.9, 1, 1, 1)
         tip:AddDoubleLine("Books & Secrets", string.format("%d / %d", (scan.stats and scan.stats.secretsDone) or 0, (scan.stats and scan.stats.secretsTotal) or 0), 0.9, 0.9, 0.9, 1, 1, 1)
+        if ZoneClearerDB and ZoneClearerDB.includeRecipes ~= false then
+            tip:AddDoubleLine("Recipes", string.format("%d / %d", (scan.stats and scan.stats.recipesDone) or 0, (scan.stats and scan.stats.recipesTotal) or 0), 0.9, 0.9, 0.9, 1, 1, 1)
+        end
         if scan.partyStatus then
             tip:AddLine((tostring(scan.partyStatus):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")), 0.5, 0.7, 1)
         end
@@ -1655,6 +1963,7 @@ function UI:OnMinimapClick(button)
             ZoneClearerDB.showTracker = false
             self.tracker:Hide()
             self:HidePartyPanel()
+            if self.filtersFrame then self.filtersFrame:Hide() end
         elseif self.tracker then
             ZoneClearerDB.showTracker = true
             self.tracker:Show()

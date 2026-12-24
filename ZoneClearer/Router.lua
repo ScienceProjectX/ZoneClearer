@@ -196,6 +196,8 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
             return d * 0.80
         elseif stop.kind == "BOOK" and d < 120 then
             return d * 0.85
+        elseif stop.kind == "RECIPE" and d < 120 then
+            return d * 0.88
         elseif stop.isOutboundBreadcrumb then
             return d * 1.40
         end
