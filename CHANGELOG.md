@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.8.1
+- Walking, routing, and the arrow no longer hitch the game. A* is sliced to about 1.8 ms per frame, the previous path stays on screen while a new one computes, and walking along the current polyline only trims the trail instead of re-running A*.
+- The arrow distance, including with `/zc trail` off, reads the active path instead of starting a new Barrens-length search every 50 ms.
+- Route refreshes return immediately from cached walking costs or straight-line estimates. Missing pairwise costs fill in across later frames, then 2-opt and relocation run again only when the order actually improves.
+- World Map trails do no work while the map is hidden. Minimap trails reuse pooled textures and skip redraws when position, facing, and zoom have not changed. Decoded nav clusters stay limited to the active continent.
+
 ## v1.8.0
 - Walking routes now follow real terrain. ZoneClearer uses Shortest Path Forever's WoW: Forever nav grids and road data to path around mountains, cliffs, rivers, and walls, prefer roads, and cache pairwise stop costs so route refreshes stay snappy.
 - Thank you to **cjber** and [Shortest Path Forever](https://github.com/cjber/shortest-path-forever) for the walkable terrain nav grids, road network data, and pathfinding foundation this release builds on. Thank you also to [QuestieDB](https://github.com/Questie/QuestieDB) for the quest database ZoneClearer depends on.

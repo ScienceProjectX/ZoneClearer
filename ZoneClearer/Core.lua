@@ -787,7 +787,7 @@ local function RouteTotalYards(router, mapID, r, startX, startY)
     if not router or not router.DistanceYards then return 0 end
     local total, cx, cy = 0, startX or 50, startY or 50
     for i = 1, #r do
-        local yards = (router.TravelYards and router:TravelYards(mapID, cx, cy, r[i].x, r[i].y)) or router:DistanceYards(mapID, cx, cy, r[i].x, r[i].y)
+        local yards = (router.TravelYards and router:TravelYards(mapID, cx, cy, r[i].x, r[i].y, true)) or router:DistanceYards(mapID, cx, cy, r[i].x, r[i].y)
         total = total + yards
         cx, cy = r[i].x, r[i].y
     end
@@ -1016,6 +1016,17 @@ end
 local periodicFrame = CreateFrame("Frame")
 local periodicAccum = 0
 periodicFrame:SetScript("OnUpdate", function(_, elapsed)
+    -- Time-slice pathfinding every frame so A* never hitches the Lua thread.
+    if ZC.Pathfinder and ZC.Pathfinder.Pump then
+        pcall(ZC.Pathfinder.Pump, ZC.Pathfinder, ZC.Pathfinder.FRAME_MS)
+        if ZC.Pathfinder.costsJustFinished then
+            ZC.Pathfinder.costsJustFinished = nil
+            if ZC.ScheduleRefresh then ZC.ScheduleRefresh(0.05) end
+        elseif ZC.Pathfinder.activePathUpdated then
+            ZC.Pathfinder.activePathUpdated = nil
+            if ZC.Trail and ZC.Trail.Refresh then pcall(ZC.Trail.Refresh, ZC.Trail) end
+        end
+    end
     periodicAccum = periodicAccum + (elapsed or 0)
     if periodicAccum < ZC.PERIODIC_RECALC then return end
     periodicAccum = 0
