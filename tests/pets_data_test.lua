@@ -44,6 +44,23 @@ ok(factions.Horde and factions.Alliance and factions.ALL, "catalog covers Horde,
 ok(bombay and bombay.mapID == 1429 and bombay.itemID == 8485, "Bombay cat is an Elwynn vendor pet")
 ok(whelp and whelp.mapID == 1418, "Dark Whelpling is a Badlands drop")
 ok(chicken and chicken.questID == 3721, "Mechanical Chicken is a quest reward")
+ok(PD.BY_ID.d_firefly == nil, "Hillsbrad Captured Firefly is not a Forever companion")
+eq(PD.BY_ID.q_sprite_egg and PD.BY_ID.q_sprite_egg.questID, 4298, "Sprite Darter Egg reward is Becoming a Parent")
+eq(PD.BY_ID.q_sprite_egg and PD.BY_ID.q_sprite_egg.mapID, 1425, "Sprite Darter Egg turn-in is in the Hinterlands")
+eq(PD.BY_ID.q_worg_pup and PD.BY_ID.q_worg_pup.questID, 4729, "Worg Pup comes from Kibler's Exotic Pets")
+eq(PD.BY_ID.q_smolderweb and PD.BY_ID.q_smolderweb.questID, 4862, "Smolderweb Hatchling comes from En-Ay-Es-Tee-Why")
+eq(PD.BY_ID.d_black_tabby and PD.BY_ID.d_black_tabby.mapID, 1416, "Black Tabby drops in the Alterac Mountains")
+eq(PD.BY_ID.d_greenwing and PD.BY_ID.d_greenwing.mapID, 1436, "Green Wing Macaw is a Deadmines drop")
+eq(PD.BY_ID.d_azure_whelp and PD.BY_ID.d_azure_whelp.mapID, 1452, "Azure Whelpling drops in Winterspring")
+eq(PD.BY_ID.v_prairie_wolf and PD.BY_ID.v_prairie_wolf.itemID, 277508, "Prairie Wolf Pup uses the Forever carrier item")
+eq(PD.BY_ID.v_wood_frog and PD.BY_ID.v_wood_frog.faction, "ALL", "Wood Frog is sold to both factions at the Darkmoon Faire")
+
+local seenPetIDs = {}
+for i = 1, #PD.ENTRIES do
+    local e = PD.ENTRIES[i]
+    ok(not seenPetIDs[e.id], "pet id is unique: " .. tostring(e.id))
+    seenPetIDs[e.id] = true
+end
 
 local elwynn = PD:GetEntriesForZone(1429, "Alliance", {})
 local sawBombay, sawSnake = false, false

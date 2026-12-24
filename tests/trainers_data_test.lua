@@ -58,6 +58,19 @@ ok(factions.Horde and factions.Alliance and factions.ALL, "catalog covers Horde,
 ok(hinott and hinott.tierCap == 150, "Serge Hinott is an Expert alchemy trainer")
 ok(nixx and nixx.specSpell == 20222, "Nixx Sprocketspring teaches Goblin Engineering")
 ok(brikk and brikk.mapID == 1434, "Brikk Keencraft is the Booty Bay master blacksmith")
+local gustaf = TD.BY_ID.fa_doctor_gustaf
+ok(gustaf and gustaf.mapID == 1445, "Doctor Gustaf VanHowzen trains Artisan First Aid in Theramore")
+eq(gustaf and gustaf.faction, "Alliance", "Doctor Gustaf VanHowzen is the Alliance First Aid trainer")
+local gregory = TD.BY_ID.fa_doctor_gregory
+ok(gregory and gregory.mapID == 1417, "Doctor Gregory Victor trains Artisan First Aid in Arathi")
+
+local seenTrainerIDs = {}
+for i = 1, #TD.ENTRIES do
+    local e = TD.ENTRIES[i]
+    ok(not seenTrainerIDs[e.id], "trainer id is unique: " .. tostring(e.id))
+    seenTrainerIDs[e.id] = true
+    ok(e.x >= 0 and e.x <= 100 and e.y >= 0 and e.y <= 100, "trainer coords are zone percentages: " .. tostring(e.id))
+end
 
 local hillsbrad = TD:GetEntriesForZone(1424, "Horde", { includeDungeons = false })
 local sawHinott, sawAlliance = false, false

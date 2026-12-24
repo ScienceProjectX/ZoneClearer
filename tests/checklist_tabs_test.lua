@@ -76,6 +76,18 @@ local pinned
 local ZC = {
     Arrow = { ICONS = { OBJECTIVE = "o", PICKUP = "p", TURNIN = "t", BOOK = "b", SECRET = "s", RECIPE = "r", FLIGHT = "f" } },
     RecipesData = {
+        StatusLabel = function(_, status)
+            if status == "KNOWN" then return "[Known]" end
+            if status == "BAG" then return "[In Bag]" end
+            if status == "BANK" then return "[In Bank]" end
+            return "Unknown"
+        end,
+        StatusColor = function(_, status)
+            if status == "KNOWN" then return "|cFF77DD77" end
+            if status == "BAG" then return "|cFFFFD100" end
+            if status == "BANK" then return "|cFF73E6D9" end
+            return "|cFFFFE8A3"
+        end,
         SourceLabel = function(_, e) return e.source == "DROP" and "Drop" or "Vendor" end,
         BuildStop = function(_, e) return { id = "recipe_" .. e.id, kind = "RECIPE", name = e.name, x = e.x, y = e.y, recipeEntry = e } end,
         StopID = function(_, e) return "recipe_" .. e.id end,
@@ -104,7 +116,7 @@ local scan = {
                 id = "d_deviate_delight", name = "Recipe: Savory Deviate Delight", profession = "Cooking",
                 skillReq = 85, source = "DROP", sourceName = "Deviate mobs", x = 46.0, y = 36.0, mapID = 1413,
             },
-            known = false, skipped = false, professionMatch = true,
+            known = true, status = "BAG", skipped = false, professionMatch = true,
         },
     },
     flightPoints = {},
@@ -123,6 +135,7 @@ for i = 1, #UI.clRows do
     if row:IsShown() and row.item and row.item.recipeEntry then
         foundRecipe = true
         ok(row.text:GetText():find("Savory Deviate Delight", 1, true), "Recipes tab lists the recipe name")
+        ok(row.text:GetText():find("[In Bag]", 1, true), "Recipes tab shows the In Bag status tag")
         ok(row.item.tooltipSub:find("Cooking", 1, true), "Recipes tooltip includes profession")
         ok(row.item.tooltipSub:find("Deviate", 1, true), "Recipes tooltip includes drop source")
         if row.scripts.OnMouseUp then

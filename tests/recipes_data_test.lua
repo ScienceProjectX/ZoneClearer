@@ -72,6 +72,43 @@ eq(deviate and deviate.itemID, 6661, "Savory Deviate Delight recipe item ID")
 eq(deviate and deviate.spellID, 8238, "Savory Deviate Delight spell ID")
 eq(deviate and deviate.source, "DROP", "Savory Deviate Delight is a drop recipe")
 
+local tasty = RD.BY_ID.q_tasty_lion
+ok(tasty ~= nil, "Tasty Lion Steak quest recipe is catalogued")
+eq(tasty and tasty.faction, "Alliance", "Tasty Lion Steak is Alliance-only")
+eq(tasty and tasty.mapID, 1424, "Tasty Lion Steak is a Hillsbrad Foothills reward")
+eq(tasty and tasty.questID, 564, "Tasty Lion Steak comes from Costly Menace")
+eq(tasty and tasty.itemID, 3736, "Recipe: Tasty Lion Steak item ID is 3736")
+eq(tasty and tasty.spellID, 3399, "Tasty Lion Steak spell ID is 3399")
+eq(RD.BY_ID.v_lion_zargh and RD.BY_ID.v_lion_zargh.itemID, 3735, "Hot Lion Chops stays on recipe item 3735")
+
+local turtleA = RD.BY_ID.q_turtle_bisque_a
+local turtleH = RD.BY_ID.q_turtle_bisque
+eq(turtleA and turtleA.questID, 555, "Alliance Soothing Turtle Bisque is quest 555")
+eq(turtleA and turtleA.faction, "Alliance", "Alliance turtle bisque is Alliance-only")
+eq(turtleH and turtleH.questID, 7321, "Horde Soothing Turtle Bisque stays quest 7321")
+eq(turtleH and turtleH.itemID, 3737, "Soothing Turtle Bisque recipe item is 3737")
+
+eq(RD.BY_ID.q_triage_a and RD.BY_ID.q_triage_a.mapID, 1445, "Alliance Triage is in Dustwallow Marsh")
+eq(RD.BY_ID.q_artisan_cook and RD.BY_ID.q_artisan_cook.questID, 6610, "Artisan Cooking stays Clamlette Surprise")
+eq(RD.BY_ID.q_wild_shoulders_a and RD.BY_ID.q_wild_shoulders_a.skillReq, 195, "Wild Leather Shoulders learn skill is 195")
+eq(RD.BY_ID.q_wild_cloak_a and RD.BY_ID.q_wild_cloak_a.questID, 2853, "Alliance Wild Leather Cloak stays quest 2853")
+eq(RD.BY_ID.v_darkiron_destroyer and RD.BY_ID.v_darkiron_destroyer.itemID, 17060, "Dark Iron Destroyer plans item is 17060")
+eq(RD.BY_ID.v_darkiron_destroyer and RD.BY_ID.v_darkiron_destroyer.spellID, 20897, "Dark Iron Destroyer spell is 20897")
+eq(RD.BY_ID.q_discolored and RD.BY_ID.q_discolored.itemID, 4597, "Minor Discolored Healing Potion recipe item stays 4597")
+
+local seenRecipeIDs = {}
+for i = 1, #RD.ENTRIES do
+    local e = RD.ENTRIES[i]
+    ok(not seenRecipeIDs[e.id], "recipe id is unique: " .. tostring(e.id))
+    seenRecipeIDs[e.id] = true
+    if e.source == "QUEST" then
+        ok(type(e.questID) == "number", "quest recipe has questID: " .. tostring(e.id))
+    end
+    if e.itemID then
+        ok(e.itemID ~= 3735 or e.name == "Recipe: Hot Lion Chops", "item 3735 is only Hot Lion Chops: " .. tostring(e.id))
+    end
+end
+
 local barrensHorde = RD:GetEntriesForZone(1413, "Horde", { includeDungeons = false })
 local sawDeviate, sawHolyHorde, sawHolyAlliance = false, false, false
 for i = 1, #barrensHorde do
