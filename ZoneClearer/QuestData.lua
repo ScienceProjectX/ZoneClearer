@@ -2128,7 +2128,8 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
         end
         for i = 1, #recipes do
             local e = recipes[i]
-            local known = RD:IsKnown(e)
+            local status = RD.GetStatus and RD:GetStatus(e) or (RD:IsKnown(e) and "KNOWN" or "MISSING")
+            local known = status == "KNOWN" or status == "BAG" or status == "BANK"
             local skipped = ZoneClearerDB and ZoneClearerDB.ignoredStops and ZoneClearerDB.ignoredStops[RD:StopID(e)]
             local sourceOk = RD:SourceOK(e, recipeOpts)
             local recipeFilter = recipeOpts.recipesProfession
@@ -2138,6 +2139,7 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
             result.recipesList[#result.recipesList + 1] = {
                 entry = e,
                 known = known,
+                status = status,
                 skipped = skipped and true or false,
                 professionMatch = profMatch,
                 sourceOk = sourceOk,
@@ -2164,16 +2166,19 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
             petsVendor = opts.petsVendor,
             petsDrops = opts.petsDrops,
             petsQuests = opts.petsQuests,
+            includeDungeons = opts.includeDungeons,
         }
         local pets = PD:GetEntriesForZone(targetMapID, ctx.faction, petOpts)
         for i = 1, #pets do
             local e = pets[i]
-            local owned = PD:IsOwned(e)
+            local status = PD.GetStatus and PD:GetStatus(e) or (PD:IsOwned(e) and "KNOWN" or "MISSING")
+            local owned = status == "KNOWN" or status == "BAG" or status == "BANK"
             local skipped = ZoneClearerDB and ZoneClearerDB.ignoredStops and ZoneClearerDB.ignoredStops[PD:StopID(e)]
             local sourceOk = PD:SourceOK(e, petOpts)
             result.petsList[#result.petsList + 1] = {
                 entry = e,
                 owned = owned,
+                status = status,
                 skipped = skipped and true or false,
                 sourceOk = sourceOk,
             }

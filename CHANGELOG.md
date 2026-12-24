@@ -2,6 +2,14 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.11.2
+- Recipes and Pets checklist rows now show `[Known]`, `[In Bag]`, or `[In Bank]`. Known wins when you already learned the recipe or companion and still have a spare item. Bag and bank items still count as obtained, so the route does not send you back to farm or buy them.
+- Bank counts for tracked recipe and companion items are cached per character when the bank is open, so `[In Bank]` stays accurate after `/reload` or login until the bank is opened again.
+- `Recipe: Tasty Lion Steak` is the Alliance Costly Menace reward in Southshore (quest 564, item 3736). The recipe item stays 3736; 3735 is Recipe: Hot Lion Chops.
+- Alliance Soothing Turtle Bisque (Chef Jessen, quest 555) is listed beside the Horde Tarren Mill quest.
+- Alliance Triage is in Theramore Isle, not Refuge Pointe. Wild Leather and Moonglow Vest skill requirements match the Forever patterns. Plans: Dark Iron Destroyer uses item 17060 and spell 20897.
+- Companion sources were corrected: Sprite Darter Egg ends in the Hinterlands, Worg Pup and Smolderweb Hatchling come from Kibler, Black Tabby drops from Dalaran mages, Green Wing Macaw drops in the Deadmines, Azure Whelpling drops in Winterspring, Wood Frog is sold by Flik at the Darkmoon Faire, and Prairie Wolf Pup is a Mayhoa Skyhoof vendor item. The Hillsbrad Captured Firefly entry was removed.
+
 ## v1.11.1
 - Toggled-off categories no longer stay on the tracker as dimmed `off` bars. The remaining progress bars pack together, and Party Sync, Next Stops, Outbound, and the footer move up with the shorter stack.
 - Left-click a visible bar to hide and disable that category. Turn it back on in Filters & Settings. Right-click still solos a category, and right-clicking the soloed bar restores the previous mix.

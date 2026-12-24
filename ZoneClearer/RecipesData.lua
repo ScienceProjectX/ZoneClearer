@@ -97,7 +97,7 @@ RecipesData.ENTRIES = {
     { id = "v_mithrilbracer_harggan", source = "VENDOR", mapID = 1417, x = 74.0, y = 33.2, name = "Plans: Mithril Scale Bracers", sourceName = "Harggan", faction = "Horde", profession = "Blacksmithing", skillID = 164, skillReq = 215, itemID = 7995, spellID = 9937, limited = true, notes = "Hammerfall, Arathi Highlands." },
     { id = "v_mithrilbracer_gharash", source = "VENDOR", mapID = 1435, x = 45.4, y = 51.6, name = "Plans: Mithril Scale Bracers", sourceName = "Gharash", faction = "Horde", profession = "Blacksmithing", skillID = 164, skillReq = 215, itemID = 7995, spellID = 9937, limited = true, notes = "Stonard, Swamp of Sorrows." },
     { id = "v_darkiron_helm", source = "VENDOR", mapID = 1428, x = 29.0, y = 37.5, name = "Plans: Dark Iron Helm", sourceName = "Lokhtos Darkbargainer", faction = "ALL", profession = "Blacksmithing", skillID = 164, skillReq = 300, itemID = 19206, spellID = 23636, limited = true, inDungeon = true, notes = "Blackrock Depths. Thorium Brotherhood reputation vendor." },
-    { id = "v_darkiron_destroyer", source = "VENDOR", mapID = 1428, x = 29.0, y = 37.5, name = "Plans: Dark Iron Destroyer", sourceName = "Lokhtos Darkbargainer", faction = "ALL", profession = "Blacksmithing", skillID = 164, skillReq = 300, itemID = 11610, spellID = 15294, limited = true, inDungeon = true, notes = "Blackrock Depths. Thorium Brotherhood reputation vendor." },
+    { id = "v_darkiron_destroyer", source = "VENDOR", mapID = 1428, x = 29.0, y = 37.5, name = "Plans: Dark Iron Destroyer", sourceName = "Lokhtos Darkbargainer", faction = "ALL", profession = "Blacksmithing", skillID = 164, skillReq = 300, itemID = 17060, spellID = 20897, limited = true, inDungeon = true, notes = "Blackrock Depths. Thorium Brotherhood reputation vendor. Requires Master Axesmith." },
 
     -------------------------------------------------------------------------
     -- VENDOR: Cooking (faction / zone unique)
@@ -198,26 +198,27 @@ RecipesData.ENTRIES = {
     -------------------------------------------------------------------------
     -- QUEST REWARDS
     -------------------------------------------------------------------------
-    { id = "q_discolored", source = "QUEST", mapID = 1421, x = 43.4, y = 40.9, name = "Recipe: Discolored Healing Potion", sourceName = "Wild Hearts (Apothecary Renferrel)", faction = "Horde", profession = "Alchemy", skillID = 171, skillReq = 50, itemID = 4597, spellID = 4508, questID = 429, notes = "Horde quest in Silverpine Forest. Reward from Apothecary Renferrel at the Sepulcher." },
-    { id = "q_bigbear_rescue", source = "QUEST", mapID = 1424, x = 62.0, y = 19.6, name = "Recipe: Big Bear Steak", sourceName = "The Rescue (Krusk)", faction = "Horde", profession = "Cooking", skillID = 185, skillReq = 110, itemID = 3734, spellID = 3397, questID = 498, notes = "Horde quest in Hillsbrad Foothills. Also sold by some vendors." },
-    { id = "q_moonglow", source = "QUEST", mapID = 1457, x = 64.0, y = 21.6, name = "Pattern: Moonglow Vest", sourceName = "Moonglow Vest (Lotherias)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 90, itemID = 6710, spellID = 8322, questID = 1582, notes = "Alliance leatherworking quest in Darnassus." },
-    { id = "q_wild_shoulders_a", source = "QUEST", mapID = 1444, x = 30.6, y = 42.7, name = "Pattern: Wild Leather Shoulders", sourceName = "Wild Leather Shoulders (Pratt McGrubben)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 220, itemID = 8403, spellID = 10529, questID = 2848, notes = "Feathermoon Stronghold Wild Leather chain." },
-    { id = "q_wild_vest_a", source = "QUEST", mapID = 1444, x = 30.6, y = 42.7, name = "Pattern: Wild Leather Vest", sourceName = "Wild Leather Vest (Pratt McGrubben)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 225, itemID = 8404, spellID = 10544, questID = 2849 },
-    { id = "q_wild_helm_a", source = "QUEST", mapID = 1444, x = 30.6, y = 42.7, name = "Pattern: Wild Leather Helmet", sourceName = "Wild Leather Helmet (Pratt McGrubben)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 225, itemID = 8405, spellID = 10546, questID = 2850 },
-    { id = "q_wild_boots_a", source = "QUEST", mapID = 1444, x = 30.6, y = 42.7, name = "Pattern: Wild Leather Boots", sourceName = "Wild Leather Boots (Pratt McGrubben)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 235, itemID = 8406, spellID = 10566, questID = 2851 },
-    { id = "q_wild_legs_a", source = "QUEST", mapID = 1444, x = 30.6, y = 42.7, name = "Pattern: Wild Leather Leggings", sourceName = "Wild Leather Leggings (Pratt McGrubben)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 250, itemID = 8407, spellID = 10572, questID = 2852 },
-    { id = "q_wild_cloak_a", source = "QUEST", mapID = 1457, x = 60.8, y = 36.8, name = "Pattern: Wild Leather Cloak", sourceName = "Master of the Wild Leather (Telonis)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 250, itemID = 8408, spellID = 10574, questID = 2853, notes = "Turn in Pratt's Letter to Telonis in Darnassus." },
-    { id = "q_wild_shoulders_h", source = "QUEST", mapID = 1444, x = 74.4, y = 43.4, name = "Pattern: Wild Leather Shoulders", sourceName = "Wild Leather Shoulders (Jangdor Swiftstrider)", faction = "Horde", profession = "Leatherworking", skillID = 165, skillReq = 220, itemID = 8403, spellID = 10529, questID = 2855, notes = "Camp Mojache Wild Leather chain." },
-    { id = "q_wild_vest_h", source = "QUEST", mapID = 1444, x = 74.4, y = 43.4, name = "Pattern: Wild Leather Vest", sourceName = "Wild Leather Vest (Jangdor Swiftstrider)", faction = "Horde", profession = "Leatherworking", skillID = 165, skillReq = 225, itemID = 8404, spellID = 10544, questID = 2856 },
-    { id = "q_wild_helm_h", source = "QUEST", mapID = 1444, x = 74.4, y = 43.4, name = "Pattern: Wild Leather Helmet", sourceName = "Wild Leather Helmet (Jangdor Swiftstrider)", faction = "Horde", profession = "Leatherworking", skillID = 165, skillReq = 225, itemID = 8405, spellID = 10546, questID = 2857 },
-    { id = "q_wild_boots_h", source = "QUEST", mapID = 1444, x = 74.4, y = 43.4, name = "Pattern: Wild Leather Boots", sourceName = "Wild Leather Boots (Jangdor Swiftstrider)", faction = "Horde", profession = "Leatherworking", skillID = 165, skillReq = 235, itemID = 8406, spellID = 10566, questID = 2858 },
-    { id = "q_wild_legs_h", source = "QUEST", mapID = 1444, x = 74.4, y = 43.4, name = "Pattern: Wild Leather Leggings", sourceName = "Wild Leather Leggings (Jangdor Swiftstrider)", faction = "Horde", profession = "Leatherworking", skillID = 165, skillReq = 250, itemID = 8407, spellID = 10572, questID = 2859 },
-    { id = "q_wild_cloak_h", source = "QUEST", mapID = 1456, x = 44.2, y = 45.2, name = "Pattern: Wild Leather Cloak", sourceName = "Master of the Wild Leather (Una)", faction = "Horde", profession = "Leatherworking", skillID = 165, skillReq = 250, itemID = 8408, spellID = 10574, questID = 2860, notes = "Turn in Jangdor's Letter to Una in Thunder Bluff." },
-    { id = "q_triage_a", source = "QUEST", mapID = 1417, x = 45.8, y = 46.1, name = "Artisan First Aid", sourceName = "Triage (Doctor Gustaf VanHowzen)", faction = "Alliance", profession = "First Aid", skillID = 129, skillReq = 225, spellID = 10846, questID = 6624, notes = "Alliance Artisan First Aid exam at Refuge Pointe." },
+    { id = "q_discolored", source = "QUEST", mapID = 1421, x = 43.4, y = 40.9, name = "Recipe: Minor Discolored Healing Potion", sourceName = "Wild Hearts (Apothecary Renferrel)", faction = "Horde", profession = "Alchemy", skillID = 171, skillReq = 50, itemID = 4597, spellID = 4508, questID = 429, notes = "Horde quest in Silverpine Forest. Reward from Apothecary Renferrel at the Sepulcher." },
+    { id = "q_bigbear_rescue", source = "QUEST", mapID = 1424, x = 63.2, y = 20.6, name = "Recipe: Big Bear Steak", sourceName = "The Rescue (Krusk)", faction = "Horde", profession = "Cooking", skillID = 185, skillReq = 110, itemID = 3734, spellID = 3397, questID = 498, notes = "Horde quest in Hillsbrad Foothills. Also sold by some vendors." },
+    { id = "q_moonglow", source = "QUEST", mapID = 1457, x = 64.4, y = 22.2, name = "Pattern: Moonglow Vest", sourceName = "Moonglow Vest (Lotherias)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 65, itemID = 6710, spellID = 8322, questID = 1582, notes = "Alliance leatherworking quest in Darnassus." },
+    { id = "q_wild_shoulders_a", source = "QUEST", mapID = 1444, x = 30.6, y = 42.7, name = "Pattern: Wild Leather Shoulders", sourceName = "Wild Leather Shoulders (Pratt McGrubben)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 195, itemID = 8403, spellID = 10529, questID = 2848, notes = "Feathermoon Stronghold Wild Leather chain." },
+    { id = "q_wild_vest_a", source = "QUEST", mapID = 1444, x = 30.6, y = 42.7, name = "Pattern: Wild Leather Vest", sourceName = "Wild Leather Vest (Pratt McGrubben)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 200, itemID = 8404, spellID = 10544, questID = 2849 },
+    { id = "q_wild_helm_a", source = "QUEST", mapID = 1444, x = 30.6, y = 42.7, name = "Pattern: Wild Leather Helmet", sourceName = "Wild Leather Helmet (Pratt McGrubben)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 200, itemID = 8405, spellID = 10546, questID = 2850 },
+    { id = "q_wild_boots_a", source = "QUEST", mapID = 1444, x = 30.6, y = 42.7, name = "Pattern: Wild Leather Boots", sourceName = "Wild Leather Boots (Pratt McGrubben)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 220, itemID = 8406, spellID = 10566, questID = 2851 },
+    { id = "q_wild_legs_a", source = "QUEST", mapID = 1444, x = 30.6, y = 42.7, name = "Pattern: Wild Leather Leggings", sourceName = "Wild Leather Leggings (Pratt McGrubben)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 225, itemID = 8407, spellID = 10572, questID = 2852 },
+    { id = "q_wild_cloak_a", source = "QUEST", mapID = 1457, x = 64.4, y = 21.6, name = "Pattern: Wild Leather Cloak", sourceName = "Master of the Wild Leather (Telonis)", faction = "Alliance", profession = "Leatherworking", skillID = 165, skillReq = 225, itemID = 8408, spellID = 10574, questID = 2853, notes = "Turn in Pratt's Letter to Telonis in Darnassus." },
+    { id = "q_wild_shoulders_h", source = "QUEST", mapID = 1444, x = 74.4, y = 43.4, name = "Pattern: Wild Leather Shoulders", sourceName = "Wild Leather Shoulders (Jangdor Swiftstrider)", faction = "Horde", profession = "Leatherworking", skillID = 165, skillReq = 195, itemID = 8403, spellID = 10529, questID = 2855, notes = "Camp Mojache Wild Leather chain." },
+    { id = "q_wild_vest_h", source = "QUEST", mapID = 1444, x = 74.4, y = 43.4, name = "Pattern: Wild Leather Vest", sourceName = "Wild Leather Vest (Jangdor Swiftstrider)", faction = "Horde", profession = "Leatherworking", skillID = 165, skillReq = 200, itemID = 8404, spellID = 10544, questID = 2856 },
+    { id = "q_wild_helm_h", source = "QUEST", mapID = 1444, x = 74.4, y = 43.4, name = "Pattern: Wild Leather Helmet", sourceName = "Wild Leather Helmet (Jangdor Swiftstrider)", faction = "Horde", profession = "Leatherworking", skillID = 165, skillReq = 200, itemID = 8405, spellID = 10546, questID = 2857 },
+    { id = "q_wild_boots_h", source = "QUEST", mapID = 1444, x = 74.4, y = 43.4, name = "Pattern: Wild Leather Boots", sourceName = "Wild Leather Boots (Jangdor Swiftstrider)", faction = "Horde", profession = "Leatherworking", skillID = 165, skillReq = 220, itemID = 8406, spellID = 10566, questID = 2858 },
+    { id = "q_wild_legs_h", source = "QUEST", mapID = 1444, x = 74.4, y = 43.4, name = "Pattern: Wild Leather Leggings", sourceName = "Wild Leather Leggings (Jangdor Swiftstrider)", faction = "Horde", profession = "Leatherworking", skillID = 165, skillReq = 225, itemID = 8407, spellID = 10572, questID = 2859 },
+    { id = "q_wild_cloak_h", source = "QUEST", mapID = 1456, x = 41.6, y = 42.6, name = "Pattern: Wild Leather Cloak", sourceName = "Master of the Wild Leather (Una)", faction = "Horde", profession = "Leatherworking", skillID = 165, skillReq = 225, itemID = 8408, spellID = 10574, questID = 2860, notes = "Turn in Jangdor's Letter to Una in Thunder Bluff." },
+    { id = "q_triage_a", source = "QUEST", mapID = 1445, x = 67.8, y = 49.0, name = "Artisan First Aid", sourceName = "Triage (Doctor Gustaf VanHowzen)", faction = "Alliance", profession = "First Aid", skillID = 129, skillReq = 225, spellID = 10846, questID = 6624, notes = "Alliance Artisan First Aid exam in Theramore Isle, Dustwallow Marsh." },
     { id = "q_triage_h", source = "QUEST", mapID = 1417, x = 73.4, y = 36.8, name = "Artisan First Aid", sourceName = "Triage (Doctor Gregory Victor)", faction = "Horde", profession = "First Aid", skillID = 129, skillReq = 225, spellID = 10846, questID = 6622, notes = "Horde Artisan First Aid exam at Hammerfall." },
     { id = "q_artisan_cook", source = "QUEST", mapID = 1446, x = 52.6, y = 28.0, name = "Artisan Cooking", sourceName = "Clamlette Surprise (Dirge Quikcleave)", faction = "ALL", profession = "Cooking", skillID = 185, skillReq = 225, spellID = 18260, questID = 6610, notes = "Gadgetzan. Completing Clamlette Surprise teaches Artisan Cooking." },
-    { id = "q_tasty_lion", source = "QUEST", mapID = 1413, x = 52.2, y = 31.8, name = "Recipe: Tasty Lion Steak", sourceName = "Tasty Lion Steak quest", faction = "Horde", profession = "Cooking", skillID = 185, skillReq = 150, itemID = 3736, spellID = 3399, questID = 1136, notes = "Horde cooking quest reward." },
-    { id = "q_turtle_bisque", source = "QUEST", mapID = 1424, x = 62.2, y = 19.0, name = "Recipe: Soothing Turtle Bisque", sourceName = "Soothing Turtle Bisque (Christoph Jeffcoat)", faction = "Horde", profession = "Cooking", skillID = 185, skillReq = 175, itemID = 3737, spellID = 3400, questID = 7321, notes = "Horde cooking quest in Tarren Mill." },
+    { id = "q_tasty_lion", source = "QUEST", mapID = 1424, x = 52.4, y = 56.0, name = "Recipe: Tasty Lion Steak", sourceName = "Costly Menace (Darren Malvew)", faction = "Alliance", profession = "Cooking", skillID = 185, skillReq = 150, itemID = 3736, spellID = 3399, questID = 564, notes = "Alliance cooking quest from Darren Malvew in Southshore, Hillsbrad Foothills." },
+    { id = "q_turtle_bisque", source = "QUEST", mapID = 1424, x = 62.3, y = 19.0, name = "Recipe: Soothing Turtle Bisque", sourceName = "Soothing Turtle Bisque (Christoph Jeffcoat)", faction = "Horde", profession = "Cooking", skillID = 185, skillReq = 175, itemID = 3737, spellID = 3400, questID = 7321, notes = "Horde cooking quest in Tarren Mill." },
+    { id = "q_turtle_bisque_a", source = "QUEST", mapID = 1424, x = 51.9, y = 58.7, name = "Recipe: Soothing Turtle Bisque", sourceName = "Soothing Turtle Bisque (Chef Jessen)", faction = "Alliance", profession = "Cooking", skillID = 185, skillReq = 175, itemID = 3737, spellID = 3400, questID = 555, notes = "Alliance cooking quest in Southshore." },
 }
 
 RecipesData.BY_ID = {}
@@ -235,12 +236,172 @@ local function Plain(value)
     return value
 end
 
-local function ItemCount(id)
+local function PlainCount(value)
+    value = Plain(value)
+    return tonumber(value) or 0
+end
+
+local function RawItemCount(id, includeBank)
     if not id then return 0 end
     local fn = (C_Item and C_Item.GetItemCount) or GetItemCount
     if type(fn) ~= "function" then return 0 end
-    local ok, c = pcall(fn, id, true)
-    return (ok and tonumber(c)) or 0
+    local ok, c = pcall(fn, id, includeBank and true or false)
+    if ok then return PlainCount(c) end
+    if includeBank then
+        ok, c = pcall(fn, id, true)
+        if ok then return PlainCount(c) end
+    end
+    ok, c = pcall(fn, id)
+    return (ok and PlainCount(c)) or 0
+end
+
+local function ItemCount(id)
+    return RawItemCount(id, true)
+end
+
+RecipesData.bankOpen = false
+
+function RecipesData:BankCache()
+    if not ZoneClearerDB then return {} end
+    ZoneClearerDB.bankItems = ZoneClearerDB.bankItems or {}
+    return ZoneClearerDB.bankItems
+end
+
+local function TrackedItemIDs()
+    local ids = {}
+    for i = 1, #RecipesData.ENTRIES do
+        local id = RecipesData.ENTRIES[i].itemID
+        if id then ids[id] = true end
+    end
+    if ZC.PetsData and ZC.PetsData.ENTRIES then
+        for i = 1, #ZC.PetsData.ENTRIES do
+            local id = ZC.PetsData.ENTRIES[i].itemID
+            if id then ids[id] = true end
+        end
+    end
+    return ids
+end
+
+local function ContainerItemID(bag, slot)
+    if C_Container and type(C_Container.GetContainerItemID) == "function" then
+        local ok, itemID = pcall(C_Container.GetContainerItemID, bag, slot)
+        if ok then return tonumber(Plain(itemID)) end
+    end
+    if type(GetContainerItemID) == "function" then
+        local ok, itemID = pcall(GetContainerItemID, bag, slot)
+        if ok then return tonumber(Plain(itemID)) end
+    end
+    return nil
+end
+
+local function ContainerNumSlots(bag)
+    if C_Container and type(C_Container.GetContainerNumSlots) == "function" then
+        local ok, n = pcall(C_Container.GetContainerNumSlots, bag)
+        if ok then return tonumber(Plain(n)) or 0 end
+    end
+    if type(GetContainerNumSlots) == "function" then
+        local ok, n = pcall(GetContainerNumSlots, bag)
+        if ok then return tonumber(Plain(n)) or 0 end
+    end
+    return 0
+end
+
+local function ScanBagSlots(bag, counts)
+    local slots = ContainerNumSlots(bag)
+    for slot = 1, slots do
+        local itemID = ContainerItemID(bag, slot)
+        if itemID and counts[itemID] ~= nil then
+            local stack = 1
+            if C_Container and type(C_Container.GetContainerItemInfo) == "function" then
+                local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                if ok and type(info) == "table" then
+                    stack = tonumber(Plain(info.stackCount)) or 1
+                end
+            elseif type(GetContainerItemInfo) == "function" then
+                local ok, _, count = pcall(GetContainerItemInfo, bag, slot)
+                if ok then stack = tonumber(Plain(count)) or 1 end
+            end
+            counts[itemID] = (counts[itemID] or 0) + stack
+        end
+    end
+end
+
+function RecipesData:SetBankOpen(open)
+    self.bankOpen = open and true or false
+end
+
+function RecipesData:ScanBank()
+    if not self.bankOpen then return false end
+    local tracked = TrackedItemIDs()
+    local counts = {}
+    for itemID in pairs(tracked) do counts[itemID] = 0 end
+    local bankBag = _G.BANK_CONTAINER or -1
+    ScanBagSlots(bankBag, counts)
+    -- Classic bank bags are containers 5-10 (NUM_BAG_SLOTS + 1 .. + NUM_BANKBAGSLOTS).
+    local firstBankBag = (_G.NUM_BAG_SLOTS or 4) + 1
+    local lastBankBag = firstBankBag + (_G.NUM_BANKBAGSLOTS or 6) - 1
+    for bag = firstBankBag, lastBankBag do
+        ScanBagSlots(bag, counts)
+    end
+    local cache = self:BankCache()
+    for itemID, count in pairs(counts) do
+        if count > 0 then
+            cache[itemID] = count
+            cache[tostring(itemID)] = count
+        else
+            cache[itemID] = nil
+            cache[tostring(itemID)] = nil
+        end
+    end
+    return true
+end
+
+function RecipesData:BagCount(itemID)
+    if not itemID then return 0 end
+    return RawItemCount(itemID, false)
+end
+
+function RecipesData:BankCount(itemID)
+    if not itemID then return 0 end
+    if self.bankOpen then
+        self:ScanBank()
+    end
+    local bags = self:BagCount(itemID)
+    local total = RawItemCount(itemID, true)
+    local liveBank = total - bags
+    if liveBank < 0 then liveBank = 0 end
+    local cache = ZoneClearerDB and ZoneClearerDB.bankItems
+    local cached = 0
+    if type(cache) == "table" then
+        cached = tonumber(cache[itemID] or cache[tostring(itemID)]) or 0
+    end
+    if self.bankOpen then
+        return math.max(liveBank, cached)
+    end
+    -- After /reload or login, includeBank totals can omit bank items until the bank is opened.
+    if liveBank > 0 then
+        if ZoneClearerDB then
+            local store = self:BankCache()
+            store[itemID] = liveBank
+            store[tostring(itemID)] = liveBank
+        end
+        return liveBank
+    end
+    return cached
+end
+
+function RecipesData:StatusLabel(status)
+    if status == "KNOWN" then return "[Known]" end
+    if status == "BAG" then return "[In Bag]" end
+    if status == "BANK" then return "[In Bank]" end
+    return "Unknown"
+end
+
+function RecipesData:StatusColor(status)
+    if status == "KNOWN" then return "|cFF77DD77" end
+    if status == "BAG" then return "|cFFFFD100" end
+    if status == "BANK" then return "|cFF73E6D9" end
+    return "|cFFFFE8A3"
 end
 
 local function SpellKnown(spellID)
@@ -312,14 +473,10 @@ function RecipesData:MarkKnown(entry, known)
     end
 end
 
-function RecipesData:IsKnown(entry)
+function RecipesData:IsLearned(entry)
     if not entry then return false end
     if self:IsCachedKnown(entry) then return true end
     if entry.spellID and SpellKnown(entry.spellID) then
-        self:RememberKnown(entry)
-        return true
-    end
-    if entry.itemID and ItemCount(entry.itemID) > 0 then
         self:RememberKnown(entry)
         return true
     end
@@ -328,6 +485,21 @@ function RecipesData:IsKnown(entry)
         return true
     end
     return false
+end
+
+-- KNOWN beats a spare recipe in bags or bank. BAG beats BANK. MISSING is still routed.
+function RecipesData:GetStatus(entry)
+    if not entry then return "MISSING" end
+    if self:IsLearned(entry) then return "KNOWN" end
+    if entry.itemID and self:BagCount(entry.itemID) > 0 then return "BAG" end
+    if entry.itemID and self:BankCount(entry.itemID) > 0 then return "BANK" end
+    return "MISSING"
+end
+
+-- Obtained for routing/progress: learned, or the recipe item is already in bags or bank.
+function RecipesData:IsKnown(entry)
+    local status = self:GetStatus(entry)
+    return status == "KNOWN" or status == "BAG" or status == "BANK"
 end
 
 function RecipesData:GetPlayerFaction()

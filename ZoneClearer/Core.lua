@@ -23,6 +23,7 @@ local DEFAULTS = {
     recipesQuests = true,
     recipesMyProfOnly = true,
     knownRecipes = {},
+    bankItems = {},
     includePets = true,
     petsVendor = true,
     petsDrops = true,
@@ -65,6 +66,7 @@ function ZC:MigrateSavedVariables()
     if db.trainersProfession == nil then
         db.trainersProfession = (db.trainersMyProfOnly == false) and "all" or "mine"
     end
+    if type(db.bankItems) ~= "table" then db.bankItems = {} end
 end
 
 local CATEGORY_ORDER = { "quests", "secrets", "recipes", "pets", "trainers" }
@@ -514,6 +516,9 @@ eventFrame:RegisterEvent("PLAYER_ALIVE")
 eventFrame:RegisterEvent("PLAYER_UNGHOST")
 eventFrame:RegisterEvent("QUEST_LOG_UPDATE")
     pcall(eventFrame.RegisterEvent, eventFrame, "BAG_UPDATE_DELAYED")
+    pcall(eventFrame.RegisterEvent, eventFrame, "BANKFRAME_OPENED")
+    pcall(eventFrame.RegisterEvent, eventFrame, "BANKFRAME_CLOSED")
+    pcall(eventFrame.RegisterEvent, eventFrame, "PLAYERBANKSLOTS_CHANGED")
 eventFrame:RegisterEvent("QUEST_ACCEPTED")
 eventFrame:RegisterEvent("QUEST_TURNED_IN")
 eventFrame:RegisterEvent("QUEST_REMOVED")
@@ -654,8 +659,28 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     elseif event == "BAG_UPDATE_DELAYED" then
         if ZC.SecretsData and ZC.SecretsData.MarkBagsDirty then ZC.SecretsData:MarkBagsDirty() end
         if ZC.Arrow and ZC.Arrow.MarkBagTimersDirty then ZC.Arrow:MarkBagTimersDirty() end
+        if ZC.RecipesData and ZC.RecipesData.bankOpen and ZC.RecipesData.ScanBank then
+            pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
+        end
         -- Collecting items is not a quest pickup or turn-in.
         ScheduleRefresh(0.35)
+    elseif event == "BANKFRAME_OPENED" then
+        if ZC.RecipesData and ZC.RecipesData.SetBankOpen then
+            ZC.RecipesData:SetBankOpen(true)
+            pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
+        end
+        ScheduleRefresh(0.2)
+    elseif event == "BANKFRAME_CLOSED" then
+        -- Keep the last bank scan. Slot APIs are often already empty once the frame closes.
+        if ZC.RecipesData and ZC.RecipesData.SetBankOpen then
+            ZC.RecipesData:SetBankOpen(false)
+        end
+        ScheduleRefresh(0.2)
+    elseif event == "PLAYERBANKSLOTS_CHANGED" then
+        if ZC.RecipesData and ZC.RecipesData.bankOpen and ZC.RecipesData.ScanBank then
+            pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
+        end
+        ScheduleRefresh(0.25)
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
         if ZC.RecipesData and ZC.RecipesData.ScanTradeSkillWindow then
             pcall(ZC.RecipesData.ScanTradeSkillWindow, ZC.RecipesData)

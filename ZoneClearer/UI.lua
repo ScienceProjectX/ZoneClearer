@@ -1979,16 +1979,19 @@ function UI:PopulateChecklist(scan)
         for i = 1, #(scan.recipesList or {}) do
             local r = scan.recipesList[i]
             local e = r.entry
-            local status = r.known and "Known" or (r.skipped and "Skipped" or "Unknown")
-            local color = r.known and "|cFF77DD77" or (r.skipped and "|cFFAAAAAA" or "|cFFFFE8A3")
+            local own = r.status or (r.known and "KNOWN" or "MISSING")
+            local status = (ZC.RecipesData and ZC.RecipesData.StatusLabel and ZC.RecipesData:StatusLabel(own)) or (r.known and "[Known]" or "Unknown")
+            if r.skipped and own == "MISSING" then status = "Skipped" end
+            local color = r.skipped and own == "MISSING" and "|cFFAAAAAA" or ((ZC.RecipesData and ZC.RecipesData.StatusColor and ZC.RecipesData:StatusColor(own)) or (r.known and "|cFF77DD77" or "|cFFFFE8A3"))
             local mismatch = (r.professionMatch == false) and "  |cFFAAAAAA(other profession)|r" or ""
             local src = (ZC.RecipesData and ZC.RecipesData:SourceLabel(e)) or e.source or "Recipe"
             items[#items + 1] = {
                 icon = ZC.Arrow.ICONS.RECIPE,
-                text = string.format("%s%s|r  |cFFAAAAAA%s %s|r%s", color, e.name or e.id, e.profession or "", e.skillReq and tostring(e.skillReq) or "", mismatch),
+                text = string.format("%s%s %s|r  |cFFAAAAAA%s %s|r%s", color, status, e.name or e.id, e.profession or "", e.skillReq and tostring(e.skillReq) or "", mismatch),
                 right = color .. status .. "|r",
                 recipeEntry = e,
                 known = r.known,
+                status = own,
                 skipped = r.skipped,
                 notes = e.notes,
                 tooltipTitle = e.name or e.id,
@@ -2001,15 +2004,18 @@ function UI:PopulateChecklist(scan)
         for i = 1, #(scan.petsList or {}) do
             local r = scan.petsList[i]
             local e = r.entry
-            local status = r.owned and "Owned" or (r.skipped and "Skipped" or "Missing")
-            local color = r.owned and "|cFF77DD77" or (r.skipped and "|cFFAAAAAA" or "|cFFFFE8A3")
+            local own = r.status or (r.owned and "KNOWN" or "MISSING")
+            local status = (ZC.PetsData and ZC.PetsData.StatusLabel and ZC.PetsData:StatusLabel(own)) or (r.owned and "[Known]" or "Missing")
+            if r.skipped and own == "MISSING" then status = "Skipped" end
+            local color = r.skipped and own == "MISSING" and "|cFFAAAAAA" or ((ZC.PetsData and ZC.PetsData.StatusColor and ZC.PetsData:StatusColor(own)) or (r.owned and "|cFF77DD77" or "|cFFFFE8A3"))
             local src = (ZC.PetsData and ZC.PetsData:SourceLabel(e)) or e.source or "Pet"
             items[#items + 1] = {
                 icon = ZC.Arrow.ICONS.PET,
-                text = string.format("%s%s|r  |cFFAAAAAA%s|r", color, e.name or e.id, src),
+                text = string.format("%s%s %s|r  |cFFAAAAAA%s|r", color, status, e.name or e.id, src),
                 right = color .. status .. "|r",
                 petEntry = e,
                 owned = r.owned,
+                status = own,
                 notes = e.notes,
                 tooltipTitle = e.name or e.id,
                 tooltipSub = string.format("%s — %s: %s (%.1f, %.1f)", status, src, e.sourceName or "", e.x or 0, e.y or 0),
@@ -2186,14 +2192,22 @@ function UI:PopulateChecklist(scan)
         elseif it.recipeEntry then
             row.right:Hide()
             row.actionBtn:Show()
-            row.actionBtn:SetText(it.known and "Known" or "Mark Known")
+            local recipeBtn = "Mark Known"
+            if it.status == "KNOWN" or (it.known and not it.status) then recipeBtn = "Known"
+            elseif it.status == "BAG" then recipeBtn = "In Bag"
+            elseif it.status == "BANK" then recipeBtn = "In Bank" end
+            row.actionBtn:SetText(recipeBtn)
             row.actionBtn:SetScript("OnClick", function()
                 if ZC.ToggleRecipeKnown then ZC:ToggleRecipeKnown(it.recipeEntry) end
             end)
         elseif it.petEntry then
             row.right:Hide()
             row.actionBtn:Show()
-            row.actionBtn:SetText(it.owned and "Owned" or "Mark Owned")
+            local petBtn = "Mark Owned"
+            if it.status == "KNOWN" or (it.owned and not it.status) then petBtn = "Known"
+            elseif it.status == "BAG" then petBtn = "In Bag"
+            elseif it.status == "BANK" then petBtn = "In Bank" end
+            row.actionBtn:SetText(petBtn)
             row.actionBtn:SetScript("OnClick", function()
                 if ZC.TogglePetOwned then ZC:TogglePetOwned(it.petEntry) end
             end)
