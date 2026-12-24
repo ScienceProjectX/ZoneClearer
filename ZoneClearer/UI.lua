@@ -27,7 +27,7 @@ local function RegisterSpecialFrame(name)
 end
 
 local function CreateClassicStatusBar(parent, width, height, r, g, b)
-    local holder = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    local holder = CreateFrame("Button", nil, parent, "BackdropTemplate")
     holder:SetSize(width, height)
     holder:SetBackdrop({
         bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
@@ -45,12 +45,47 @@ local function CreateClassicStatusBar(parent, width, height, r, g, b)
     bar:SetStatusBarColor(r, g, b, 0.92)
     bar:SetMinMaxValues(0, 100)
     bar:SetValue(0)
+    if bar.EnableMouse then bar:EnableMouse(false) end
 
     local txt = bar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     txt:SetPoint("CENTER", bar, "CENTER", 0, 0)
     bar.text = txt
     bar.holder = holder
+    bar.onColor = { r, g, b }
     return bar
+end
+
+local function CategoryIsOn(cat)
+    if ZC.IsCategoryOn then return ZC:IsCategoryOn(cat) end
+    local db = ZoneClearerDB
+    if not db then return cat ~= "trainers" end
+    if cat == "quests" then return db.includeQuests ~= false end
+    if cat == "secrets" then return db.includeSecrets ~= false end
+    if cat == "recipes" then return db.includeRecipes ~= false end
+    if cat == "pets" then return db.includePets ~= false end
+    if cat == "trainers" then return db.includeTrainers == true end
+    return false
+end
+
+local function ProfessionFilterValue(kind)
+    local db = ZoneClearerDB
+    if not db then return "mine" end
+    if kind == "trainers" then
+        if type(db.trainersProfession) == "string" and db.trainersProfession ~= "" then
+            return db.trainersProfession
+        end
+        return (db.trainersMyProfOnly == false) and "all" or "mine"
+    end
+    if type(db.recipesProfession) == "string" and db.recipesProfession ~= "" then
+        return db.recipesProfession
+    end
+    return (db.recipesMyProfOnly == false) and "all" or "mine"
+end
+
+local function ProfessionFilterLabel(value)
+    if value == "all" then return "All Professions" end
+    if value == nil or value == "" or value == "mine" then return "My Professions" end
+    return tostring(value)
 end
 
 local function CreateCompactCheck(parent, label, tooltip, onClick)
@@ -73,6 +108,48 @@ local function CreateCompactCheck(parent, label, tooltip, onClick)
         cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
     end
     return cb
+end
+
+function UI:ShowCategoryBarTooltip(owner, cat, label)
+    if not GameTooltip then return end
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(label, 1, 0.82, 0)
+    local on = CategoryIsOn(cat)
+    if on then
+        GameTooltip:AddLine("On — included in the route", 0.45, 0.90, 0.45)
+    else
+        GameTooltip:AddLine("Off — hidden from the route", 0.70, 0.70, 0.70)
+    end
+    GameTooltip:AddLine("Left-click: Toggle in route", 0.9, 0.9, 0.9)
+    local restore = ZC.IsCategorySoloOrigin and ZC:IsCategorySoloOrigin(cat)
+    if restore then
+        GameTooltip:AddLine("Right-click: Restore previous filters", 0.9, 0.9, 0.9)
+    else
+        GameTooltip:AddLine("Right-click: Solo category", 0.9, 0.9, 0.9)
+    end
+    GameTooltip:Show()
+end
+
+function UI:BindCategoryBar(bar, cat, label)
+    if not bar or not bar.holder then return end
+    local holder = bar.holder
+    holder.category = cat
+    holder.categoryLabel = label
+    if holder.EnableMouse then holder:EnableMouse(true) end
+    if holder.RegisterForClicks then holder:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+    holder:SetScript("OnClick", function(_, button)
+        if button == "RightButton" then
+            if ZC.SoloCategory then ZC:SoloCategory(cat) end
+        elseif ZC.ToggleCategory then
+            ZC:ToggleCategory(cat)
+        end
+    end)
+    holder:SetScript("OnEnter", function(selfBtn)
+        UI:ShowCategoryBarTooltip(selfBtn, cat, label)
+    end)
+    holder:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+    end)
 end
 
 function UI:CreateTracker()
@@ -207,21 +284,26 @@ function UI:CreateTracker()
     end)
     filtersBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-    -- Progress bars (Quests + Books & Secrets + Recipes)
+    -- Progress bars (Quests + Books & Secrets + Recipes + Pets + Trainers)
     self.questBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.22, 0.65, 0.26)
     self.questBar.holder:SetPoint("TOPLEFT", zoneBtn, "BOTTOMLEFT", 0, -6)
+    self:BindCategoryBar(self.questBar, "quests", "Quests")
 
     self.secretBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.26, 0.50, 0.85)
     self.secretBar.holder:SetPoint("TOPLEFT", self.questBar.holder, "BOTTOMLEFT", 0, -3)
+    self:BindCategoryBar(self.secretBar, "secrets", "Books & Secrets")
 
     self.recipeBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.78, 0.58, 0.18)
     self.recipeBar.holder:SetPoint("TOPLEFT", self.secretBar.holder, "BOTTOMLEFT", 0, -3)
+    self:BindCategoryBar(self.recipeBar, "recipes", "Recipes")
 
     self.petBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.42, 0.72, 0.38)
     self.petBar.holder:SetPoint("TOPLEFT", self.recipeBar.holder, "BOTTOMLEFT", 0, -3)
+    self:BindCategoryBar(self.petBar, "pets", "Pets")
 
     self.trainerBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.62, 0.52, 0.86)
     self.trainerBar.holder:SetPoint("TOPLEFT", self.petBar.holder, "BOTTOMLEFT", 0, -3)
+    self:BindCategoryBar(self.trainerBar, "trainers", "Trainers")
 
     -- v1.2.0 party sync status line (shown only while Sync Group is on)
     local partyStatus = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -816,12 +898,12 @@ function UI:ApplyCollapsed()
                 w:Hide()
             end
         end
-        -- title bar + compact progress bars
+        -- title bar + compact progress bars (all five stay visible so they can be toggled)
         local bars = 1
-        if self.secretBar and self.secretBar.holder and self.secretBar.holder:IsShown() then bars = bars + 1 end
-        if self.recipeBar and self.recipeBar.holder and self.recipeBar.holder:IsShown() then bars = bars + 1 end
-        if self.petBar and self.petBar.holder and self.petBar.holder:IsShown() then bars = bars + 1 end
-        if self.trainerBar and self.trainerBar.holder and self.trainerBar.holder:IsShown() then bars = bars + 1 end
+        if self.secretBar and self.secretBar.holder then bars = bars + 1 end
+        if self.recipeBar and self.recipeBar.holder then bars = bars + 1 end
+        if self.petBar and self.petBar.holder then bars = bars + 1 end
+        if self.trainerBar and self.trainerBar.holder then bars = bars + 1 end
         self.tracker:SetHeight(52 + bars * 19)
         self:HidePartyPanel()
         if self.filtersFrame then self.filtersFrame:Hide() end
@@ -893,87 +975,86 @@ function UI:UpdateTracker(scan, route, deferredPickups)
 
     -- Quest progress bar
     local qDone, qTot = scan.stats.questsDone, scan.stats.questsTotal
-    local function paintBar(bar, done, total, filled, empty, r, g, b)
+    local function paintBar(bar, done, total, filled, empty, r, g, b, enabled)
         if not bar then return end
+        local label
         if total and total > 0 then
             local pct = math.floor((done / total) * 100 + 0.5)
             bar:SetValue(pct)
-            if bar.SetStatusBarColor then bar:SetStatusBarColor(r, g, b, 0.92) end
-            bar.text:SetText(filled)
+            label = filled
+            if enabled then
+                if bar.SetStatusBarColor then bar:SetStatusBarColor(r, g, b, 0.92) end
+            else
+                -- Keep the fill readable, but desaturate so OFF is obvious at a glance.
+                local gray = ((r + g + b) / 3) * 0.55
+                if bar.SetStatusBarColor then bar:SetStatusBarColor(gray, gray * 0.96, gray * 0.88, 0.55) end
+            end
         else
             bar:SetValue(0)
-            if bar.SetStatusBarColor then bar:SetStatusBarColor(0.22, 0.20, 0.16, 0.80) end
-            bar.text:SetText(empty)
+            label = empty
+            if enabled then
+                if bar.SetStatusBarColor then bar:SetStatusBarColor(0.22, 0.20, 0.16, 0.80) end
+            elseif bar.SetStatusBarColor then
+                bar:SetStatusBarColor(0.16, 0.15, 0.13, 0.55)
+            end
+        end
+        if not enabled then
+            label = label .. "  |cFF888888off|r"
+        end
+        bar.text:SetText(label)
+        if bar.holder then
+            bar.holder:Show()
+            if bar.holder.SetBackdropBorderColor then
+                if enabled then
+                    bar.holder:SetBackdropBorderColor(0.72, 0.58, 0.24, 0.85)
+                else
+                    bar.holder:SetBackdropBorderColor(0.38, 0.34, 0.26, 0.55)
+                end
+            end
+        end
+        if bar.text.SetTextColor then
+            if enabled then bar.text:SetTextColor(1, 1, 1) else bar.text:SetTextColor(0.62, 0.62, 0.62) end
         end
     end
 
     paintBar(self.questBar, qDone, qTot,
         string.format("Quests: %d / %d (%d%%)", qDone, qTot, (qTot > 0) and math.floor((qDone / qTot) * 100 + 0.5) or 0),
-        "Quests: None in this zone", 0.22, 0.65, 0.26)
+        "Quests: None in this zone", 0.22, 0.65, 0.26, CategoryIsOn("quests"))
 
     -- Books & Secrets progress bar
     local sDone, sTot = scan.stats.secretsDone, scan.stats.secretsTotal
     paintBar(self.secretBar, sDone, sTot,
         string.format("Books & Secrets: %d / %d (%d%%)", sDone, sTot, (sTot > 0) and math.floor((sDone / sTot) * 100 + 0.5) or 0),
-        "Books & Secrets: None in this zone", 0.26, 0.50, 0.85)
-    if ZoneClearerDB.includeSecrets == false then
-        self.secretBar.holder:Hide()
-    else
-        self.secretBar.holder:Show()
-        self.secretBar.holder:ClearAllPoints()
-        self.secretBar.holder:SetPoint("TOPLEFT", self.questBar.holder, "BOTTOMLEFT", 0, -3)
-    end
+        "Books & Secrets: None in this zone", 0.26, 0.50, 0.85, CategoryIsOn("secrets"))
+    self.secretBar.holder:ClearAllPoints()
+    self.secretBar.holder:SetPoint("TOPLEFT", self.questBar.holder, "BOTTOMLEFT", 0, -3)
 
     -- Recipes progress bar
     if self.recipeBar then
         local rDone, rTot = scan.stats.recipesDone or 0, scan.stats.recipesTotal or 0
         paintBar(self.recipeBar, rDone, rTot,
             string.format("Recipes: %d / %d (%d%%)", rDone, rTot, (rTot > 0) and math.floor((rDone / rTot) * 100 + 0.5) or 0),
-            "Recipes: None in this zone", 0.78, 0.58, 0.18)
-        if ZoneClearerDB.includeRecipes == false then
-            self.recipeBar.holder:Hide()
-        else
-            self.recipeBar.holder:Show()
-            self.recipeBar.holder:ClearAllPoints()
-            local recipeAnchor = (self.secretBar.holder:IsShown() and self.secretBar.holder) or self.questBar.holder
-            self.recipeBar.holder:SetPoint("TOPLEFT", recipeAnchor, "BOTTOMLEFT", 0, -3)
-        end
+            "Recipes: None in this zone", 0.78, 0.58, 0.18, CategoryIsOn("recipes"))
+        self.recipeBar.holder:ClearAllPoints()
+        self.recipeBar.holder:SetPoint("TOPLEFT", self.secretBar.holder, "BOTTOMLEFT", 0, -3)
     end
 
     if self.petBar then
         local pDone, pTot = scan.stats.petsDone or 0, scan.stats.petsTotal or 0
         paintBar(self.petBar, pDone, pTot,
             string.format("Pets: %d / %d (%d%%)", pDone, pTot, (pTot > 0) and math.floor((pDone / pTot) * 100 + 0.5) or 0),
-            "Pets: None in this zone", 0.42, 0.72, 0.38)
-        if ZoneClearerDB.includePets == false then
-            self.petBar.holder:Hide()
-        else
-            self.petBar.holder:Show()
-            self.petBar.holder:ClearAllPoints()
-            local petAnchor = (self.recipeBar and self.recipeBar.holder:IsShown() and self.recipeBar.holder)
-                or (self.secretBar.holder:IsShown() and self.secretBar.holder)
-                or self.questBar.holder
-            self.petBar.holder:SetPoint("TOPLEFT", petAnchor, "BOTTOMLEFT", 0, -3)
-        end
+            "Pets: None in this zone", 0.42, 0.72, 0.38, CategoryIsOn("pets"))
+        self.petBar.holder:ClearAllPoints()
+        self.petBar.holder:SetPoint("TOPLEFT", self.recipeBar.holder, "BOTTOMLEFT", 0, -3)
     end
 
     if self.trainerBar then
         local tDone, tTot = scan.stats.trainersDone or 0, scan.stats.trainersTotal or 0
         paintBar(self.trainerBar, tDone, tTot,
             string.format("Trainers: %d / %d (%d%%)", tDone, tTot, (tTot > 0) and math.floor((tDone / tTot) * 100 + 0.5) or 0),
-            "Trainers: None in this zone", 0.62, 0.52, 0.86)
-        -- Trainer routing is off by default; the bar still shows when the zone has trainers to browse.
-        if ZoneClearerDB.includeTrainers ~= true and tTot == 0 then
-            self.trainerBar.holder:Hide()
-        else
-            self.trainerBar.holder:Show()
-            self.trainerBar.holder:ClearAllPoints()
-            local trainerAnchor = (self.petBar and self.petBar.holder:IsShown() and self.petBar.holder)
-                or (self.recipeBar and self.recipeBar.holder:IsShown() and self.recipeBar.holder)
-                or (self.secretBar.holder:IsShown() and self.secretBar.holder)
-                or self.questBar.holder
-            self.trainerBar.holder:SetPoint("TOPLEFT", trainerAnchor, "BOTTOMLEFT", 0, -3)
-        end
+            "Trainers: None in this zone", 0.62, 0.52, 0.86, CategoryIsOn("trainers"))
+        self.trainerBar.holder:ClearAllPoints()
+        self.trainerBar.holder:SetPoint("TOPLEFT", self.petBar.holder, "BOTTOMLEFT", 0, -3)
     end
 
     if self.filtersBtn then
@@ -1150,12 +1231,152 @@ local function FilterDivider(parent, y)
     return y - 8
 end
 
+local PROF_MENU_ROW = 18
+local PROF_MENU_MAX = 16
+
+local function ProfessionCatalog(kind)
+    if kind == "trainers" and ZC.TrainersData and ZC.TrainersData.PROFESSIONS then
+        return ZC.TrainersData.PROFESSIONS, ZC.TrainersData
+    end
+    if ZC.RecipesData and ZC.RecipesData.PROFESSIONS then
+        return ZC.RecipesData.PROFESSIONS, ZC.RecipesData
+    end
+    return {}, nil
+end
+
+local function SortedProfessionChoices(kind)
+    local catalog, data = ProfessionCatalog(kind)
+    local learned, other = {}, {}
+    for name in pairs(catalog) do
+        local has = data and data.PlayerHasProfession and data:PlayerHasProfession(name)
+        if has then learned[#learned + 1] = name else other[#other + 1] = name end
+    end
+    table.sort(learned)
+    table.sort(other)
+    local out = {
+        { value = "mine", label = "My Professions", learned = false },
+        { value = "all", label = "All Professions", learned = false },
+    }
+    for i = 1, #learned do
+        out[#out + 1] = { value = learned[i], label = learned[i], learned = true }
+    end
+    for i = 1, #other do
+        out[#out + 1] = { value = other[i], label = other[i], learned = false }
+    end
+    return out
+end
+
+function UI:CreateProfessionSelect(parent, kind, y)
+    local btn = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    btn:SetSize(FILTER_WIDTH - 52, 18)
+    btn:SetPoint("TOPLEFT", parent, "TOPLEFT", 28, y)
+    btn.kind = kind
+    btn:SetText("Profession: My Professions")
+    btn:SetScript("OnClick", function(selfBtn)
+        UI:ToggleProfessionMenu(selfBtn, kind)
+    end)
+    btn:SetScript("OnEnter", function(selfBtn)
+        if not GameTooltip then return end
+        GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Profession filter", 1, 0.82, 0)
+        GameTooltip:AddLine("Choose My Professions, All Professions, or one profession from this addon's data. Learned professions are listed first.", 0.9, 0.9, 0.9, true)
+        GameTooltip:Show()
+    end)
+    btn:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+    end)
+    return btn
+end
+
+function UI:CreateProfessionMenu()
+    if self.profMenu then return self.profMenu end
+    local f = CreateFrame("Frame", "ZoneClearerProfessionMenu", UIParent, "BackdropTemplate")
+    f:SetSize(FILTER_WIDTH - 40, 40)
+    f:SetFrameStrata("TOOLTIP")
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+        tile = true, tileSize = 8, edgeSize = 12,
+        insets = { left = 3, right = 3, top = 3, bottom = 3 },
+    })
+    f:SetBackdropColor(0.08, 0.06, 0.04, 0.98)
+    f:SetBackdropBorderColor(0.72, 0.58, 0.24, 0.95)
+    f.rows = {}
+    for i = 1, PROF_MENU_MAX do
+        local row = CreateFrame("Button", nil, f)
+        row:SetSize(FILTER_WIDTH - 52, PROF_MENU_ROW)
+        row:SetPoint("TOPLEFT", f, "TOPLEFT", 6, -6 - (i - 1) * PROF_MENU_ROW)
+        local hl = row:CreateTexture(nil, "HIGHLIGHT")
+        hl:SetAllPoints(row)
+        hl:SetColorTexture(0.85, 0.68, 0.22, 0.22)
+        local fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("LEFT", row, "LEFT", 4, 0)
+        fs:SetJustifyH("LEFT")
+        row.text = fs
+        row:Hide()
+        f.rows[i] = row
+    end
+    f:Hide()
+    self.profMenu = f
+    return f
+end
+
+function UI:ApplyProfessionFilter(kind, value)
+    if not ZoneClearerDB then return end
+    value = value or "mine"
+    if kind == "trainers" then
+        ZoneClearerDB.trainersProfession = value
+        ZoneClearerDB.trainersMyProfOnly = (value == "mine")
+    else
+        ZoneClearerDB.recipesProfession = value
+        ZoneClearerDB.recipesMyProfOnly = (value == "mine")
+    end
+    if self.profMenu then self.profMenu:Hide() end
+    if ZC.Refresh then ZC:Refresh() end
+end
+
+function UI:ToggleProfessionMenu(anchor, kind)
+    local menu = self:CreateProfessionMenu()
+    if menu:IsShown() and menu.kind == kind then
+        menu:Hide()
+        return
+    end
+    local choices = SortedProfessionChoices(kind)
+    local current = ProfessionFilterValue(kind)
+    local shown = math.min(#choices, PROF_MENU_MAX)
+    for i = 1, PROF_MENU_MAX do
+        local row = menu.rows[i]
+        local choice = choices[i]
+        if choice then
+            local mark = (choice.value == current) and "|cFFFFD100> |r" or "  "
+            local learned = choice.learned and "  |cFFFFD100(learned)|r" or ""
+            row.text:SetText(mark .. choice.label .. learned)
+            if row.text.SetTextColor then
+                if choice.learned then row.text:SetTextColor(1, 0.82, 0) else row.text:SetTextColor(1, 1, 1) end
+            end
+            row:SetScript("OnClick", function()
+                UI:ApplyProfessionFilter(kind, choice.value)
+            end)
+            row:Show()
+        else
+            row:Hide()
+        end
+    end
+    menu.kind = kind
+    menu:SetHeight(12 + shown * PROF_MENU_ROW)
+    menu:ClearAllPoints()
+    menu:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
+    menu:Show()
+end
+
 function UI:CreateFiltersPanel()
     if self.filtersFrame then return self.filtersFrame end
     if not self.tracker then return nil end
 
     local f = CreateFrame("Frame", "ZoneClearerFiltersFrame", UIParent, "BackdropTemplate")
-    f:SetSize(FILTER_WIDTH, 680)
+    f:SetSize(FILTER_WIDTH, 724)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -1192,6 +1413,11 @@ function UI:CreateFiltersPanel()
     local y = -36
     local _, ny = FilterSectionLabel(f, "Quests", y)
     y = ny
+    self.fQuests = CreateCompactCheck(f, "Quests", "Include zone quests in the route, arrow, trail, and Next Stops.", function(v)
+        if ZC.SetCategoryOn then ZC:SetCategoryOn("quests", v) else ZoneClearerDB.includeQuests = v; ZC:Refresh() end
+    end)
+    self.fQuests:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
     self.fGray = CreateCompactCheck(f, "Low-Level / Gray", "Include low-level (gray) quests for 100% zone completion.", function(v)
         ZoneClearerDB.includeGray = v; ZC:Refresh()
     end)
@@ -1216,12 +1442,12 @@ function UI:CreateFiltersPanel()
 
     _, y = FilterSectionLabel(f, "Collectibles", y)
     self.fSecrets = CreateCompactCheck(f, "Books & Secrets", "Include WoW: Forever library books and zone secrets in the route.", function(v)
-        ZoneClearerDB.includeSecrets = v; ZC:Refresh()
+        if ZC.SetCategoryOn then ZC:SetCategoryOn("secrets", v) else ZoneClearerDB.includeSecrets = v; ZC:Refresh() end
     end)
     self.fSecrets:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
     y = y - 22
     self.fRecipes = CreateCompactCheck(f, "Zone-Unique Recipes", "Track vendor, drop, and quest-reward recipes unique to this zone.", function(v)
-        ZoneClearerDB.includeRecipes = v; ZC:Refresh()
+        if ZC.SetCategoryOn then ZC:SetCategoryOn("recipes", v) else ZoneClearerDB.includeRecipes = v; ZC:Refresh() end
     end)
     self.fRecipes:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
     y = y - 22
@@ -1240,13 +1466,10 @@ function UI:CreateFiltersPanel()
     end)
     self.fRecipesQuests:SetPoint("TOPLEFT", f, "TOPLEFT", 28, y)
     y = y - 22
-    self.fRecipesProf = CreateCompactCheck(f, "My Professions Only", "Show only recipes for professions this character has learned. Turn off to list every profession.", function(v)
-        ZoneClearerDB.recipesMyProfOnly = v; ZC:Refresh()
-    end)
-    self.fRecipesProf:SetPoint("TOPLEFT", f, "TOPLEFT", 28, y)
+    self.fRecipesProf = self:CreateProfessionSelect(f, "recipes", y)
     y = y - 22
     self.fPets = CreateCompactCheck(f, "Companions / Pets", "Track zone-unique vendor, drop, and quest companion pets.", function(v)
-        ZoneClearerDB.includePets = v; ZC:Refresh()
+        if ZC.SetCategoryOn then ZC:SetCategoryOn("pets", v) else ZoneClearerDB.includePets = v; ZC:Refresh() end
     end)
     self.fPets:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
     y = y - 22
@@ -1266,14 +1489,11 @@ function UI:CreateFiltersPanel()
     self.fPetsQuests:SetPoint("TOPLEFT", f, "TOPLEFT", 28, y)
     y = y - 22
     self.fTrainers = CreateCompactCheck(f, "Profession Trainers", "Route to expert, artisan, master, and specialization trainers. Off by default so questing stays uncluttered. The Trainers checklist tab always lists them.", function(v)
-        ZoneClearerDB.includeTrainers = v; ZC:Refresh()
+        if ZC.SetCategoryOn then ZC:SetCategoryOn("trainers", v) else ZoneClearerDB.includeTrainers = v; ZC:Refresh() end
     end)
     self.fTrainers:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
     y = y - 22
-    self.fTrainersProf = CreateCompactCheck(f, "My Professions Only", "Show trainers for professions this character has learned.", function(v)
-        ZoneClearerDB.trainersMyProfOnly = v; ZC:Refresh()
-    end)
-    self.fTrainersProf:SetPoint("TOPLEFT", f, "TOPLEFT", 28, y)
+    self.fTrainersProf = self:CreateProfessionSelect(f, "trainers", y)
     y = y - 26
     y = FilterDivider(f, y)
 
@@ -1300,6 +1520,7 @@ function UI:CreateFiltersPanel()
 
     f:SetScript("OnHide", function()
         if UI.filtersBtn then UI.filtersBtn:SetText("Filters") end
+        if UI.profMenu then UI.profMenu:Hide() end
     end)
     f:Hide()
     self.filtersFrame = f
@@ -1342,6 +1563,7 @@ function UI:SyncFiltersPanel()
     local function set(cb, val)
         if cb and cb.SetChecked then cb:SetChecked(val and true or false) end
     end
+    set(self.fQuests, ZoneClearerDB.includeQuests ~= false)
     set(self.fGray, ZoneClearerDB.includeGray)
     set(self.fGroup, ZoneClearerDB.includeGroup)
     set(self.fNoBread, ZoneClearerDB.noBreadcrumbs)
@@ -1351,13 +1573,17 @@ function UI:SyncFiltersPanel()
     set(self.fRecipesVendor, ZoneClearerDB.recipesVendor ~= false)
     set(self.fRecipesDrops, ZoneClearerDB.recipesDrops ~= false)
     set(self.fRecipesQuests, ZoneClearerDB.recipesQuests ~= false)
-    set(self.fRecipesProf, ZoneClearerDB.recipesMyProfOnly ~= false)
     set(self.fPets, ZoneClearerDB.includePets ~= false)
     set(self.fPetsVendor, ZoneClearerDB.petsVendor ~= false)
     set(self.fPetsDrops, ZoneClearerDB.petsDrops ~= false)
     set(self.fPetsQuests, ZoneClearerDB.petsQuests ~= false)
     set(self.fTrainers, ZoneClearerDB.includeTrainers == true)
-    set(self.fTrainersProf, ZoneClearerDB.trainersMyProfOnly ~= false)
+    if self.fRecipesProf and self.fRecipesProf.SetText then
+        self.fRecipesProf:SetText("Profession: " .. ProfessionFilterLabel(ProfessionFilterValue("recipes")))
+    end
+    if self.fTrainersProf and self.fTrainersProf.SetText then
+        self.fTrainersProf:SetText("Profession: " .. ProfessionFilterLabel(ProfessionFilterValue("trainers")))
+    end
     set(self.fTrail, ZoneClearerDB.showTrail ~= false)
     set(self.fFlights, ZoneClearerDB.includeFlights ~= false)
     set(self.fSync, ZoneClearerDB.syncGroup == true)
@@ -1369,6 +1595,11 @@ function UI:SyncFiltersPanel()
             if on then cb.label:SetTextColor(1, 1, 1) else cb.label:SetTextColor(0.55, 0.55, 0.55) end
         end
     end
+    local questsOn = ZoneClearerDB.includeQuests ~= false
+    enable(self.fGray, questsOn)
+    enable(self.fGroup, questsOn)
+    enable(self.fNoBread, questsOn)
+    enable(self.fDungeons, questsOn)
     enable(self.fRecipesVendor, recipesOn)
     enable(self.fRecipesDrops, recipesOn)
     enable(self.fRecipesQuests, recipesOn)
@@ -1666,9 +1897,15 @@ function UI:PopulateChecklist(scan)
             }
         end
     elseif self.clTab == "RECIPES" then
-        local profNote = (ZoneClearerDB and ZoneClearerDB.recipesMyProfOnly ~= false)
-            and "Showing recipes for your professions. Toggle My Professions Only in Filters to list every profession."
-            or "Showing all professions."
+        local recipeProf = ProfessionFilterValue("recipes")
+        local profNote
+        if recipeProf == "all" then
+            profNote = "Showing all professions."
+        elseif recipeProf == "mine" then
+            profNote = "Showing recipes for your professions. Change the Profession filter in Filters to list another set."
+        else
+            profNote = "Showing " .. recipeProf .. " recipes. Change the Profession filter in Filters to list another set."
+        end
         items[#items + 1] = { text = "|cFFAAAAAA" .. profNote .. "|r", right = "" }
         for i = 1, #(scan.recipesList or {}) do
             local r = scan.recipesList[i]
@@ -1711,9 +1948,15 @@ function UI:PopulateChecklist(scan)
             }
         end
     elseif self.clTab == "TRAINERS" then
-        local profNote = (ZoneClearerDB and ZoneClearerDB.trainersMyProfOnly ~= false)
-            and "Showing trainers for your professions. Toggle My Professions Only in Filters to list every profession."
-            or "Showing all professions."
+        local trainerProf = ProfessionFilterValue("trainers")
+        local profNote
+        if trainerProf == "all" then
+            profNote = "Showing all professions."
+        elseif trainerProf == "mine" then
+            profNote = "Showing trainers for your professions. Change the Profession filter in Filters to list another set."
+        else
+            profNote = "Showing " .. trainerProf .. " trainers. Change the Profession filter in Filters to list another set."
+        end
         items[#items + 1] = { text = "|cFFAAAAAA" .. profNote .. "|r", right = "" }
         for i = 1, #(scan.trainersList or {}) do
             local r = scan.trainersList[i]
@@ -1965,14 +2208,16 @@ function UI:BuildDiagnosticsText()
     local scanned = ZC.Flights and ZC.Flights:HasScanned()
     add("Flight master sync: " .. (scanned and "scanned" or "not scanned (open a flight master)"))
     add("Flight Points routing: " .. ((ZoneClearerDB and ZoneClearerDB.includeFlights ~= false) and "on" or "off"))
+    add("Quests routing: " .. ((ZoneClearerDB and ZoneClearerDB.includeQuests ~= false) and "on" or "off"))
     add("Zone-Unique Recipes: " .. ((ZoneClearerDB and ZoneClearerDB.includeRecipes ~= false) and "on" or "off"))
     add("Companions / Pets: " .. ((ZoneClearerDB and ZoneClearerDB.includePets ~= false) and "on" or "off"))
     add("Profession Trainers routing: " .. ((ZoneClearerDB and ZoneClearerDB.includeTrainers == true) and "on" or "off"))
-    add(string.format("Recipe sources: vendor %s, drops %s, quests %s, my professions %s",
+    add(string.format("Recipe sources: vendor %s, drops %s, quests %s, profession %s",
         (ZoneClearerDB and ZoneClearerDB.recipesVendor ~= false) and "on" or "off",
         (ZoneClearerDB and ZoneClearerDB.recipesDrops ~= false) and "on" or "off",
         (ZoneClearerDB and ZoneClearerDB.recipesQuests ~= false) and "on" or "off",
-        (ZoneClearerDB and ZoneClearerDB.recipesMyProfOnly ~= false) and "on" or "off"))
+        ProfessionFilterLabel(ProfessionFilterValue("recipes"))))
+    add("Trainer profession: " .. ProfessionFilterLabel(ProfessionFilterValue("trainers")))
     if ZC.RecipesData then
         local profs = {}
         for name in pairs(ZC.RecipesData.PROFESSIONS) do

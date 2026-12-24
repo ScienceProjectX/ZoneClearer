@@ -374,8 +374,20 @@ function RecipesData:PlayerHasProfession(profession)
     return rank > 0
 end
 
-function RecipesData:ProfessionOK(entry, myProfOnly)
-    if not myProfOnly then return true end
+function RecipesData:NormalizeProfessionFilter(filter)
+    if filter == nil or filter == true or filter == "mine" then return "mine" end
+    if filter == false or filter == "all" then return "all" end
+    if type(filter) == "string" and self.PROFESSIONS[filter] then return filter end
+    return "mine"
+end
+
+function RecipesData:ProfessionOK(entry, filter)
+    if not entry then return false end
+    filter = self:NormalizeProfessionFilter(filter)
+    if filter == "all" then return true end
+    if filter ~= "mine" then
+        return entry.profession == filter
+    end
     local has = self:PlayerHasProfession(entry.profession)
     if has == nil then return true end
     return has
@@ -557,7 +569,9 @@ function RecipesData:CountForZone(mapID, faction, opts)
     local total, known, unknown = 0, 0, 0
     for i = 1, #entries do
         local e = entries[i]
-        if self:SourceOK(e, opts) and self:ProfessionOK(e, opts.recipesMyProfOnly ~= false) then
+        local profFilter = opts.recipesProfession
+        if profFilter == nil then profFilter = opts.recipesMyProfOnly ~= false end
+        if self:SourceOK(e, opts) and self:ProfessionOK(e, profFilter) then
             total = total + 1
             if self:IsKnown(e) then known = known + 1 else unknown = unknown + 1 end
         end

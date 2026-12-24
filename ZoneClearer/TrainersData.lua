@@ -197,8 +197,20 @@ function TrainersData:FactionOK(entry, faction)
     return fac == faction
 end
 
-function TrainersData:ProfessionOK(entry, myProfOnly)
-    if not myProfOnly then return true end
+function TrainersData:NormalizeProfessionFilter(filter)
+    if filter == nil or filter == true or filter == "mine" then return "mine" end
+    if filter == false or filter == "all" then return "all" end
+    if type(filter) == "string" and self.PROFESSIONS[filter] then return filter end
+    return "mine"
+end
+
+function TrainersData:ProfessionOK(entry, filter)
+    if not entry then return false end
+    filter = self:NormalizeProfessionFilter(filter)
+    if filter == "all" then return true end
+    if filter ~= "mine" then
+        return entry.profession == filter
+    end
     local has = self:PlayerHasProfession(entry.profession)
     if has == nil then return true end
     return has
@@ -245,7 +257,9 @@ function TrainersData:CountForZone(mapID, faction, opts)
     local total, done = 0, 0
     for i = 1, #entries do
         local e = entries[i]
-        if self:ProfessionOK(e, opts.trainersMyProfOnly ~= false) then
+        local profFilter = opts.trainersProfession
+        if profFilter == nil then profFilter = opts.trainersMyProfOnly ~= false end
+        if self:ProfessionOK(e, profFilter) then
             total = total + 1
             if self:IsComplete(e) then done = done + 1 end
         end
