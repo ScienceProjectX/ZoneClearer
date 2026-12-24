@@ -2,3 +2,7 @@
 Thumbs.db
 *.bak
 dist/
+
+# Fetched at package/release time from Shortest Path Forever. Do not commit.
+ZoneClearer/Nav/
+ZoneClearer/Data/

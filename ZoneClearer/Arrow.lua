@@ -500,7 +500,8 @@ function Arrow:UpdateNavigation()
         return
     end
     self:SetAreaPulse(false)
-    local dist = ZC.Router:DistanceYards(curMap, px, py, stop.x, stop.y)
+    local dist = (ZC.Router.WalkYards and ZC.Router:WalkYards(curMap, px, py, stop.routeX or stop.x, stop.routeY or stop.y))
+        or ZC.Router:DistanceYards(curMap, px, py, stop.x, stop.y)
     local facing = GetPlayerFacing and GetPlayerFacing() or 0
     local dx = (stop.x - px)
     local dy = (stop.y - py)

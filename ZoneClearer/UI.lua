@@ -10,7 +10,7 @@ local MAX_OUTBOUND_ROWS = 3
 local UI_LAYOUT = {
     WIDTH = 320,
     MARGIN = 14,
-    TOP_TO_STOPS = 198,    -- top edge -> first stop row (includes 3rd checkbox row)
+    TOP_TO_STOPS = 218,    -- top edge -> first stop row (includes trail checkbox row)
     STOP_ROW = 24,         -- 22px row + 2px gap
     HINT_ROW = 18,
     OUTBOUND_HEAD = 22,
@@ -251,11 +251,20 @@ function UI:CreateTracker()
     -- Constrain flight label to the tracker's inner right edge so it can never overflow
     self.flightText:SetPoint("RIGHT", f, "RIGHT", -14, 0)
 
+    -- v1.8.0 World Map / Minimap breadcrumb trail toggle (on by default)
+    self.cbTrail = CreateCompactCheck(f, "Map Trail", "Draw a dotted walking trail on the World Map and Minimap to the current stop. Also: /zc trail", function(v)
+        ZoneClearerDB.showTrail = v and true or false
+        if ZC.Trail then
+            if v then ZC.Trail:Refresh() else ZC.Trail:HideWorld(); ZC.Trail:HideMinimap() end
+        end
+    end)
+    self.cbTrail:SetPoint("TOPLEFT", self.cbSync, "BOTTOMLEFT", 0, 2)
+
     -- Divider line
 
     -- v1.2.0 party sync status line (shown only while Sync Group is on)
     local partyStatus = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    partyStatus:SetPoint("TOPLEFT", self.cbSync, "BOTTOMLEFT", 2, -3)
+    partyStatus:SetPoint("TOPLEFT", self.cbTrail or self.cbSync, "BOTTOMLEFT", 2, -3)
     partyStatus:SetPoint("RIGHT", f, "RIGHT", -14, 0)
     partyStatus:SetJustifyH("LEFT")
     partyStatus:SetWordWrap(false)
@@ -268,7 +277,7 @@ function UI:CreateTracker()
     local shareBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     shareBtn:SetSize(72, 18)
     shareBtn:SetPoint("RIGHT", f, "RIGHT", -12, 0)
-    shareBtn:SetPoint("TOP", self.cbSync, "BOTTOM", 0, -1)
+    shareBtn:SetPoint("TOP", self.cbTrail or self.cbSync, "BOTTOM", 0, -1)
     shareBtn:SetText("Share (0)")
     shareBtn:SetScript("OnClick", function()
         if ZC.Sync and ZC.Sync.ShareMissingQuests then
@@ -644,7 +653,7 @@ function UI:AnchorDivider()
     if self.partyStatusShown and self.partyStatus then
         self.div1:SetPoint("TOPLEFT", self.partyStatus, "BOTTOMLEFT", 0, -3)
     else
-        self.div1:SetPoint("TOPLEFT", self.cbSync, "BOTTOMLEFT", 2, -4)
+        self.div1:SetPoint("TOPLEFT", self.cbTrail or self.cbSync, "BOTTOMLEFT", 2, -4)
     end
     self.div1:SetPoint("RIGHT", self.tracker or self.div1:GetParent(), "RIGHT", -14, 0)
 end
@@ -666,7 +675,7 @@ function UI:UpdateShareButton(statusText)
     -- Anchor the status text to the tracker only, never to the Share button
     -- (the button is positioned from the checkbox, so anchoring both ways is circular).
     self.partyStatus:ClearAllPoints()
-    self.partyStatus:SetPoint("TOPLEFT", self.cbSync, "BOTTOMLEFT", 2, -3)
+    self.partyStatus:SetPoint("TOPLEFT", self.cbTrail or self.cbSync, "BOTTOMLEFT", 2, -3)
     self.partyStatus:SetPoint("RIGHT", self.tracker, "RIGHT", rightInset, 0)
     if not show then return end
     local n = 0
@@ -774,7 +783,7 @@ end
 function UI:CollapsibleWidgets()
     local list = { self.zoneText, self.zoneBtn, self.hereBtn, self.listBtn, self.arrowBtn,
         self.cbSecrets, self.cbGray, self.cbGroup, self.cbNoBread, self.cbFlights, self.flightText,
-        self.cbSync, self.cbDungeons, self.partyStatus, self.shareBtn, self.div1, self.routeHeader, self.flightHintText,
+        self.cbSync, self.cbDungeons, self.cbTrail, self.partyStatus, self.shareBtn, self.div1, self.routeHeader, self.flightHintText,
         self.outboundDiv, self.outboundHeader, self.footerDiv, self.refreshBtn, self.restoreBtn, self.clearedPanel }
     for i = 1, #(self.stopRows or {}) do list[#list + 1] = self.stopRows[i] end
     for i = 1, #(self.outboundRows or {}) do list[#list + 1] = self.outboundRows[i] end
@@ -787,7 +796,7 @@ end
 function UI:ExpandedPermanentWidgets()
     return { self.zoneText, self.zoneBtn, self.hereBtn, self.listBtn, self.arrowBtn,
         self.cbSecrets, self.cbGray, self.cbGroup, self.cbNoBread, self.cbFlights, self.flightText,
-        self.cbSync, self.cbDungeons, self.div1, self.routeHeader,
+        self.cbSync, self.cbDungeons, self.cbTrail, self.div1, self.routeHeader,
         self.footerDiv, self.refreshBtn, self.restoreBtn }
 end
 
@@ -897,6 +906,7 @@ function UI:UpdateTracker(scan, route, deferredPickups)
     self.cbGray:SetChecked(ZoneClearerDB.includeGray)
     self.cbGroup:SetChecked(ZoneClearerDB.includeGroup)
     if self.cbDungeons then self.cbDungeons:SetChecked(ZoneClearerDB.includeDungeons == true) end
+    if self.cbTrail then self.cbTrail:SetChecked(ZoneClearerDB.showTrail ~= false) end
     self.cbNoBread:SetChecked(ZoneClearerDB.noBreadcrumbs)
 
     if not scan.dbReady then
@@ -1499,6 +1509,9 @@ function UI:BuildDiagnosticsText()
         add("Party status: " .. tostring(scan.partyStatus):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
     end
     add("QuestieDB: " .. (QD:IsQuestieDBReady() and "ready" or "NOT ready"))
+    add("Map trail: " .. ((ZoneClearerDB and ZoneClearerDB.showTrail ~= false) and "on" or "off"))
+    add("Nav data: " .. ((ZC.Pathfinder and ZC.Pathfinder.HasNavData and ZC.Pathfinder:HasNavData()) and "loaded" or "not installed (straight-line fallback)"))
+    add("Credits: Shortest Path Forever (cjber) nav/road data; QuestieDB quest data")
     add("")
     add("Recent log:")
     local log = ZC.debugLog or {}

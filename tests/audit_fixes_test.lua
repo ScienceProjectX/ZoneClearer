@@ -27,8 +27,10 @@ do
     local files = {
         "ZoneClearer/SecretsData.lua",
         "ZoneClearer/QuestData.lua",
+        "ZoneClearer/Pathfinder.lua",
         "ZoneClearer/Router.lua",
         "ZoneClearer/Arrow.lua",
+        "ZoneClearer/Trail.lua",
         "ZoneClearer/UI.lua",
         "ZoneClearer/Core.lua",
     }
@@ -300,8 +302,10 @@ ItemDB = {
 local ZC = {}
 assert(loadfile("ZoneClearer/SecretsData.lua"))("ZoneClearer", ZC)
 assert(loadfile("ZoneClearer/QuestData.lua"))("ZoneClearer", ZC)
+assert(loadfile("ZoneClearer/Pathfinder.lua"))("ZoneClearer", ZC)
 assert(loadfile("ZoneClearer/Router.lua"))("ZoneClearer", ZC)
 assert(loadfile("ZoneClearer/Arrow.lua"))("ZoneClearer", ZC)
+assert(loadfile("ZoneClearer/Trail.lua"))("ZoneClearer", ZC)
 assert(loadfile("ZoneClearer/UI.lua"))("ZoneClearer", ZC)
 assert(loadfile("ZoneClearer/Core.lua"))("ZoneClearer", ZC)
 

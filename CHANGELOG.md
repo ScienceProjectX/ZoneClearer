@@ -2,6 +2,15 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.8.0
+- Walking routes now follow real terrain. ZoneClearer uses Shortest Path Forever's WoW: Forever nav grids and road data to path around mountains, cliffs, rivers, and walls, prefer roads, and cache pairwise stop costs so route refreshes stay snappy.
+- Thank you to **cjber** and [Shortest Path Forever](https://github.com/cjber/shortest-path-forever) for the walkable terrain nav grids, road network data, and pathfinding foundation this release builds on. Thank you also to [QuestieDB](https://github.com/Questie/QuestieDB) for the quest database ZoneClearer depends on.
+- The route solver now combines nearest-neighbor construction with 2-opt and single-stop relocation, keeps pickup → objective → turn-in order, uses intra-zone flights when they beat walking, and enters multi-spawn objectives at the cheapest walkable spawn.
+- World Map and Minimap dotted breadcrumb trails follow the smoothed walking path to the current stop. Toggle them with the Map Trail checkbox or `/zc trail`. Trails hide in instances, with no active stop, and while you are already in the objective area.
+- The arrow and flight-hint distances show walking yards when a nav path is available, and fall back to straight-line yards when nav data is missing.
+- Release zips fetch and bundle Shortest Path Forever nav/road data at package time. Local git checkouts stay small and still load, using straight-line fallback until those files are present.
+- ZoneClearer is now GPL-3.0-or-later. `/zc help` lists commands and credits Shortest Path Forever.
+
 ## v1.7.24
 - Looting a Library Book no longer marks it completed while it is still in your bags. Carried books stay marked `(in bags)`, add an outbound turn-in stop to Garion Wendell in Stormwind City or Owen Thadd in Undercity, and route directly to the Librarian as a local stop once you enter your capital.
 - Stormwind City and Undercity no longer list the faction Librarian as an uncompletable `0/1` secret or play nearby-secret chimes when you are not carrying any books.

@@ -11,6 +11,10 @@ on:
       - "ZoneClearer/**"
       - "tests/**"
       - "CHANGELOG.md"
+      - "LICENSE"
+      - "CREDITS.md"
+      - "NOTICE"
+      - "THIRD_PARTY_LICENSES.md"
       - ".github/workflows/release.yml"
       - ".github/scripts/**"
   workflow_dispatch:
@@ -32,7 +36,7 @@ jobs:
       - name: Install Lua 5.1
         run: |
           sudo apt-get update
-          sudo apt-get install -y lua5.1
+          sudo apt-get install -y lua5.1 zip
 
       - name: Run test suite
         run: |
@@ -76,6 +80,16 @@ jobs:
           echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
           echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
           echo "Packaging ZoneClearer ${VERSION}"
+
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1 zip git
+
+      - name: Fetch Shortest Path Forever nav and road data
+        run: |
+          set -euo pipefail
+          bash .github/scripts/fetch-spf-nav.sh ZoneClearer
 
       - name: Build and verify release zips
         run: |
