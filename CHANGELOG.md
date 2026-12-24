@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.11.1
+- Toggled-off categories no longer stay on the tracker as dimmed `off` bars. The remaining progress bars pack together, and Party Sync, Next Stops, Outbound, and the footer move up with the shorter stack.
+- Left-click a visible bar to hide and disable that category. Turn it back on in Filters & Settings. Right-click still solos a category, and right-clicking the soloed bar restores the previous mix.
+- If every category is off, the tracker shows `No categories enabled — open Filters` in place of the bar stack.
+
 ## v1.11.0
 - The five tracker progress bars are route filters. Left-click toggles Quests, Books & Secrets, Recipes, Pets, or Trainers in the route. Right-click solos that category, left-click adds another category into the mix, and right-clicking the soloed bar restores the previous mix.
 - Off bars stay visible and readable, with a dimmed fill and an `off` cue, so a category can be turned back on from the tracker.

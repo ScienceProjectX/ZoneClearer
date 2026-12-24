@@ -35,7 +35,7 @@ ok(readme:find("https://github.com/cjber/shortest-path-forever", 1, true), "READ
 ok(readme:find("https://github.com/Questie/QuestieDB", 1, true), "README links QuestieDB")
 
 local toc = read("ZoneClearer/ZoneClearer.toc")
-ok(toc:find("## Version: 1.11.0", 1, true), "TOC version is 1.11.0")
+ok(toc:find("## Version: 1.11.1", 1, true), "TOC version is 1.11.1")
 ok(toc:find("RecipesData.lua", 1, true), "dev TOC loads RecipesData.lua")
 ok(toc:find("PetsData.lua", 1, true), "dev TOC loads PetsData.lua")
 ok(toc:find("TrainersData.lua", 1, true), "dev TOC loads TrainersData.lua")
@@ -56,6 +56,7 @@ ok(gitignore:find("ZoneClearer/Nav/", 1, true), "gitignore excludes fetched Nav 
 ok(gitignore:find("ZoneClearer/Data/", 1, true), "gitignore excludes fetched road data")
 
 local changelog = read("CHANGELOG.md")
+ok(changelog:find("## v1.11.1", 1, true), "CHANGELOG has a v1.11.1 section")
 ok(changelog:find("## v1.11.0", 1, true), "CHANGELOG has a v1.11.0 section")
 ok(changelog:find("## v1.10.0", 1, true), "CHANGELOG has a v1.10.0 section")
 ok(changelog:find("## v1.9.0", 1, true), "CHANGELOG has a v1.9.0 section")

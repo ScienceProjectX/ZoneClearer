@@ -121,7 +121,7 @@ function ZC:ApplyCategoryMix(mix)
     end
 end
 
--- Left-click a progress bar: toggle that category in the route mix.
+-- Left-click a visible progress bar: hide / disable that category. Re-enable it in Filters.
 function ZC:ToggleCategory(cat)
     self:SetCategoryOn(cat, not self:IsCategoryOn(cat), { keepSolo = true })
 end

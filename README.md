@@ -15,7 +15,7 @@ ZoneClearer picks a zone and builds a walking route through everything you haven
 - **Library Books & Secrets**: 40 library books and 8 secrets are tracked automatically and added to the route (can be toggled).
 - **Zone-unique recipes, companions, and profession trainers**: vendor, drop, and quest recipes and pets, plus expert, artisan, master, and specialization trainers. Pets route when enabled. Trainer routing is off until Profession Trainers is turned on in Filters; the Trainers checklist tab always lists them.
 - **Zone-Unique Recipes**: vendor, drop, and quest-reward profession recipes unique to a zone are tracked, filtered by faction and learned professions, and added to the route. Open a profession window once so ZoneClearer can cache recipes that are not visible through spell checks alone.
-- **Filters panel**: quest, collectible, navigation, and party toggles live in a pop-out panel beside the tracker (`Filters` button or `/zc filters`). Left-click a progress bar to toggle that category in the route; right-click to solo it. Recipes and trainers can be limited to My Professions, All Professions, or one profession.
+- **Filters panel**: quest, collectible, navigation, and party toggles live in a pop-out panel beside the tracker (`Filters` button or `/zc filters`). The tracker only shows progress bars for categories that are on. Left-click a bar to hide and disable that category, then turn it back on in Filters; right-click to solo it. Recipes and trainers can be limited to My Professions, All Professions, or one profession.
 - **Flight Master sync & flight-point routing**: open any flight master once so ZoneClearer can read your unlocked flight paths, then it routes you to the ones you're missing.
 - **Outbound / Leaving Zone list**: turn-ins and breadcrumbs that lead out of the zone are kept in their own section with destination tags.
 - **Quest log awareness**: shows `Log: X/Y` and never schedules a pickup when your quest log is full.
@@ -26,7 +26,7 @@ ZoneClearer picks a zone and builds a walking route through everything you haven
 - **Click-to-focus**: left-click a Next Stops row to pin the arrow to that stop (click again to unpin); right-click still skips.
 - **Nearby book/secret notice**: a chat notice and soft chime when you come within 60 yards of an uncollected library book or secret, with a cooldown so it does not spam.
 - **Zone Cleared suggestions**: when a zone is cleared, the tracker suggests up to 4 next zones for your level; click one to switch.
-- **Collapse to bar**: a `-` / `+` button beside the close button collapses the tracker to its title and progress bars. The bars stay clickable while collapsed.
+- **Collapse to bar**: a `-` / `+` button beside the close button collapses the tracker to its title and the progress bars for categories that are on. The bars stay clickable while collapsed.
 - **Instance-aware waypoint arrow**: the arrow hides automatically inside instances and comes back when you step outside.
 - **Classic-styled UI** with a slim tracker, a zone checklist (Quests, Secrets, Recipes, Flights, Outbound), and a `/zc bug` diagnostics snapshot.
 
