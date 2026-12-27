@@ -33,6 +33,8 @@ local DEFAULTS = {
     trainersMyProfOnly = true,
     knownTrainers = {},
     flightNodes = { names = {}, npcs = {}, keys = {}, scanned = false },
+    suppressedQuests = {},
+    suppressedLog = {},
 }
 
 local function DeepCopyTable(src)
@@ -67,6 +69,8 @@ function ZC:MigrateSavedVariables()
         db.trainersProfession = (db.trainersMyProfOnly == false) and "all" or "mine"
     end
     if type(db.bankItems) ~= "table" then db.bankItems = {} end
+    if type(db.suppressedQuests) ~= "table" then db.suppressedQuests = {} end
+    if type(db.suppressedLog) ~= "table" then db.suppressedLog = {} end
 end
 
 local CATEGORY_ORDER = { "quests", "secrets", "recipes", "pets", "trainers" }
@@ -160,7 +164,7 @@ function ZC:Print(msg)
 end
 
 function ZC:PrintHelp()
-    self:Print("Commands: /zc, /zc zone, /zc checklist, /zc flights, /zc recipes, /zc pets, /zc trainers, /zc filters, /zc arrow, /zc trail, /zc sync, /zc share, /zc minimap, /zc refresh, /zc reset, /zc bug")
+    self:Print("Commands: /zc, /zc zone, /zc checklist, /zc flights, /zc recipes, /zc pets, /zc trainers, /zc filters, /zc arrow, /zc trail, /zc sync, /zc share, /zc minimap, /zc refresh, /zc reset, /zc bug, /zc suppressed, /zc unsuppress")
     self:Print("Thank you to |cFFFFE8A3cjber|r and |cFFFFE8A3Shortest Path Forever|r for the WoW: Forever walkable terrain nav grids, road network data, and pathfinding foundation.")
     self:Print("Quest data comes from |cFFFFE8A3QuestieDB|r. Type |cFFFFE8A3/zc trail|r to show or hide World Map and Minimap breadcrumbs.")
 end
@@ -242,8 +246,27 @@ end
 
 function ZC:RestoreSkipped()
     ZoneClearerDB.ignoredStops = {}
-    self:Print("Restored all skipped stops.")
+    if self.QuestData and self.QuestData.ClearAllSuppressions then
+        self.QuestData:ClearAllSuppressions()
+    end
+    self:Print("Restored all skipped stops and auto-suppressed quests.")
     self:Refresh()
+end
+
+function ZC:PrintSuppressedQuests()
+    local suppressed = ZoneClearerDB and ZoneClearerDB.suppressedQuests or {}
+    local n = 0
+    for qid, rec in pairs(suppressed) do
+        n = n + 1
+        local name = (type(rec) == "table" and rec.name) or ("Quest #" .. tostring(qid))
+        local reason = (type(rec) == "table" and rec.reason) or "unavailable"
+        self:Print(string.format("Suppressed %s (%s): %s", tostring(name), tostring(qid), tostring(reason)))
+    end
+    if n == 0 then
+        self:Print("No auto-suppressed quests.")
+    else
+        self:Print("Clear them with /zc unsuppress or Restore Skipped.")
+    end
 end
 
 function ZC:ToggleRecipeKnown(entry)
@@ -536,6 +559,9 @@ pcall(eventFrame.RegisterEvent, eventFrame, "TRADE_SKILL_DATA_SOURCE_CHANGED")
 pcall(eventFrame.RegisterEvent, eventFrame, "SKILL_LINES_CHANGED")
 pcall(eventFrame.RegisterEvent, eventFrame, "LEARNED_SPELL_IN_TAB")
 pcall(eventFrame.RegisterEvent, eventFrame, "CHAT_MSG_SKILL")
+pcall(eventFrame.RegisterEvent, eventFrame, "GOSSIP_SHOW")
+pcall(eventFrame.RegisterEvent, eventFrame, "QUEST_GREETING")
+pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_LEVEL_UP")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     if event == "ADDON_LOADED" and arg1 == addonName then
@@ -636,7 +662,23 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if event == "QUEST_TURNED_IN" and ZC.QuestData and ZC.QuestData.NoteTurnIn then
             pcall(ZC.QuestData.NoteTurnIn, ZC.QuestData, arg1)
         end
+        if ZC.QuestData and ZC.QuestData.ClearTemporarySuppressions then
+            ZC.QuestData:ClearTemporarySuppressions()
+        end
         ZC:QuestStateChanged(event)
+    elseif event == "PLAYER_LEVEL_UP" then
+        if ZC.QuestData and ZC.QuestData.ClearTemporarySuppressions then
+            ZC.QuestData:ClearTemporarySuppressions()
+        end
+        ScheduleRefresh(0.2)
+    elseif event == "GOSSIP_SHOW" or event == "QUEST_GREETING" then
+        local source = (event == "GOSSIP_SHOW") and "gossip" or "greeting"
+        if ZC.QuestData and ZC.QuestData.VerifyNpcQuestOffers then
+            local ok, n = pcall(ZC.QuestData.VerifyNpcQuestOffers, ZC.QuestData, source)
+            if ok and (tonumber(n) or 0) > 0 then
+                ScheduleRefresh(0.15)
+            end
+        end
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_MEMBERS_CHANGED" then
         ZC:Log(event)
         ZC:OnRosterUpdate()
@@ -784,6 +826,14 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         if ZC.Sync and ZC.Sync.ShareMissingQuests then ZC.Sync.ShareMissingQuests() end
     elseif cmd == "sync" then
         ZC:SetSyncGroup(not (ZoneClearerDB.syncGroup == true))
+    elseif cmd == "suppressed" or cmd == "unavailable" then
+        ZC:PrintSuppressedQuests()
+    elseif cmd == "unsuppress" or cmd == "restorequests" then
+        if ZC.QuestData and ZC.QuestData.ClearAllSuppressions then
+            ZC.QuestData:ClearAllSuppressions()
+        end
+        ZC:Print("Cleared auto-suppressed quests.")
+        ZC:Refresh()
     elseif cmd == "bug" or cmd == "diag" or cmd == "diagnostics" then
         ZC.UI:ShowDiagnostics()
     elseif cmd == "reset" then

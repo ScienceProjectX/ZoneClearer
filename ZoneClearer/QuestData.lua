@@ -1472,14 +1472,331 @@ function QuestData:GetRequiredClasses(questID)
     return reqClasses
 end
 
+-- QuestieDB stores quest facts. Hiding unobtainable quests is consumer policy, so
+-- ZoneClearer keeps its own entitlement list. Classic Era IDs are included only when
+-- they do not collide with a different Forever quest (78270 is Goblin Lockpicks here).
+QuestData.ACCOUNT_ENTITLEMENT_QUESTS = {
+    [60860] = true, -- Your Reward has Arrived! (Forever)
+    [91889] = true, -- Your Reward has Arrived! (Classic Era)
+    [60870] = true, -- A Special Gift / A Special Delivery (Forever, Landro)
+    [5805] = true,  -- Welcome! Northshire
+    [5841] = true,  -- Welcome! Coldridge
+    [5842] = true,  -- Welcome! Shadowglen
+    [5843] = true,  -- Welcome! Valley of Trials
+    [5844] = true,  -- Welcome! Camp Narache
+    [5847] = true,  -- Welcome! Deathknell
+    [92454] = true, -- Welcome! Thendal Grove
+    [96339] = true, -- Legacy Reward: Replica Ironforge Air Rifle
+    [96383] = true, -- Legacy Reward: Spectral Bear Cub
+}
+
+QuestData.CAPITAL_INNKEEPERS = {
+    [5111] = true, -- Firebrew, Ironforge
+    [6735] = true, -- Saelienne, Darnassus
+    [6740] = true, -- Allison, Stormwind
+    [6741] = true, -- Norman, Undercity
+    [6746] = true, -- Pala, Thunder Bluff
+    [6929] = true, -- Gryshka, Orgrimmar
+}
+
+-- Forever baked data still uses -284 for Children's Week. QuestieDB Forever corrections
+-- also use -284 (SPECIAL) for library books and the innkeeper Collector's Edition quests.
+QuestData.EVENT_SORTS = {
+    [-404] = true, [-402] = true, [-378] = true, [-376] = true, [-375] = true,
+    [-374] = true, [-370] = true, [-369] = true, [-366] = true, [-365] = true,
+    [-364] = true, [-284] = true, [-41] = true, [-22] = true, [-21] = true,
+}
+
+local function PlainValue(value)
+    if type(issecretvalue) == "function" then
+        local ok, secret = pcall(issecretvalue, value)
+        if ok and secret then return nil end
+    end
+    return value
+end
+
+function QuestData:IsPlaceholderQuestName(name)
+    if type(name) ~= "string" then return false end
+    if name:find("^%s*<NYI>") or name:find("^%s*<UNUSED>") or name:find("^%s*DND") then return true end
+    if name:find("^%s*UNUSED") or name:find("^%s*BETA%s") or name:find("^%s*FLAG%s") then return true end
+    if name:find("%[NOT USED%]") or name:find("DND FLAG") then return true end
+    return false
+end
+
+function QuestData:IsAccountEntitlementQuest(questID)
+    if not questID then return false end
+    if self.ACCOUNT_ENTITLEMENT_QUESTS[questID] then return true end
+    if not (_G.QuestDB and _G.QuestDB.Get) then return false end
+    local name = _G.QuestDB.Get(questID, "name")
+    if type(name) ~= "string" then return false end
+    if name:find("^Legacy Reward:") then return true end
+    if name == "Your Reward has Arrived!" or name == "A Special Gift" or name == "A Special Delivery" then
+        return true
+    end
+    if name == "Welcome!" then return true end
+    return self:IsSuspiciousInnkeeperPromo(questID)
+end
+
+-- Narrow safety net for uncategorized city-innkeeper promos such as 60860:
+-- requiredLevel 1, questLevel >= 50, and every NPC starter is a capital innkeeper.
+function QuestData:IsSuspiciousInnkeeperPromo(questID)
+    if not (_G.QuestDB and _G.QuestDB.Get) then return false end
+    local reqLevel = tonumber(_G.QuestDB.Get(questID, "requiredLevel")) or 0
+    local qLevel = tonumber(_G.QuestDB.Get(questID, "questLevel")) or 0
+    if reqLevel ~= 1 or qLevel < 50 then return false end
+    local startedBy = _G.QuestDB.Get(questID, "startedBy")
+    if type(startedBy) ~= "table" then return false end
+    local npcs = startedBy[1]
+    if type(npcs) ~= "table" or #npcs == 0 then return false end
+    if type(startedBy[2]) == "table" and #startedBy[2] > 0 then return false end
+    if type(startedBy[3]) == "table" and #startedBy[3] > 0 then return false end
+    for i = 1, #npcs do
+        if not self.CAPITAL_INNKEEPERS[npcs[i]] then return false end
+    end
+    return true
+end
+
+function QuestData:IsQuestieHiddenQuest(questID)
+    local hidden
+    if _G.QuestieCorrections and type(_G.QuestieCorrections.hiddenQuests) == "table" then
+        hidden = _G.QuestieCorrections.hiddenQuests[questID]
+    end
+    if hidden == nil and type(_G.Questie) == "table" and type(_G.Questie.hiddenQuests) == "table" then
+        hidden = _G.Questie.hiddenQuests[questID]
+    end
+    -- true hides the quest. "HIDE_ON_MAP" still leaves a doable quest visible to routing.
+    return hidden == true
+end
+
+function QuestData:IsInactiveEventQuest(questID)
+    local zos = _G.QuestDB and _G.QuestDB.Get and _G.QuestDB.Get(questID, "zoneOrSort")
+    local eventSort = type(zos) == "number" and self.EVENT_SORTS[zos] == true
+    local questieEvent = _G.QuestieEvent
+    if type(questieEvent) == "table" and type(questieEvent.IsEventQuest) == "function" then
+        local okQ, isEvent = pcall(questieEvent.IsEventQuest, questieEvent, questID)
+        if okQ and isEvent then
+            if type(questieEvent.IsEventActiveForQuest) == "function" then
+                local okA, active = pcall(questieEvent.IsEventActiveForQuest, questieEvent, questID)
+                if okA then return not active end
+            end
+            return true
+        end
+    end
+    return eventSort and not self:IsLibraryQuest(questID)
+end
+
+function QuestData:PlayerKnowsSpell(spellID)
+    spellID = math.abs(tonumber(spellID) or 0)
+    if spellID <= 0 then return nil end
+    if C_Spell and type(C_Spell.IsSpellKnown) == "function" then
+        local ok, known = pcall(C_Spell.IsSpellKnown, spellID)
+        if ok then return known and true or false end
+    end
+    if type(IsSpellKnown) == "function" then
+        local ok, known = pcall(IsSpellKnown, spellID)
+        if ok then return known and true or false end
+    end
+    return nil
+end
+
+function QuestData:IsQuestSuppressed(questID)
+    local db = _G.ZoneClearerDB
+    local rec = db and db.suppressedQuests and db.suppressedQuests[questID]
+    return rec ~= nil
+end
+
+function QuestData:SuppressQuest(questID, info)
+    questID = tonumber(questID)
+    if not questID or not _G.ZoneClearerDB then return false end
+    ZoneClearerDB.suppressedQuests = ZoneClearerDB.suppressedQuests or {}
+    ZoneClearerDB.suppressedLog = ZoneClearerDB.suppressedLog or {}
+    local rec = {
+        questID = questID,
+        name = info and info.name,
+        npcID = info and info.npcID,
+        reason = (info and info.reason) or "npc-not-offering",
+        level = info and info.level,
+        persistent = info and info.persistent and true or false,
+    }
+    ZoneClearerDB.suppressedQuests[questID] = rec
+    ZoneClearerDB.suppressedLog[#ZoneClearerDB.suppressedLog + 1] = rec
+    while #ZoneClearerDB.suppressedLog > 50 do
+        table.remove(ZoneClearerDB.suppressedLog, 1)
+    end
+    return true
+end
+
+function QuestData:ClearSuppression(questID)
+    if _G.ZoneClearerDB and ZoneClearerDB.suppressedQuests then
+        ZoneClearerDB.suppressedQuests[questID] = nil
+    end
+end
+
+function QuestData:ClearTemporarySuppressions()
+    local db = _G.ZoneClearerDB
+    if not db or type(db.suppressedQuests) ~= "table" then return 0 end
+    local cleared = 0
+    for qid, rec in pairs(db.suppressedQuests) do
+        if not (type(rec) == "table" and rec.persistent) then
+            db.suppressedQuests[qid] = nil
+            cleared = cleared + 1
+        end
+    end
+    return cleared
+end
+
+function QuestData:ClearAllSuppressions()
+    if _G.ZoneClearerDB then
+        ZoneClearerDB.suppressedQuests = {}
+    end
+end
+
+function QuestData:NpcIDFromGUID(guid)
+    guid = PlainValue(guid)
+    if type(guid) ~= "string" or guid == "" then return nil end
+    local unitType, npcID = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
+    if (unitType == "Creature" or unitType == "Vehicle") and npcID then
+        return tonumber(npcID)
+    end
+    return nil
+end
+
+function QuestData:QuestStartedByNpc(questID, npcID)
+    if not questID or not npcID or not (_G.QuestDB and _G.QuestDB.Get) then return false end
+    local startedBy = _G.QuestDB.Get(questID, "startedBy")
+    if type(startedBy) ~= "table" or type(startedBy[1]) ~= "table" then return false end
+    for i = 1, #startedBy[1] do
+        if startedBy[1][i] == npcID then return true end
+    end
+    return false
+end
+
+function QuestData:ReadOfferedQuestIDs(source)
+    local offered, sawID = {}, false
+    local function note(qid)
+        qid = tonumber(PlainValue(qid))
+        if qid and qid > 0 then
+            offered[qid] = true
+            sawID = true
+        end
+    end
+    if source == "gossip" then
+        if not (_G.C_GossipInfo and type(_G.C_GossipInfo.GetAvailableQuests) == "function") then
+            return nil, false
+        end
+        local ok, list = pcall(_G.C_GossipInfo.GetAvailableQuests)
+        if not ok or type(list) ~= "table" then return nil, false end
+        for i = 1, #list do
+            local info = list[i]
+            if type(info) == "table" then note(info.questID) end
+        end
+        -- An empty gossip quest list is a real observation: the NPC is offering none.
+        return offered, true
+    end
+    if source == "greeting" then
+        if type(_G.GetNumAvailableQuests) ~= "function" then return nil, false end
+        local okN, n = pcall(_G.GetNumAvailableQuests)
+        n = okN and tonumber(PlainValue(n)) or nil
+        if not n then return nil, false end
+        for i = 1, n do
+            local qid
+            if type(_G.GetAvailableQuestInfo) == "function" then
+                local okI, a, b, c = pcall(_G.GetAvailableQuestInfo, i)
+                if okI then
+                    qid = tonumber(PlainValue(c)) or tonumber(PlainValue(a)) or tonumber(PlainValue(b))
+                end
+            end
+            note(qid)
+        end
+        if n > 0 and not sawID then return nil, false end
+        return offered, true
+    end
+    return nil, false
+end
+
+-- Compare the interacted NPC's live offers with QuestieDB pickups. Returns the
+-- number of newly suppressed quests. Does nothing when the NPC, frame, or quest
+-- IDs cannot be read reliably, or when the quest log is full.
+function QuestData:VerifyNpcQuestOffers(source)
+    if source ~= "gossip" and source ~= "greeting" then return 0 end
+    if not self:IsQuestieDBReady() then return 0 end
+    local guid
+    if type(_G.UnitGUID) == "function" then
+        local ok, g = pcall(_G.UnitGUID, "npc")
+        if ok then guid = g end
+    end
+    local npcID = self:NpcIDFromGUID(guid)
+    if not npcID then return 0 end
+
+    local offered, loaded = self:ReadOfferedQuestIDs(source)
+    if not loaded or type(offered) ~= "table" then return 0 end
+
+    local activeLog = self:GetActiveQuestLog()
+    local slots = self:GetQuestLogSlotInfo(activeLog)
+    if slots and slots.current and slots.max and slots.current >= slots.max then
+        return 0
+    end
+
+    local starts = _G.NpcDB and _G.NpcDB.Get and _G.NpcDB.Get(npcID, "questStarts")
+    if type(starts) ~= "table" then return 0 end
+
+    local ctx = self:GetPlayerContext()
+    local opts = { includeGray = true, includeGroup = true, includeDungeons = true }
+    local suppressed = 0
+    for i = 1, #starts do
+        local qid = starts[i]
+        if offered[qid] then
+            self:ClearSuppression(qid)
+        elseif not (activeLog and activeLog[qid]) and not self:IsQuestCompleted(qid) then
+            if self:QuestStartedByNpc(qid, npcID) and not self:IsItemDropStarter(qid) then
+                local startedBy = _G.QuestDB.Get(qid, "startedBy")
+                local objectStarter = type(startedBy) == "table" and type(startedBy[2]) == "table" and #startedBy[2] > 0
+                if not objectStarter and self:IsQuestEligibleForPlayer(qid, ctx, opts, activeLog) then
+                    local name = _G.QuestDB.Get(qid, "name")
+                    self:SuppressQuest(qid, {
+                        name = name,
+                        npcID = npcID,
+                        reason = "npc-not-offering",
+                        level = ctx.level,
+                        persistent = self:IsAccountEntitlementQuest(qid),
+                    })
+                    suppressed = suppressed + 1
+                    if ZC and ZC.Log then
+                        ZC:Log(string.format("Suppressed unavailable quest %d (%s) from NPC %d", qid, tostring(name), npcID))
+                    end
+                end
+            end
+        end
+    end
+    return suppressed
+end
+
+-- Negative preQuest IDs mean the absolute quest must be completed. A prerequisite
+-- is also satisfied when one of its exclusive alternatives is already complete.
+function QuestData:IsPreQuestSatisfied(preQuestID)
+    preQuestID = tonumber(preQuestID)
+    if not preQuestID or preQuestID == 0 then return true end
+    local qid = math.abs(preQuestID)
+    if self:IsQuestCompleted(qid) then return true end
+    if preQuestID < 0 then return false end
+    if not (_G.QuestDB and _G.QuestDB.Get) then return false end
+    local excl = _G.QuestDB.Get(qid, "exclusiveTo")
+    if type(excl) == "table" then
+        for i = 1, #excl do
+            if self:IsQuestCompleted(excl[i]) then return true end
+        end
+    end
+    return false
+end
+
 function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
-    -- v1.6.5: WoW: Forever "Legacy Reward:" account reward quests (QuestieDB 96339 Replica
-    -- Ironforge Air Rifle, 96383 Spectral Bear Cub, both given by Innkeeper Wiley in Ratchet,
-    -- zoneOrSort 17) cannot be picked up by a normal character. Skip them as pickups unless
-    -- the quest is already in the player's own quest log.
+    -- Account-entitlement and promotional quests cannot be picked up by a normal
+    -- character. Keep routing them only when they are already in the quest log.
     if not (activeLog and activeLog[questID]) then
-        local qn = _G.QuestDB.Get(questID, "name")
-        if type(qn) == "string" and qn:find("^Legacy Reward:") then return false end
+        if self:IsAccountEntitlementQuest(questID) then return false end
+        if self:IsQuestieHiddenQuest(questID) then return false end
+        if self:IsQuestSuppressed(questID) then return false end
+        if self:IsInactiveEventQuest(questID) then return false end
     end
     local specialFlags = _G.QuestDB.Get(questID, "specialFlags") or 0
     if (specialFlags % 2) == 1 then return false end
@@ -1529,7 +1846,34 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
             if math.floor(qf / 1024) % 2 == 1 then return false end
         end
         local nm = _G.QuestDB.Get(questID, "name")
-        if type(nm) == "string" and (nm:find("^<NYI>") or nm:find("^DND")) then return false end
+        if self:IsPlaceholderQuestName(nm) then return false end
+    end
+
+    -- Profession rank alternatives and required spells, when the client can verify them.
+    if not (activeLog and activeLog[questID]) then
+        local reqRanks = _G.QuestDB.Get(questID, "requiredRanks")
+        if type(reqRanks) == "table" and #reqRanks > 0 then
+            local anyKnown, anyReadable = false, false
+            for i = 1, #reqRanks do
+                local pair = reqRanks[i]
+                if type(pair) == "table" and type(pair[1]) == "number" then
+                    local rank = self:GetPlayerSkillRank(pair[1])
+                    if rank ~= nil then
+                        anyReadable = true
+                        if rank >= (tonumber(pair[2]) or 1) then anyKnown = true end
+                    end
+                end
+            end
+            if anyReadable and not anyKnown then return false end
+        end
+        local reqSpell = tonumber(_G.QuestDB.Get(questID, "requiredSpell"))
+        if reqSpell and reqSpell ~= 0 then
+            local knows = self:PlayerKnowsSpell(reqSpell)
+            if knows ~= nil then
+                if reqSpell > 0 and not knows then return false end
+                if reqSpell < 0 and knows then return false end
+            end
+        end
     end
 
     -- v1.7.1: max-level cutoff (QuestieDB field used by PvP brackets, e.g. Battle of Warsong Gulch 10-19).
@@ -1538,10 +1882,12 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
         if type(maxLvl) == "number" and maxLvl > 0 and ctx.level > maxLvl then return false end
     end
 
-    local questFlags = _G.QuestDB.Get(questID, "questFlags") or 0
+    -- Event sorts are handled by IsInactiveEventQuest. If Questie is not loaded,
+    -- keep the previous seasonal cutoff for any remaining holiday sorts.
     local zos = _G.QuestDB.Get(questID, "zoneOrSort") or 0
-    if zos < 0 and (zos <= -364 or zos == -22) then
-        return false
+    if not (activeLog and activeLog[questID]) and type(_G.QuestieEvent) ~= "table"
+        and type(zos) == "number" and zos < 0 and (zos <= -364 or zos == -22 or zos == -21 or zos == -41 or zos == -284) then
+        if not self:IsLibraryQuest(questID) then return false end
     end
 
     local reqRaces = _G.QuestDB.Get(questID, "requiredRaces")
@@ -1600,6 +1946,13 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
     if type(bcFor) == "number" and bcFor > 0 then
         if self:IsQuestCompleted(bcFor) or (activeLog and activeLog[bcFor]) then return false end
     end
+    -- A breadcrumb already in the log hides the quest it leads to.
+    local breadcrumbs = _G.QuestDB.Get(questID, "breadcrumbs")
+    if type(breadcrumbs) == "table" and activeLog then
+        for i = 1, #breadcrumbs do
+            if activeLog[breadcrumbs[i]] then return false end
+        end
+    end
 
     local parentQ = _G.QuestDB.Get(questID, "parentQuest")
     if type(parentQ) == "number" and parentQ > 0 then
@@ -1609,7 +1962,7 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
     local preGroup = _G.QuestDB.Get(questID, "preQuestGroup")
     if type(preGroup) == "table" and #preGroup > 0 then
         for i = 1, #preGroup do
-            if not self:IsQuestCompleted(preGroup[i]) then return false end
+            if not self:IsPreQuestSatisfied(preGroup[i]) then return false end
         end
     end
 
@@ -1617,7 +1970,7 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
     if type(preSingle) == "table" and #preSingle > 0 then
         local anyDone = false
         for i = 1, #preSingle do
-            if self:IsQuestCompleted(preSingle[i]) then
+            if self:IsPreQuestSatisfied(preSingle[i]) then
                 anyDone = true
                 break
             end

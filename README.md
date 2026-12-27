@@ -6,7 +6,7 @@ ZoneClearer picks a zone and builds a walking route through everything you haven
 
 ## Features
 
-- **Availability filters**: profession quests are hidden when you lack the required profession or skill, reputation-gated quests are hidden when your standing does not meet the requirement, and PvP/battleground quests follow the Dungeon/Raid/PvP checkbox (off by default). Quests that start only from a dropped item are labeled DROP.
+- **Availability filters**: profession quests are hidden when you lack the required profession or skill, reputation-gated quests are hidden when your standing does not meet the requirement, and PvP/battleground quests follow the Dungeon/Raid/PvP checkbox (off by default). Quests that start only from a dropped item are labeled DROP. Collector's Edition, employee-gift, Legacy Reward, placeholder, and inactive holiday quests stay off the route. Talking to a quest NPC can also suppress a pickup that NPC is not actually offering.
 - **Dungeon/Raid filter** (off by default): dungeon and raid quests are controlled by the `Dungeon/Raid` checkbox, while `Group/Elite` controls only open-world group and elite quests.
 - **In-area pulse**: when you are inside the current objective area, the arrow becomes a pulsing emerald ring labeled `In area`.
 
@@ -74,6 +74,8 @@ CurseForge uploads need a repository secret named `CF_API_KEY`. Create a token a
 | `/zc minimap` | Show or hide the minimap button |
 | `/zc bug` | Open a diagnostics snapshot for bug reports |
 | `/zc refresh` | Rebuild the route |
+| `/zc suppressed` | List quests auto-suppressed after talking to their NPC |
+| `/zc unsuppress` | Clear auto-suppressed quests |
 | `/zc reset` | Reset window positions |
 
 ## Credits

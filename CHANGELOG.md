@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.12.0
+- Unavailable pickups stay off the route and out of zone quest counts. That includes Collector's Edition and employee-gift quests such as `Your Reward has Arrived!` (Forever 60860), Landro's `A Special Gift` (60870), `Welcome!` voucher quests, and Forever `Legacy Reward:` quests.
+- QuestieDB has no hidden-quest or holiday-active API of its own. ZoneClearer now hides placeholder names, inactive holiday and Children's Week sorts, and Questie hidden quests when Questie is loaded. If Questie reports a holiday is active, those event quests can appear again.
+- Prerequisite checks now treat a completed exclusive alternative as satisfying the missing branch, honor negative prerequisite IDs, and hide a quest while one of its breadcrumbs is already in the log. Required spells and alternate profession ranks are checked when the client can read them.
+- After `GOSSIP_SHOW` or `QUEST_GREETING`, ZoneClearer compares the NPC's live quest IDs with the pickups it expected. A missing offer is suppressed for this character only when the NPC ID, gossip frame, and quest IDs can be read, the quest log is not full, and the quest is an NPC pickup. Temporary suppressions clear on level-up, quest turn-in, or when that NPC later offers the quest. `/zc suppressed` lists them, `/zc unsuppress` clears them, and Restore Skipped clears them too.
+
 ## v1.11.3
 - Collapsed tracker height now follows the visible progress bars. The frame border stays outside Quests, Books & Secrets, Recipes, Pets, Trainers, and the all-off Filters note for 0 through 5 categories.
 - Collapsed bars sit directly under the title row instead of leaving the expanded header gap, and expanding, category toggles, zone changes, and reload recompute the bar stack and frame height.

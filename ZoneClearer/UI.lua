@@ -1336,6 +1336,9 @@ function UI:UpdateTracker(scan, route, deferredPickups)
     if ZoneClearerDB and ZoneClearerDB.ignoredStops then
         for _ in pairs(ZoneClearerDB.ignoredStops) do skippedCount = skippedCount + 1 end
     end
+    if ZoneClearerDB and ZoneClearerDB.suppressedQuests then
+        for _ in pairs(ZoneClearerDB.suppressedQuests) do skippedCount = skippedCount + 1 end
+    end
     self.restoreBtn:SetText("Restore Skipped (" .. skippedCount .. ")")
 end
 
@@ -2399,6 +2402,11 @@ function UI:BuildDiagnosticsText()
         add("Party status: " .. tostring(scan.partyStatus):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
     end
     add("QuestieDB: " .. (QD:IsQuestieDBReady() and "ready" or "NOT ready"))
+    local suppressedN = 0
+    if ZoneClearerDB and ZoneClearerDB.suppressedQuests then
+        for _ in pairs(ZoneClearerDB.suppressedQuests) do suppressedN = suppressedN + 1 end
+    end
+    add("Auto-suppressed quests: " .. suppressedN)
     add("Map trail: " .. ((ZoneClearerDB and ZoneClearerDB.showTrail ~= false) and "on" or "off"))
     if ZC.Trail and ZC.Trail.DiagStatus then
         local ok, status = pcall(ZC.Trail.DiagStatus, ZC.Trail)
