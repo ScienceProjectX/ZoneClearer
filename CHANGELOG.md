@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.15
+- Banked quest items now use the quest log's remaining count. If you already have some of the item in your bags, the bank line shows how many are still needed, and it still says when the bank would finish the quest. Two quests that need the same item no longer both claim the same bag or bank stack. Quest-starting items are found from the quest data even when the item list does not name the quest.
+
 ## v1.15.14
 - Hover the bank stop to see which useful items are waiting there. Quest items come first, then items that start a quest, then recipes and pets. A quest line shows how many are in the bank and how many you still need. A starter line names the quest it begins. Recipes and pets still show what they teach or that they are a pet. If you cannot use a recipe yet, the line says which skill is still too low. If a starter needs a higher level, the line says so and does not send you to the bank. The tracker and arrow still show only the short count. If the names come from your last bank visit, the tooltip says so. When the bank can finish a quest item, the farming stop says the item is in the bank. Zones without a bank keep that note on the quest stop instead.
 

@@ -136,7 +136,7 @@ eq(sawBook, true, "Blackrock Depths lists its library book")
 eq(sawRecipe, true, "Blackrock Depths lists a recipe whose notes name the dungeon")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.15.14", 1, true), "TOC version is 1.15.14")
+ok(toc:find("## Version: 1.15.15", 1, true), "TOC version is 1.15.15")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.12", 1, true), "CHANGELOG has a 1.15.12 section")
 ok(changelog:find("## v1.15.9", 1, true), "CHANGELOG keeps the 1.15.9 section")
