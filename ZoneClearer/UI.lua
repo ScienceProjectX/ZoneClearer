@@ -493,6 +493,15 @@ function UI:CreateTracker()
         end
         row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
+        local skipBtn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
+        skipBtn:SetSize(36, 16)
+        skipBtn:SetPoint("RIGHT", row, "RIGHT", -54, 0)
+        skipBtn:SetText("Skip")
+        skipBtn:SetScript("OnClick", function()
+            if row.stop then ZC:SkipStop(row.stop) end
+        end)
+        row.skipBtn = skipBtn
+
         local hl = row:CreateTexture(nil, "HIGHLIGHT")
         hl:SetAllPoints(row)
         hl:SetColorTexture(0.85, 0.68, 0.22, 0.18)
@@ -515,7 +524,7 @@ function UI:CreateTracker()
 
         local text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         text:SetPoint("LEFT", icon, "RIGHT", 5, 0)
-        text:SetPoint("RIGHT", dist, "LEFT", -4, 0)
+        text:SetPoint("RIGHT", skipBtn, "LEFT", -4, 0)
         text:SetJustifyH("LEFT")
         text:SetWordWrap(false)
         row.text = text
@@ -1249,10 +1258,18 @@ function UI:UpdateTracker(scan, route, deferredPickups)
                 catTag = "|cFFD4A0FF[Secret]|r "
             elseif stop.kind == "FLIGHT" then
                 catTag = "|cFF66E6D9[Flight]|r "
+            elseif stop.kind == "BANK" then
+                catTag = "|cFF73E6D9[Bank]|r "
             elseif stop.kind ~= "CORPSE" then
                 catTag = "|cFFFFD100[Quest]|r "
             end
-            row.text:SetText(tagPrefix .. pinPrefix .. catTag .. (stop.name or "Stop"))
+            local extraTag = ""
+            if stop.tag == "ELITE" then extraTag = "|cFFFF6666[Elite]|r "
+            elseif stop.tag == "GROUP" then extraTag = "|cFFFFAA33[Group]|r " end
+            row.text:SetText(tagPrefix .. pinPrefix .. catTag .. extraTag .. (stop.name or "Stop"))
+            if row.skipBtn then
+                if ZC.CanSkipStop and ZC:CanSkipStop(stop) then row.skipBtn:Show() else row.skipBtn:Hide() end
+            end
             row.dist:SetText(stop.distYards and (tostring(math.floor(stop.distYards + 0.5)) .. "y") or "")
             row:Show()
         else
@@ -1508,7 +1525,7 @@ function UI:CreateFiltersPanel()
     if not self.tracker then return nil end
 
     local f = CreateFrame("Frame", "ZoneClearerFiltersFrame", UIParent, "BackdropTemplate")
-    f:SetSize(FILTER_WIDTH, 724)
+    f:SetSize(FILTER_WIDTH, 820)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -1649,6 +1666,26 @@ function UI:CreateFiltersPanel()
         ZC:SetSyncGroup(v)
     end)
     self.fSync:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fHubs = CreateCompactCheck(f, "Hub Routing", "Finish nearby town and flight-point stops before leaving that area. Also: /zc hubs", function(v)
+        ZoneClearerDB.hubRouting = v; ZC:Refresh()
+    end)
+    self.fHubs:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fCombat = CreateCompactCheck(f, "Quiet Combat", "Hold checklist and tracker redraws until combat ends. Also: /zc combat", function(v)
+        ZoneClearerDB.quietCombat = v
+    end)
+    self.fCombat:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fFollow = CreateCompactCheck(f, "Follow Party Route", "Follow the party leader's stop order while Party Sync is on. Also: /zc follow", function(v)
+        ZoneClearerDB.followMyRoute = v; ZC:Refresh()
+    end)
+    self.fFollow:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fSharedSkip = CreateCompactCheck(f, "Shared Skip List", "Share skipped stops with the party. Raid sync stays off.", function(v)
+        ZoneClearerDB.sharedSkip = v; ZC:Refresh()
+    end)
+    self.fSharedSkip:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
 
     f:SetScript("OnHide", function()
         if UI.filtersBtn then UI.filtersBtn:SetText("Filters") end
@@ -1719,6 +1756,10 @@ function UI:SyncFiltersPanel()
     set(self.fTrail, ZoneClearerDB.showTrail ~= false)
     set(self.fFlights, ZoneClearerDB.includeFlights ~= false)
     set(self.fSync, ZoneClearerDB.syncGroup == true)
+    set(self.fHubs, ZoneClearerDB.hubRouting ~= false)
+    set(self.fCombat, ZoneClearerDB.quietCombat ~= false)
+    set(self.fFollow, ZoneClearerDB.followMyRoute ~= false)
+    set(self.fSharedSkip, ZoneClearerDB.sharedSkip ~= false)
     local recipesOn = ZoneClearerDB.includeRecipes ~= false
     local function enable(cb, on)
         if not cb then return end
@@ -1893,6 +1934,7 @@ function UI:CreateChecklist()
         { key = "TRAINERS", label = "Trainers", w = 96 },
         { key = "FLIGHTS",  label = "Flights", w = 88 },
         { key = "OUTBOUND", label = "Outbound", w = 96 },
+        { key = "HIDDEN", label = "Hidden", w = 88 },
     }
     self.clTabDefs = tabs
     self.clTabBtns = {}
@@ -1966,6 +2008,7 @@ function UI:PopulateChecklist(scan)
         TRAINERS = scan and scan.trainersList and #scan.trainersList or 0,
         FLIGHTS = scan and scan.flightPoints and #scan.flightPoints or 0,
         OUTBOUND = scan and scan.outboundStops and #scan.outboundStops or 0,
+        HIDDEN = scan and scan.hiddenQuests and #scan.hiddenQuests or 0,
     }
     if self.clTabDefs and self.clTabBtns then
         for i = 1, #self.clTabDefs do
@@ -2000,6 +2043,7 @@ function UI:PopulateChecklist(scan)
                 right = q.status or "",
                 tooltipTitle = q.name or "Quest",
                 tooltipSub = string.format("Quest Level %d — %s (ID %s)", q.level or 0, q.status or "AVAILABLE", tostring(q.questID or q.id or "?")),
+                skipStop = { id = (q.status == "TURNIN" and ("turnin_q" .. tostring(q.questID)) or (q.status == "ACTIVE" and ("obj_q" .. tostring(q.questID)) or ("pickup_q" .. tostring(q.questID)))), name = q.name, kind = q.status },
             }
         end
         for i = 1, #(scan.questsCompleted or {}) do
@@ -2132,6 +2176,16 @@ function UI:PopulateChecklist(scan)
                 right = fp.known and "|cFF77DD77Unlocked|r" or "|cFFFFAA33Not yet|r",
                 tooltipTitle = fp.hubName or fp.npcName or "Flight Master",
                 tooltipSub = string.format("%s (%.1f, %.1f) — %s", fp.npcName or "Flight Master", fp.x or 0, fp.y or 0, fp.known and "Unlocked" or "Not yet discovered"),
+            }
+        end
+    elseif self.clTab == "HIDDEN" then
+        for i = 1, #(scan.hiddenQuests or {}) do
+            local q = scan.hiddenQuests[i]
+            items[#items + 1] = {
+                text = string.format("[%d] %s", q.level or 0, q.name or "Quest"),
+                right = q.reason or "hidden",
+                tooltipTitle = q.name or "Quest",
+                tooltipSub = q.reason or "Hidden",
             }
         end
     elseif self.clTab == "OUTBOUND" then
@@ -2281,6 +2335,13 @@ function UI:PopulateChecklist(scan)
             row.actionBtn:SetScript("OnClick", function()
                 if ZC.ToggleTrainerDone then ZC:ToggleTrainerDone(it.trainerEntry) end
             end)
+        elseif it.skipStop then
+            row.right:Hide()
+            row.actionBtn:Show()
+            row.actionBtn:SetText("Skip")
+            row.actionBtn:SetScript("OnClick", function()
+                ZC:SkipStop(it.skipStop)
+            end)
         elseif it.outboundStop then
             row.right:Hide()
             row.actionBtn:Show()
@@ -2311,6 +2372,11 @@ function UI:BuildDiagnosticsText()
     local function add(s) lines[#lines + 1] = s end
     local ver = (ZC.GetAddonVersion and ZC:GetAddonVersion()) or "?"
     add("ZoneClearer v" .. tostring(ver))
+    if ZC.ApiHealthLine then add(ZC:ApiHealthLine()) end
+    if ZC.Sync and ZC.Sync.DesyncText then
+        local desync = ZC.Sync.DesyncText()
+        if desync then add(desync) end
+    end
     local wowVer, wowBuild = "?", "?"
     if GetBuildInfo then
         local v, _, _, b = GetBuildInfo()
@@ -2479,6 +2545,74 @@ function UI:CreateDiagnostics()
     f:Hide()
     self.diagnostics = f
     return f
+end
+
+function UI:CreateOverview()
+    if self.overview then return self.overview end
+    local f = CreateFrame("Frame", "ZoneClearerOverviewFrame", UIParent, "BackdropTemplate")
+    f:SetSize(420, 460)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetClampedToScreen(true)
+    f:SetFrameStrata("DIALOG")
+    f:SetBackdrop({
+        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
+        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border",
+        tile = true, tileSize = 32, edgeSize = 24,
+        insets = { left = 6, right = 6, top = 6, bottom = 6 },
+    })
+    f:SetBackdropColor(0.08, 0.06, 0.04, 0.96)
+    f:SetScript("OnDragStart", function(sf) sf:StartMoving() end)
+    f:SetScript("OnDragStop", function(sf) sf:StopMovingOrSizing() end)
+    local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+    local hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    hdr:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -16)
+    hdr:SetText("|cFFFFD100World Overview|r")
+    local body = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    body:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -42)
+    body:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 16)
+    body:SetJustifyH("LEFT")
+    body:SetJustifyV("TOP")
+    self.overviewBody = body
+    f:Hide()
+    self.overview = f
+    return f
+end
+
+function UI:PopulateOverview()
+    self:CreateOverview()
+    local lines = { "Cached zone counts. Visit a zone to refresh its row.", "" }
+    local zones = ZC.QuestData and ZC.QuestData.FOREVER_ZONES or {}
+    local cache = ZoneClearerDB and ZoneClearerDB.zoneOverview or {}
+    local continent = nil
+    for i = 1, #zones do
+        local z = zones[i]
+        if z.continent ~= continent then
+            continent = z.continent
+            lines[#lines + 1] = "|cFFFFD100" .. tostring(continent or "Other") .. "|r"
+        end
+        local row = cache[z.mapID] or cache[tostring(z.mapID)]
+        if row then
+            lines[#lines + 1] = string.format("%s  Q%d  B%d  R%d  P%d  T%d",
+                z.name, row.questsLeft or 0, row.booksLeft or 0, row.recipesLeft or 0, row.petsLeft or 0, row.trainersLeft or 0)
+        else
+            lines[#lines + 1] = z.name .. "  not visited yet"
+        end
+    end
+    self.overviewBody:SetText(table.concat(lines, "\n"))
+end
+
+function UI:ToggleOverview()
+    self:CreateOverview()
+    if self.overview:IsShown() then
+        self.overview:Hide()
+    else
+        self:PopulateOverview()
+        self.overview:Show()
+    end
 end
 
 function UI:ShowDiagnostics()

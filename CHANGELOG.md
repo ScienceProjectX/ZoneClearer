@@ -2,11 +2,19 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
-## Unreleased
-- Recipe, pet, trainer, and reputation checks now use the Forever client APIs, so known spells, bag items, and faction standing are read correctly.
+## v1.13.0
+- Recipe, pet, trainer, and reputation checks now read the Forever client correctly, so known spells, bag items, and faction standing show up as expected.
 - Learning a profession spell or updating a trade skill list refreshes the route without waiting for a zone change.
-- Zone scans do less repeated work: skill ranks stay cached through recipe, pet, and trainer checks, the bank is read once while it is open, and the pet journal is walked once per scan.
-- The tracker skips redraws while it is hidden, nearby secret checks stay quiet when Books and Secrets are turned off, and path costs no longer keep every unused waypoint list in memory.
+- Zone scans do less repeated work, the tracker skips redraws while it is hidden, and path costs no longer keep unused walking lists in memory.
+- Next Stops and the checklist now have a Skip button. Skipped stops still come back with Restore Skipped. Your corpse and a party leader stop cannot be skipped.
+- Hub routing keeps nearby town and flight-point stops together. Turn it off in Filters or with /zc hubs.
+- Group and elite stops are tagged on the stop list. Solo routes still leave those quests out unless Group / Elite is on.
+- Party sync retries when a partner looks out of date, can share the skip list, and can follow the leader route. Raid sync stays off. Use /zc follow and the Shared Skip List filter.
+- /zc overview opens a world panel of what is left in each zone. It uses the last visit for that zone and does not rescan every zone on each refresh.
+- The Hidden checklist tab and /zc hidden show why a quest is not on the route, such as reputation, skill, or a missing earlier quest.
+- When several tracked recipes or pets are in the bank, the route adds a bank stop in towns that have a bank.
+- Quiet combat mode holds checklist and tracker redraws until the fight ends. Toggle it in Filters or with /zc combat.
+- /zc diag now says when a Forever client read fails.
 
 ## v1.12.0
 - This update is all about cutting down on wasted trips to pick up quests you can't actually take.

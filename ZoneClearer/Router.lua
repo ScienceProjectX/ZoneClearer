@@ -190,9 +190,47 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
         return best
     end
 
+    local hubRouting = self.hubRouting ~= false and ZoneClearerDB and ZoneClearerDB.hubRouting ~= false
+    local hubs = {}
+    if hubRouting then
+        if type(flightPoints) == "table" then
+            for i = 1, #flightPoints do
+                hubs[#hubs + 1] = flightPoints[i]
+            end
+        end
+        if #hubs == 0 then
+            hubs[1] = { x = 50, y = 50 }
+        end
+    end
+    local function nearestHub(x, y)
+        local best, bestD = 1, math.huge
+        for i = 1, #hubs do
+            local hx, hy = hubs[i].x or 50, hubs[i].y or 50
+            local dx, dy = (x or 50) - hx, (y or 50) - hy
+            local d = dx * dx + dy * dy
+            if d < bestD then best, bestD = i, d end
+        end
+        return best
+    end
+    local stopHub = {}
+    if hubRouting then
+        for i = 1, n do
+            local x, y = stopXY(active[i])
+            stopHub[i] = nearestHub(x, y)
+        end
+    end
+
     local function stepCost(fromX, fromY, stop, simSlots)
         local tx, ty = stopXY(stop)
         local d = flightWalk(fromX, fromY, tx, ty)
+        if hubRouting and #hubs > 0 then
+            local fromHub = nearestHub(fromX, fromY)
+            local toHub = nearestHub(tx, ty)
+            if fromHub ~= toHub then
+                -- Prefer finishing the current town or flight hub before leaving it.
+                d = d + 180
+            end
+        end
         local freeSlots = maxSlots - simSlots
         -- When log is nearly full, strongly prioritize TURNINs and OBJECTIVEs to free slots
         if freeSlots <= 1 then

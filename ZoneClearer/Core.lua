@@ -35,6 +35,11 @@ local DEFAULTS = {
     flightNodes = { names = {}, npcs = {}, keys = {}, scanned = false },
     suppressedQuests = {},
     suppressedLog = {},
+    hubRouting = true,
+    quietCombat = true,
+    followMyRoute = true,
+    sharedSkip = true,
+    zoneOverview = {},
 }
 
 local function DeepCopyTable(src)
@@ -71,6 +76,11 @@ function ZC:MigrateSavedVariables()
     if type(db.bankItems) ~= "table" then db.bankItems = {} end
     if type(db.suppressedQuests) ~= "table" then db.suppressedQuests = {} end
     if type(db.suppressedLog) ~= "table" then db.suppressedLog = {} end
+    if type(db.zoneOverview) ~= "table" then db.zoneOverview = {} end
+    if db.hubRouting == nil then db.hubRouting = true end
+    if db.quietCombat == nil then db.quietCombat = true end
+    if db.followMyRoute == nil then db.followMyRoute = true end
+    if db.sharedSkip == nil then db.sharedSkip = true end
 end
 
 local CATEGORY_ORDER = { "quests", "secrets", "recipes", "pets", "trainers" }
@@ -164,7 +174,7 @@ function ZC:Print(msg)
 end
 
 function ZC:PrintHelp()
-    self:Print("Commands: /zc, /zc zone, /zc checklist, /zc flights, /zc recipes, /zc pets, /zc trainers, /zc filters, /zc arrow, /zc trail, /zc sync, /zc share, /zc minimap, /zc refresh, /zc reset, /zc bug, /zc suppressed, /zc unsuppress")
+    self:Print("Commands: /zc, /zc zone, /zc checklist, /zc flights, /zc recipes, /zc pets, /zc trainers, /zc filters, /zc arrow, /zc trail, /zc sync, /zc share, /zc follow, /zc skip, /zc overview, /zc hidden, /zc hubs, /zc combat, /zc minimap, /zc refresh, /zc reset, /zc bug, /zc suppressed, /zc unsuppress")
     self:Print("Thank you to |cFFFFE8A3cjber|r and |cFFFFE8A3Shortest Path Forever|r for the WoW: Forever walkable terrain nav grids, road network data, and pathfinding foundation.")
     self:Print("Quest data comes from |cFFFFE8A3QuestieDB|r. Type |cFFFFE8A3/zc trail|r to show or hide World Map and Minimap breadcrumbs.")
 end
@@ -234,14 +244,58 @@ function ZC:ValidatePin(scan, route)
     end
 end
 
+function ZC:CanSkipStop(stop)
+    if not stop or not stop.id then return false end
+    if stop.kind == "CORPSE" or stop.id == "player_corpse" or stop.leaderSynth then return false end
+    return true
+end
+
 function ZC:SkipStop(stop)
-    if not stop or not stop.id then return end
-    if stop.kind == "CORPSE" or stop.id == "player_corpse" or stop.leaderSynth then return end
+    if not self:CanSkipStop(stop) then return end
     ZoneClearerDB.ignoredStops[stop.id] = true
     if self.pinnedStopID == stop.id then self.pinnedStopID = nil end
     if self.lockedTopID == stop.id then self.lockedTopID = nil end
     self:Print("Skipped: " .. (stop.name or stop.id))
+    if ZoneClearerDB.sharedSkip ~= false and self.Sync and self.Sync.BroadcastSkips then
+        self.Sync.BroadcastSkips()
+    end
     self:Refresh()
+end
+
+function ZC:RememberZoneOverview(scan)
+    if not scan or not scan.mapID or not ZoneClearerDB then return end
+    ZoneClearerDB.zoneOverview = ZoneClearerDB.zoneOverview or {}
+    local stats = scan.stats or {}
+    ZoneClearerDB.zoneOverview[scan.mapID] = {
+        name = scan.zoneName,
+        questsLeft = math.max(0, (stats.questsTotal or 0) - (stats.questsDone or 0)),
+        booksLeft = math.max(0, (stats.secretsTotal or 0) - (stats.secretsDone or 0)),
+        recipesLeft = math.max(0, (stats.recipesTotal or 0) - (stats.recipesDone or 0)),
+        petsLeft = math.max(0, (stats.petsTotal or 0) - (stats.petsDone or 0)),
+        trainersLeft = math.max(0, (stats.trainersTotal or 0) - (stats.trainersDone or 0)),
+        at = (GetTime and GetTime()) or 0,
+    }
+end
+
+ZC.apiHealth = ZC.apiHealth or {}
+
+function ZC:NoteApiRead(name, ok, detail)
+    self.apiHealth = self.apiHealth or {}
+    if ok then
+        self.apiHealth[name] = "ok"
+    else
+        self.apiHealth[name] = detail or "failed"
+    end
+end
+
+function ZC:ApiHealthLine()
+    local names = { "spell book", "reputation", "item names", "skill ranks" }
+    local bits = {}
+    for i = 1, #names do
+        local state = self.apiHealth and self.apiHealth[names[i]] or "not checked"
+        bits[#bits + 1] = names[i] .. " " .. tostring(state)
+    end
+    return "Forever API: " .. table.concat(bits, ", ")
 end
 
 function ZC:RestoreSkipped()
@@ -388,7 +442,16 @@ function ZC:Refresh()
     if self.Router then
         self.Router.flightPoints = (ZoneClearerDB.includeFlights ~= false) and scan.flightPoints or nil
     end
-    local route, deferred = self.Router:Solve(targetMapID, scan.stops, startX, startY, ZoneClearerDB.ignoredStops, lockID, scan.slotInfo)
+    if self.Router then
+        self.Router.hubRouting = ZoneClearerDB.hubRouting ~= false
+    end
+    local ignored = ZoneClearerDB.ignoredStops or {}
+    if ZoneClearerDB.sharedSkip ~= false and self.Sync and self.Sync.partySkips then
+        ignored = {}
+        for id, v in pairs(ZoneClearerDB.ignoredStops or {}) do ignored[id] = v end
+        for id in pairs(self.Sync.partySkips) do ignored[id] = true end
+    end
+    local route, deferred = self.Router:Solve(targetMapID, scan.stops, startX, startY, ignored, lockID, scan.slotInfo)
     if not pinnedLocal then
         route, deferred = self:KeepTopWithinMargin(targetMapID, scan, route, deferred, startX, startY, prevTopID)
         route, deferred = self:PreferNearbyObjective(targetMapID, scan, route, deferred, startX, startY)
@@ -439,13 +502,18 @@ function ZC:Refresh()
     self._lastRefreshY = py
     self._lastRefreshDead = corpseStop ~= nil
     self:NoteQuestLogSnapshot(scan.activeLog)
+    self:RememberZoneOverview(scan)
 
+    local quiet = ZoneClearerDB.quietCombat ~= false and self.inCombat
     local tracker = self.UI and self.UI.tracker
-    if not tracker or not tracker.IsShown or tracker:IsShown() then
+    if not quiet and (not tracker or not tracker.IsShown or tracker:IsShown()) then
         self.UI:UpdateTracker(scan, route, deferred)
     end
-    if self.UI.checklist and self.UI.checklist:IsShown() then
+    if not quiet and self.UI.checklist and self.UI.checklist:IsShown() then
         self.UI:PopulateChecklist(scan)
+    end
+    if self.UI.overview and self.UI.overview.IsShown and self.UI.overview:IsShown() and self.UI.PopulateOverview then
+        self.UI:PopulateOverview()
     end
     self.Arrow:SetTarget(arrowTarget, scan.activeLog)
     if self.Trail and self.Trail.Refresh then
@@ -567,6 +635,8 @@ pcall(eventFrame.RegisterEvent, eventFrame, "CHAT_MSG_SKILL")
 pcall(eventFrame.RegisterEvent, eventFrame, "GOSSIP_SHOW")
 pcall(eventFrame.RegisterEvent, eventFrame, "QUEST_GREETING")
 pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_LEVEL_UP")
+pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_REGEN_DISABLED")
+pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_REGEN_ENABLED")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     if event == "ADDON_LOADED" and arg1 == addonName then
@@ -733,6 +803,11 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             pcall(ZC.RecipesData.ScanTradeSkillWindow, ZC.RecipesData)
         end
         ScheduleRefresh(0.25)
+    elseif event == "PLAYER_REGEN_DISABLED" then
+        ZC.inCombat = true
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        ZC.inCombat = false
+        ScheduleRefresh(0.1)
     elseif event == "TRADE_SKILL_CLOSE" or event == "SKILL_LINES_CHANGED" or event == "LEARNED_SPELL_IN_TAB" or event == "LEARNED_SPELL_IN_SKILL_LINE" or event == "CHAT_MSG_SKILL" then
         if ZC.RecipesData and ZC.RecipesData.ScanKnownSpells then
             pcall(ZC.RecipesData.ScanKnownSpells, ZC.RecipesData)
@@ -831,6 +906,25 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         if ZC.Sync and ZC.Sync.ShareMissingQuests then ZC.Sync.ShareMissingQuests() end
     elseif cmd == "sync" then
         ZC:SetSyncGroup(not (ZoneClearerDB.syncGroup == true))
+    elseif cmd == "follow" then
+        ZoneClearerDB.followMyRoute = not (ZoneClearerDB.followMyRoute ~= false)
+        ZC:Print("Follow party route " .. ((ZoneClearerDB.followMyRoute ~= false) and "on." or "off."))
+        ZC:Refresh()
+    elseif cmd == "skip" then
+        local stop = ZC.lastRoute and ZC.lastRoute[1]
+        if stop then ZC:SkipStop(stop) else ZC:Print("No current stop to skip.") end
+    elseif cmd == "overview" or cmd == "world" then
+        if ZC.UI.ToggleOverview then ZC.UI:ToggleOverview() end
+    elseif cmd == "hidden" then
+        if ZC.UI.OpenChecklistTab then ZC.UI:OpenChecklistTab("HIDDEN") end
+    elseif cmd == "hubs" then
+        ZoneClearerDB.hubRouting = not (ZoneClearerDB.hubRouting ~= false)
+        ZC:Print("Hub routing " .. ((ZoneClearerDB.hubRouting ~= false) and "on." or "off."))
+        ZC:Refresh()
+    elseif cmd == "combat" then
+        ZoneClearerDB.quietCombat = not (ZoneClearerDB.quietCombat ~= false)
+        ZC:Print("Quiet combat mode " .. ((ZoneClearerDB.quietCombat ~= false) and "on." or "off."))
+        ZC:Refresh()
     elseif cmd == "suppressed" or cmd == "unavailable" then
         ZC:PrintSuppressedQuests()
     elseif cmd == "unsuppress" or cmd == "restorequests" then
@@ -1209,6 +1303,9 @@ function ZC:LockPartyRoute(scan, route, startX, startY)
         end
         return route, nil
     end
+    if ZoneClearerDB and ZoneClearerDB.followMyRoute == false then
+        return route, nil
+    end
     local lr = Sync.leaderRoute
     local lt = Sync.leaderTarget
     local keys = nil
@@ -1268,6 +1365,13 @@ function ZC:SyncTick()
     -- H creates a peer entry immediately, so PeerCount() == 0 stopped retries
     -- even when E never arrived and the peer still had no zone.
     local committed = Sync.HasCommittedPeer and Sync.HasCommittedPeer() or (Sync.PeerCount() > 0)
+    if Sync.RecoverDesync then
+        local recovered = Sync.RecoverDesync(now)
+        if recovered then
+            self.syncForceState = true
+            self:Refresh()
+        end
+    end
     if ZoneClearerDB.syncGroup and Sync.InPartyNotRaid() and not committed then
         if now - (self.lastHeartbeatAt or 0) >= 1.0 then
             self.lastHeartbeatAt = now
