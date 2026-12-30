@@ -19,6 +19,7 @@ CORE_FILES=(
   PetsData.lua
   TrainersData.lua
   QuestData.lua
+  Floors.lua
   Pathfinder.lua
   Router.lua
   Arrow.lua
@@ -58,7 +59,7 @@ if [[ "${missing}" -ne 0 ]]; then
 fi
 
 # Local checkouts omit the 35 MB nav payload. Packaging requires a fetch first.
-if [[ ! -d "${ADDON_DIR}/Nav" || ! -f "${ADDON_DIR}/Data/RoadCells.lua" || ! -f "${ADDON_DIR}/Data/RoadEdges.lua" ]]; then
+if [[ ! -d "${ADDON_DIR}/Nav" || ! -f "${ADDON_DIR}/Data/RoadCells.lua" || ! -f "${ADDON_DIR}/Data/RoadEdges.lua" || ! -f "${ADDON_DIR}/Data/Heights.lua" || ! -f "${ADDON_DIR}/Data/Portals.lua" ]]; then
   echo "Nav/road data is missing. Run bash .github/scripts/fetch-spf-nav.sh first." >&2
   exit 1
 fi
@@ -88,6 +89,8 @@ for file in "${NAV_LUA[@]}"; do
 done
 luac5.1 -p "${ADDON_DIR}/Data/RoadCells.lua"
 luac5.1 -p "${ADDON_DIR}/Data/RoadEdges.lua"
+luac5.1 -p "${ADDON_DIR}/Data/Heights.lua"
+luac5.1 -p "${ADDON_DIR}/Data/Portals.lua"
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "${STAGE}"' EXIT
@@ -100,6 +103,8 @@ cp -p "${NAV_LUA[@]}" "${STAGE}/ZoneClearer/Nav/"
 cp -p "${ADDON_DIR}/Nav/SPF_LICENSE" "${STAGE}/ZoneClearer/Nav/SPF_LICENSE"
 cp -p "${ADDON_DIR}/Data/RoadCells.lua" "${STAGE}/ZoneClearer/Data/RoadCells.lua"
 cp -p "${ADDON_DIR}/Data/RoadEdges.lua" "${STAGE}/ZoneClearer/Data/RoadEdges.lua"
+cp -p "${ADDON_DIR}/Data/Heights.lua" "${STAGE}/ZoneClearer/Data/Heights.lua"
+cp -p "${ADDON_DIR}/Data/Portals.lua" "${STAGE}/ZoneClearer/Data/Portals.lua"
 cp -p "${ROOT}/LICENSE" "${STAGE}/ZoneClearer/LICENSE"
 cp -p "${ROOT}/CREDITS.md" "${STAGE}/ZoneClearer/CREDITS.md"
 cp -p "${ROOT}/NOTICE" "${STAGE}/ZoneClearer/NOTICE"
@@ -115,11 +120,14 @@ cp -p "${ROOT}/THIRD_PARTY_LICENSES.md" "${STAGE}/ZoneClearer/THIRD_PARTY_LICENS
   echo "PetsData.lua"
   echo "TrainersData.lua"
   echo "QuestData.lua"
+  echo "Floors.lua"
   for file in "${NAV_LUA[@]}"; do
     echo "Nav/$(basename "${file}")"
   done
   echo "Data/RoadCells.lua"
   echo "Data/RoadEdges.lua"
+  echo "Data/Heights.lua"
+  echo "Data/Portals.lua"
   echo "Pathfinder.lua"
   echo "Router.lua"
   echo "Arrow.lua"
@@ -164,6 +172,18 @@ verify_zip() {
   fi
   if ! printf '%s\n' "${listing}" | grep -qx 'ZoneClearer/Data/RoadCells.lua'; then
     echo "Zip ${zip_path} is missing RoadCells.lua" >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "${listing}" | grep -qx 'ZoneClearer/Data/Heights.lua'; then
+    echo "Zip ${zip_path} is missing Heights.lua" >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "${listing}" | grep -qx 'ZoneClearer/Data/Portals.lua'; then
+    echo "Zip ${zip_path} is missing Portals.lua" >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "${listing}" | grep -qx 'ZoneClearer/Floors.lua'; then
+    echo "Zip ${zip_path} is missing Floors.lua" >&2
     exit 1
   fi
   if ! printf '%s\n' "${listing}" | grep -qx 'ZoneClearer/LICENSE'; then

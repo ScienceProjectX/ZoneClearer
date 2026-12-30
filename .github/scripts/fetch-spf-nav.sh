@@ -49,7 +49,7 @@ fi
 
 (
   cd "${WORKDIR}/spf"
-  git sparse-checkout set --no-cone /Nav /Data/RoadCells.lua /Data/RoadEdges.lua /LICENSE
+  git sparse-checkout set --no-cone /Nav /Data/RoadCells.lua /Data/RoadEdges.lua /Data/Heights.lua /Data/Portals.lua /LICENSE
 )
 
 SRC="${WORKDIR}/spf"
@@ -59,6 +59,10 @@ if [[ ! -d "${SRC}/Nav" ]]; then
 fi
 if [[ ! -f "${SRC}/Data/RoadCells.lua" || ! -f "${SRC}/Data/RoadEdges.lua" ]]; then
   echo "Upstream Data/RoadCells.lua or Data/RoadEdges.lua is missing." >&2
+  exit 1
+fi
+if [[ ! -f "${SRC}/Data/Heights.lua" || ! -f "${SRC}/Data/Portals.lua" ]]; then
+  echo "Upstream Data/Heights.lua or Data/Portals.lua is missing." >&2
   exit 1
 fi
 if [[ ! -f "${SRC}/LICENSE" ]]; then
@@ -124,6 +128,20 @@ if ! grep -q "RoadEdges" "${SRC}/Data/RoadEdges.lua"; then
   echo "RoadEdges.lua does not define RoadEdges." >&2
   exit 1
 fi
+if ! grep -q "SpawnHeights" "${SRC}/Data/Heights.lua"; then
+  echo "Heights.lua does not define SpawnHeights." >&2
+  exit 1
+fi
+if ! grep -q "ns.Entrances" "${SRC}/Data/Portals.lua"; then
+  echo "Portals.lua does not define instance Entrances." >&2
+  exit 1
+fi
+if ! grep -q "Wailing Caverns" "${SRC}/Data/Portals.lua" || ! grep -q "Deadmines" "${SRC}/Data/Portals.lua"; then
+  echo "Portals.lua is missing the Wailing Caverns or Deadmines door." >&2
+  exit 1
+fi
+validate_lua "${SRC}/Data/Heights.lua"
+validate_lua "${SRC}/Data/Portals.lua"
 
 mkdir -p "${DEST}/Nav" "${DEST}/Data"
 rm -rf "${DEST}/Nav"
@@ -131,6 +149,8 @@ mkdir -p "${DEST}/Nav"
 cp -p "${nav_files[@]}" "${DEST}/Nav/"
 cp -p "${SRC}/Data/RoadCells.lua" "${DEST}/Data/RoadCells.lua"
 cp -p "${SRC}/Data/RoadEdges.lua" "${DEST}/Data/RoadEdges.lua"
+cp -p "${SRC}/Data/Heights.lua" "${DEST}/Data/Heights.lua"
+cp -p "${SRC}/Data/Portals.lua" "${DEST}/Data/Portals.lua"
 cp -p "${SRC}/LICENSE" "${DEST}/Nav/SPF_LICENSE"
 
 # Manifest consumed by packaging and by the addon TOC generator.
@@ -146,6 +166,8 @@ cp -p "${SRC}/LICENSE" "${DEST}/Nav/SPF_LICENSE"
   done
   echo "    \"Data/RoadCells.lua\","
   echo "    \"Data/RoadEdges.lua\","
+  echo "    \"Data/Heights.lua\","
+  echo "    \"Data/Portals.lua\","
   echo "  },"
   echo "}"
 } > "${DEST}/Nav/NavManifest.lua"
