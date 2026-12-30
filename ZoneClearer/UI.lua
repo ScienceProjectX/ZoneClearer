@@ -2820,6 +2820,15 @@ function UI:BuildDiagnosticsText()
         if ok and type(status) == "string" then add(status) end
     end
     add("Nav data: " .. ((ZC.Pathfinder and ZC.Pathfinder.HasNavData and ZC.Pathfinder:HasNavData()) and "loaded" or "not installed (straight-line fallback)"))
+    if ZC.Pathfinder then
+        local search = ZC.Pathfinder.lastSearch
+        if search then
+            add(string.format("Nav search: %s, nodes %s, fallback %s", tostring(search.status or "?"), tostring(search.expanded or 0), search.fallback and "yes" or "no"))
+        end
+        if ZC.Pathfinder.lastFallbackReason then
+            add("Trail fallback: " .. tostring(ZC.Pathfinder.lastFallbackReason))
+        end
+    end
     add("Credits: Shortest Path Forever (cjber) nav/road data; QuestieDB quest data")
     add("")
     add("Recent log:")
