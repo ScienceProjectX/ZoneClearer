@@ -40,11 +40,13 @@ function Polish:MakeResizable(frame, key, minW, minH)
     frame:SetResizable(true)
     frame._zcMinW = minW or 280
     frame._zcMinH = minH or 180
-    if frame.SetResizeBounds then
-        frame:SetResizeBounds(frame._zcMinW, frame._zcMinH, 900, 800)
-    elseif frame.SetMinResize then
-        frame:SetMinResize(frame._zcMinW, frame._zcMinH)
-        if frame.SetMaxResize then frame:SetMaxResize(900, 800) end
+    local bounded = false
+    if type(frame.SetResizeBounds) == "function" then
+        bounded = pcall(frame.SetResizeBounds, frame, frame._zcMinW, frame._zcMinH, 900, 800)
+    end
+    if not bounded and type(frame.SetMinResize) == "function" then
+        pcall(frame.SetMinResize, frame, frame._zcMinW, frame._zcMinH)
+        if type(frame.SetMaxResize) == "function" then pcall(frame.SetMaxResize, frame, 900, 800) end
     end
     local grip = CreateFrame("Button", nil, frame)
     grip:SetSize(16, 16)
@@ -52,7 +54,7 @@ function Polish:MakeResizable(frame, key, minW, minH)
     grip:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Up")
     grip:SetHighlightTexture("Interface\\ChatFrame\\UI-ChatIM-SizeGrabber-Highlight")
     grip:SetScript("OnMouseDown", function()
-        frame:StartSizing("BOTTOMRIGHT")
+        if frame.StartSizing then frame:StartSizing("BOTTOMRIGHT") end
     end)
     grip:SetScript("OnMouseUp", function()
         frame:StopMovingOrSizing()
@@ -360,7 +362,7 @@ end
 local function AcquirePin(pool, parent, i)
     local pin = pool[i]
     if pin then
-        if pin.SetParent then pin:SetParent(parent) end
+        -- Keep pins on the overlay they were created for. Do not reparent onto Minimap.
         return pin
     end
     pin = CreateFrame("Frame", nil, parent)
@@ -432,7 +434,8 @@ function Polish:ShowPins(route)
                     local radius = size / 2
                     if (mx * mx + my * my) <= (radius - 4) * (radius - 4) then
                         miniN = miniN + 1
-                        local pin = AcquirePin(self.pinPools.mini, Minimap, miniN)
+                        local miniParent = (trail and trail.miniFrame) or UIParent
+                        local pin = AcquirePin(self.pinPools.mini, miniParent, miniN)
                         pin:ClearAllPoints()
                         pin:SetPoint("CENTER", Minimap, "CENTER", mx, my)
                         pin:Show()

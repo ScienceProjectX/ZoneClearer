@@ -663,7 +663,7 @@ function ZC:Refresh()
     local quiet = ZoneClearerDB.quietCombat ~= false and self.inCombat
     local tracker = self.UI and self.UI.tracker
     if not quiet and (not tracker or not tracker.IsShown or tracker:IsShown()) then
-        self.UI:UpdateTracker(scan, route, deferred)
+        pcall(self.UI.UpdateTracker, self.UI, scan, route, deferred)
     end
     if not quiet and self.UI.checklist and self.UI.checklist:IsShown() then
         self.UI:PopulateChecklist(scan)
@@ -808,13 +808,13 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         if ZC.Trail and ZC.Trail.Create then pcall(ZC.Trail.Create, ZC.Trail) end
-        ZC.UI:CreateTracker()
-        ZC.UI:RestorePosition()
+        pcall(ZC.UI.CreateTracker, ZC.UI)
+        if ZC.UI.tracker then pcall(ZC.UI.RestorePosition, ZC.UI) end
         if ZC.UI.CreateMinimapButton then pcall(ZC.UI.CreateMinimapButton, ZC.UI) end
         if ZC.UI.RegisterOptionsPanel then pcall(ZC.UI.RegisterOptionsPanel, ZC.UI) end
         if ZC.Polish and ZC.Polish.ApplyChrome then pcall(ZC.Polish.ApplyChrome, ZC.Polish) end
         if ZC.Polish and ZC.Polish.ShowTour then pcall(ZC.Polish.ShowTour, ZC.Polish, false) end
-        if not ZoneClearerDB.showTracker then
+        if not ZoneClearerDB.showTracker and ZC.UI.tracker then
             ZC.UI.tracker:Hide()
         end
         ZC:Print("Loaded v" .. ZC:GetAddonVersion() .. ". Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
