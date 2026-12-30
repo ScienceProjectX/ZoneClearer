@@ -2767,7 +2767,8 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
                     result.stats.trainersDone = result.stats.trainersDone + 1
                 end
             end
-            if opts.includeTrainers == true and profOk and not complete and not skipped then
+            local trainNow = TD.CanTrainNow and TD:CanTrainNow(e)
+            if (opts.includeTrainers == true or trainNow) and profOk and not complete and not skipped then
                 result.stops[#result.stops + 1] = TD:BuildStop(e, targetMapID)
             end
         end

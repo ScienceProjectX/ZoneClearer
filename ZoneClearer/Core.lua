@@ -41,6 +41,10 @@ local DEFAULTS = {
     sharedSkip = true,
     zoneOverview = {},
     overviewBackground = true,
+    showPins = true,
+    celebrateZone = true,
+    tourDone = false,
+    seenTips = {},
 }
 
 local function DeepCopyTable(src)
@@ -83,6 +87,9 @@ function ZC:MigrateSavedVariables()
     if db.followMyRoute == nil then db.followMyRoute = true end
     if db.sharedSkip == nil then db.sharedSkip = true end
     if db.overviewBackground == nil then db.overviewBackground = true end
+    if db.showPins == nil then db.showPins = true end
+    if db.celebrateZone == nil then db.celebrateZone = true end
+    if type(db.seenTips) ~= "table" then db.seenTips = {} end
 end
 
 local CATEGORY_ORDER = { "quests", "secrets", "recipes", "pets", "trainers" }
@@ -176,9 +183,14 @@ function ZC:Print(msg)
 end
 
 function ZC:PrintHelp()
-    self:Print("Commands: /zc, /zc zone, /zc checklist, /zc flights, /zc recipes, /zc pets, /zc trainers, /zc filters, /zc options, /zc arrow, /zc trail, /zc sync, /zc share, /zc follow, /zc skip, /zc overview, /zc hidden, /zc hubs, /zc combat, /zc minimap, /zc refresh, /zc reset, /zc bug, /zc suppressed, /zc unsuppress")
-    self:Print("Thank you to |cFFFFE8A3cjber|r and |cFFFFE8A3Shortest Path Forever|r for the WoW: Forever walkable terrain nav grids, road network data, and pathfinding foundation.")
-    self:Print("Quest data comes from |cFFFFE8A3QuestieDB|r. Type |cFFFFE8A3/zc trail|r to show or hide World Map and Minimap breadcrumbs.")
+    self:Print("ZoneClearer help")
+    self:Print("/zc shows or hides the tracker. /zc zone locks the zone you are in.")
+    self:Print("/zc checklist opens the zone list. /zc overview shows what is left in each zone.")
+    self:Print("/zc skip skips the current stop. /zc options opens settings.")
+    self:Print("/zc filters opens the filter panel. /zc tour replays the short tour. /zc help shows this list again.")
+    self:Print("/zc sync shares party progress. /zc hidden explains quests that are not on the route.")
+    self:Print("Thank you to |cFFFFE8A3cjber|r and |cFFFFE8A3Shortest Path Forever|r for the walking path data.")
+    self:Print("Quest data comes from |cFFFFE8A3QuestieDB|r.")
 end
 
 -- Player-facing version always comes from ZoneClearer.toc, so a later build
@@ -417,7 +429,7 @@ function ZC:RestoreSkipped()
     if self.QuestData and self.QuestData.ClearAllSuppressions then
         self.QuestData:ClearAllSuppressions()
     end
-    self:Print("Restored all skipped stops and auto-suppressed quests.")
+    self:Print("Skipped stops are back on the route.")
     self:Refresh()
 end
 
@@ -623,6 +635,20 @@ function ZC:Refresh()
     self._lastRefreshDead = corpseStop ~= nil
     self:NoteQuestLogSnapshot(scan.activeLog)
     self:RememberZoneOverview(scan)
+    if self.Polish then
+        pcall(self.Polish.NotePace, self.Polish, scan, route)
+        pcall(self.Polish.RememberAlt, self.Polish, scan)
+        pcall(self.Polish.ShowPins, self.Polish, route)
+        local hint = self.Polish.TrainerHint and self.Polish:TrainerHint(scan)
+        scan.trainerHint = hint
+        if hint then self.Polish:MaybeTip("town", "Hub routing keeps town stops together. Turn it off in settings if you prefer.") end
+        if IsInGroup and IsInGroup() and not (ZoneClearerDB.syncGroup == true) then
+            self.Polish:MaybeTip("party", "You are in a group. Turn on Party Sync in settings if you want to share progress.")
+        end
+        if scan.dbReady and route and #route == 0 and not (deferred and #deferred > 0) then
+            pcall(self.Polish.Celebrate, self.Polish, scan)
+        end
+    end
 
     local quiet = ZoneClearerDB.quietCombat ~= false and self.inCombat
     local tracker = self.UI and self.UI.tracker
@@ -776,6 +802,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ZC.UI:RestorePosition()
         if ZC.UI.CreateMinimapButton then pcall(ZC.UI.CreateMinimapButton, ZC.UI) end
         if ZC.UI.RegisterOptionsPanel then pcall(ZC.UI.RegisterOptionsPanel, ZC.UI) end
+        if ZC.Polish and ZC.Polish.ApplyChrome then pcall(ZC.Polish.ApplyChrome, ZC.Polish) end
+        if ZC.Polish and ZC.Polish.ShowTour then pcall(ZC.Polish.ShowTour, ZC.Polish, false) end
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
@@ -968,6 +996,8 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         if ZC.Trail and ZC.Trail.Toggle then ZC.Trail:Toggle() end
     elseif cmd == "help" or cmd == "?" then
         ZC:PrintHelp()
+    elseif cmd == "tour" then
+        if ZC.Polish and ZC.Polish.ShowTour then ZC.Polish:ShowTour(true) end
     elseif cmd == "recipes" or cmd == "recipe" then
         if ZC.UI.OpenChecklistTab then
             ZC.UI:OpenChecklistTab("RECIPES")

@@ -1192,6 +1192,18 @@ function UI:UpdateTracker(scan, route, deferredPickups)
             string.format("Trainers: %d / %d (%d%%)", tDone, tTot, (tTot > 0) and math.floor((tDone / tTot) * 100 + 0.5) or 0),
             "Trainers: None in this zone", 0.62, 0.52, 0.86, CategoryIsOn("trainers"))
     end
+    if not self.paceText and self.tracker then
+        local pace = self.tracker:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        pace:SetPoint("BOTTOMLEFT", self.tracker, "BOTTOMLEFT", 14, 36)
+        pace:SetPoint("RIGHT", self.tracker, "RIGHT", -14, 0)
+        pace:SetJustifyH("LEFT")
+        self.paceText = pace
+    end
+    if self.paceText then
+        local eta = ZC.Polish and ZC.Polish.EtaText and ZC.Polish:EtaText(route)
+        local hint = scan.trainerHint
+        self.paceText:SetText((hint and (hint .. "  ") or "") .. (eta or ""))
+    end
 
     self:LayoutCategoryBars()
 
@@ -1698,6 +1710,7 @@ function UI:CreateFiltersPanel()
     end)
     f:Hide()
     self.filtersFrame = f
+    if ZC.Polish and ZC.Polish.ApplyChrome then ZC.Polish:ApplyChrome() end
     if self.tracker and self.tracker.HookScript then
         self.tracker:HookScript("OnHide", function()
             if UI.filtersFrame then UI.filtersFrame:Hide() end
@@ -1920,7 +1933,10 @@ function UI:CreateChecklist()
     })
     f:SetBackdropColor(0.08, 0.06, 0.04, 0.96)
     f:SetScript("OnDragStart", function(sf) sf:StartMoving() end)
-    f:SetScript("OnDragStop", function(sf) sf:StopMovingOrSizing() end)
+    f:SetScript("OnDragStop", function(sf)
+        sf:StopMovingOrSizing()
+        if ZC.Polish and ZC.Polish.SaveFrame then ZC.Polish:SaveFrame(sf, "checklistPos") end
+    end)
     RegisterSpecialFrame("ZoneClearerChecklistFrame")
 
     local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
@@ -1978,6 +1994,7 @@ function UI:CreateChecklist()
 
     f:Hide()
     self.checklist = f
+    if ZC.Polish and ZC.Polish.ApplyChrome then ZC.Polish:ApplyChrome() end
     return f
 end
 
@@ -2574,7 +2591,10 @@ function UI:CreateOverview()
     })
     f:SetBackdropColor(0.08, 0.06, 0.04, 0.96)
     f:SetScript("OnDragStart", function(sf) sf:StartMoving() end)
-    f:SetScript("OnDragStop", function(sf) sf:StopMovingOrSizing() end)
+    f:SetScript("OnDragStop", function(sf)
+        sf:StopMovingOrSizing()
+        if ZC.Polish and ZC.Polish.SaveFrame then ZC.Polish:SaveFrame(sf, "overviewPos") end
+    end)
     local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
     local hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -2588,6 +2608,7 @@ function UI:CreateOverview()
     self.overviewBody = body
     f:Hide()
     self.overview = f
+    if ZC.Polish and ZC.Polish.ApplyChrome then ZC.Polish:ApplyChrome() end
     return f
 end
 
@@ -2611,6 +2632,10 @@ function UI:PopulateOverview()
             local filling = ZoneClearerDB and ZoneClearerDB.overviewBackground ~= false
             lines[#lines + 1] = z.name .. (filling and "  filling in" or "  not visited yet")
         end
+    end
+    if ZC.Polish and ZC.Polish.AltLines then
+        local extra = ZC.Polish:AltLines()
+        for i = 1, #extra do lines[#lines + 1] = extra[i] end
     end
     self.overviewBody:SetText(table.concat(lines, "\n"))
 end
@@ -2681,8 +2706,8 @@ function UI:MinimapTooltip(b)
         end
     end
     tip:AddLine(" ")
-    tip:AddLine("|cFFFFFFFFLeft-click:|r toggle tracker")
-    tip:AddLine("|cFFFFFFFFRight-click:|r toggle zone checklist")
+    tip:AddLine("|cFFFFFFFFLeft-click:|r show or hide ZoneClearer")
+    tip:AddLine("|cFFFFFFFFRight-click:|r quick settings")
     tip:AddLine("|cFFFFFFFFShift-click:|r toggle compass arrow")
     tip:AddLine("|cFFAAAAAADrag to move|r")
     tip:Show()
@@ -2692,7 +2717,11 @@ function UI:OnMinimapClick(button)
     if IsShiftKeyDown and IsShiftKeyDown() then
         ZC:ToggleArrow()
     elseif button == "RightButton" then
-        self:ToggleChecklist()
+        if ZC.Polish and ZC.Polish.ToggleMinimapMenu then
+            ZC.Polish:ToggleMinimapMenu()
+        else
+            self:ToggleChecklist()
+        end
     else
         if self.tracker and self.tracker:IsShown() then
             ZoneClearerDB.showTracker = false
@@ -2735,7 +2764,11 @@ function UI:RegisterOptionsPanel()
         { key = "overviewBackground", label = "Fill Overview", tip = "Fill unvisited overview zones while idle and out of combat.", def = true },
         { key = "showTrail", label = "Map Trail", tip = "Draw the walking trail.", def = true },
         { key = "includeFlights", label = "Flight Paths", tip = "Add undiscovered flight masters.", def = true },
+        { key = "showPins", label = "Map Pins", tip = "Show route stops on the map.", def = true },
+        { key = "celebrateZone", label = "Zone Cleared Notice", tip = "Show a short notice when a zone is cleared.", def = true },
+        { key = "minimapHide", label = "Hide Minimap Button", tip = "Hide the minimap button.", def = false },
     }
+    local advancedFrom = 8
     local y = -56
     for i = 1, #checks do
         local spec = checks[i]
@@ -2755,6 +2788,9 @@ function UI:RegisterOptionsPanel()
             local on = selfBtn:GetChecked() and true or false
             if spec.key == "syncGroup" and ZC.SetSyncGroup then
                 ZC:SetSyncGroup(on)
+            elseif spec.key == "minimapHide" then
+                ZoneClearerDB.minimapHide = on
+                if UI.UpdateMinimapButton then UI:UpdateMinimapButton() end
             else
                 if spec.def then
                     ZoneClearerDB[spec.key] = on
@@ -2765,10 +2801,28 @@ function UI:RegisterOptionsPanel()
             end
         end)
         cb.spec = spec
+        cb.label = label
         panel["cb" .. i] = cb
         y = y - 26
     end
+    local advBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    advBtn:SetSize(120, 22)
+    advBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -56 - 7 * 26)
+    advBtn:SetText("Advanced")
+    advBtn:SetScript("OnClick", function()
+        panel.showAdvanced = not panel.showAdvanced
+        panel:GetScript("OnShow")(panel)
+    end)
+    advBtn:SetScript("OnEnter", function(b)
+        GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Advanced", 1, 0.82, 0)
+        GameTooltip:AddLine("Show extra settings. New players can leave these alone.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    advBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     panel:SetScript("OnShow", function()
+        local showAdv = panel.showAdvanced and true or false
+        advBtn:SetText(showAdv and "Basic" or "Advanced")
         for i = 1, #checks do
             local spec = checks[i]
             local cb = panel["cb" .. i]
@@ -2777,6 +2831,13 @@ function UI:RegisterOptionsPanel()
                 cb:SetChecked(val ~= false)
             else
                 cb:SetChecked(val == true)
+            end
+            if i >= advancedFrom and not showAdv then
+                cb:Hide()
+                if cb.label then cb.label:Hide() end
+            else
+                cb:Show()
+                if cb.label then cb.label:Show() end
             end
         end
     end)

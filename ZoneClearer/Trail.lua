@@ -582,6 +582,9 @@ function Trail:Refresh()
         self._worldSig = nil
     end
     self:RefreshMinimap()
+    if ZC.Polish and ZC.Polish.ShowPins then
+        pcall(ZC.Polish.ShowPins, ZC.Polish, ZC.lastRoute)
+    end
 end
 
 function Trail:DiagStatus()
