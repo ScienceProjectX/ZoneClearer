@@ -1383,10 +1383,12 @@ end
 
 function QuestData:BeginSkillScan()
     self._scanSkillCache = {}
+    self._scanRepCache = {}
 end
 
 function QuestData:EndSkillScan()
     self._scanSkillCache = nil
+    self._scanRepCache = nil
 end
 
 function QuestData:GetPlayerSkillRank(skillID)
@@ -1399,10 +1401,20 @@ function QuestData:GetPlayerSkillRank(skillID)
     local want = self.SKILL_NAMES[skillID]
     local csi = _G.C_SkillInfo
     local rank
-    if type(csi) == "table" and type(csi.GetNumSkillLines) == "function" and type(csi.GetSkillLineInfo) == "function" then
-        rank = ScanCSkillInfo(skillID, want)
-    else
-        rank = ScanClassicSkills(skillID, want)
+    -- Forever can read a skill by ID even when its header is collapsed, so this
+    -- avoids expanding the Skills pane during a zone scan.
+    if type(csi) == "table" and type(csi.GetSkillLineInfoByID) == "function" then
+        local ok, info = pcall(csi.GetSkillLineInfoByID, skillID)
+        if ok and type(info) == "table" and not info.isHeader and info.rank ~= nil then
+            rank = tonumber(info.rank) or 0
+        end
+    end
+    if rank == nil then
+        if type(csi) == "table" and type(csi.GetNumSkillLines) == "function" and type(csi.GetSkillLineInfo) == "function" then
+            rank = ScanCSkillInfo(skillID, want)
+        else
+            rank = ScanClassicSkills(skillID, want)
+        end
     end
     if cache then cache[skillID] = { rank = rank } end
     return rank
@@ -1423,11 +1435,26 @@ end
 -- Returns the player's absolute reputation with a faction, or nil if it cannot be verified.
 function QuestData:GetPlayerRepValue(factionID)
     if type(factionID) ~= "number" then return nil end
-    if type(GetFactionInfoByID) == "function" then
-        local ok, name, _, _, _, _, value = pcall(GetFactionInfoByID, factionID)
-        if ok and name ~= nil and type(value) == "number" then return value end
+    local cache = self._scanRepCache
+    if cache and cache[factionID] ~= nil then
+        local cached = cache[factionID]
+        if cached == false then return nil end
+        return cached
     end
-    return nil
+    local value
+    -- Forever removed GetFactionInfoByID. currentStanding is the absolute reputation.
+    if C_Reputation and type(C_Reputation.GetFactionDataByID) == "function" then
+        local ok, data = pcall(C_Reputation.GetFactionDataByID, factionID)
+        if ok and type(data) == "table" and type(data.currentStanding) == "number" then
+            value = data.currentStanding
+        end
+    end
+    if value == nil and type(GetFactionInfoByID) == "function" then
+        local ok, name, _, _, _, _, standing = pcall(GetFactionInfoByID, factionID)
+        if ok and name ~= nil and type(standing) == "number" then value = standing end
+    end
+    if cache then cache[factionID] = value == nil and false or value end
+    return value
 end
 
 -- v1.7.0 battleground / PvP quest sorts in QuestieDB: 3277 Warsong Gulch, 3358 Arathi Basin, 2597 Alterac Valley.
@@ -1588,6 +1615,11 @@ end
 function QuestData:PlayerKnowsSpell(spellID)
     spellID = math.abs(tonumber(spellID) or 0)
     if spellID <= 0 then return nil end
+    -- Forever has C_SpellBook.IsSpellKnown. C_Spell.IsSpellKnown is not a Forever API.
+    if C_SpellBook and type(C_SpellBook.IsSpellKnown) == "function" then
+        local ok, known = pcall(C_SpellBook.IsSpellKnown, spellID)
+        if ok then return known and true or false end
+    end
     if C_Spell and type(C_Spell.IsSpellKnown) == "function" then
         local ok, known = pcall(C_Spell.IsSpellKnown, spellID)
         if ok then return known and true or false end
@@ -2090,13 +2122,13 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
 
     if not targetMapID then return result end
 
+    self:BeginSkillScan()
     local ctx = self:GetPlayerContext()
     local activeLogForBooks = activeLog or {}
     local curMap, px, py = self:GetPlayerPosOnMap(targetMapID)
     local refX, refY = (curMap == targetMapID and px) or 50, (curMap == targetMapID and py) or 50
 
     if result.dbReady then
-        self:BeginSkillScan()
         local candidateIDs = self:GetCandidateQuestIDsForZone(targetMapID)
         local candidateSet = {}
         for i = 1, #candidateIDs do candidateSet[candidateIDs[i]] = true end
@@ -2263,8 +2295,6 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
                 end
             end
         end
-        self:EndSkillScan()
-
         -- v1.2.0: build sync sets for Party Sync
         for qid in pairs(activeLog) do
             if candidateSet[qid] and not self:IsLibraryQuest(qid) then
@@ -2521,6 +2551,7 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
             petsQuests = opts.petsQuests,
             includeDungeons = opts.includeDungeons,
         }
+        if PD.BeginOwnershipScan then PD:BeginOwnershipScan() end
         local pets = PD:GetEntriesForZone(targetMapID, ctx.faction, petOpts)
         for i = 1, #pets do
             local e = pets[i]
@@ -2630,6 +2661,7 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
         self:StripQuestRouteStops(result)
     end
 
+    self:EndSkillScan()
     return result
 end
 
@@ -2725,6 +2757,19 @@ end
 function QuestData:GetFlightMastersForZone(targetMapID, faction)
     local out = {}
     if not targetMapID then return out end
+    self.flightZoneCache = self.flightZoneCache or {}
+    local cacheKey = tostring(targetMapID) .. ":" .. tostring(faction or "")
+    local cached = self.flightZoneCache[cacheKey]
+    if cached then
+        local copy = {}
+        for i = 1, #cached do
+            local src = cached[i]
+            local row = {}
+            for k, v in pairs(src) do row[k] = v end
+            copy[i] = row
+        end
+        return copy
+    end
     local cache = self:BuildFlightMasterCache()
     local SD = ZC.SecretsData
     local usedCatalog = {}
@@ -2779,7 +2824,15 @@ function QuestData:GetFlightMastersForZone(targetMapID, faction)
         end
     end
     table.sort(out, function(a, b) return (a.hubName or "") < (b.hubName or "") end)
-    return out
+    self.flightZoneCache[cacheKey] = out
+    local copy = {}
+    for i = 1, #out do
+        local src = out[i]
+        local row = {}
+        for k, v in pairs(src) do row[k] = v end
+        copy[i] = row
+    end
+    return copy
 end
 
 -- All faction-eligible flight points across zones (for proximity marking).

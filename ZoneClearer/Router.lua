@@ -4,10 +4,17 @@ local Router = {}
 ZC.Router = Router
 
 function Router:GetMapScale(uiMapID)
+    if uiMapID then
+        self._mapScale = self._mapScale or {}
+        local cached = self._mapScale[uiMapID]
+        if cached then return cached[1], cached[2] end
+    end
     if uiMapID and C_Map and C_Map.GetMapWorldSize then
         local ok, w, h = pcall(C_Map.GetMapWorldSize, uiMapID)
         if ok and type(w) == "number" and w > 100 and type(h) == "number" and h > 100 then
-            return w / 100, h / 100
+            local sx, sy = w / 100, h / 100
+            self._mapScale[uiMapID] = { sx, sy }
+            return sx, sy
         end
     end
     return 35.0, 23.33
@@ -156,13 +163,15 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
     end
 
     local flightPoints = self.flightPoints
+    local unlockedFlights = {}
+    if type(flightPoints) == "table" then
+        for i = 1, #flightPoints do
+            if flightPoints[i].known then unlockedFlights[#unlockedFlights + 1] = flightPoints[i] end
+        end
+    end
     local function flightWalk(ax, ay, bx, by)
         local direct = dist(ax, ay, bx, by)
-        if type(flightPoints) ~= "table" then return direct end
-        local unlocked = {}
-        for i = 1, #flightPoints do
-            if flightPoints[i].known then unlocked[#unlocked + 1] = flightPoints[i] end
-        end
+        local unlocked = unlockedFlights
         if #unlocked < 2 then return direct end
         local best = direct
         for i = 1, #unlocked do

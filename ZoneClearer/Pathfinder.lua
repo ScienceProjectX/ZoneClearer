@@ -182,7 +182,9 @@ function Pathfinder:InstallMockGrid(spec)
     self.costCache = {}
     self.pairBudgetUsed = 0
     self.costQueue = {}
+    self.costQueueHead = 1
     self.costQueued = {}
+    self.costCacheN = 0
     self.job = nil
     self.active = nil
 end
@@ -192,7 +194,9 @@ function Pathfinder:ClearMockGrid()
     self.clusterCache = {}
     self.pathCache = {}
     self.costCache = {}
+    self.costCacheN = 0
     self.costQueue = {}
+    self.costQueueHead = 1
     self.costQueued = {}
     self.job = nil
     self.active = nil
@@ -328,7 +332,9 @@ function Pathfinder:SetActiveContinent(continent)
         self:DropDecodedContinent(self.activeContinent)
         self.pathCache = {}
         self.costCache = {}
+        self.costCacheN = 0
         self.costQueue = {}
+        self.costQueueHead = 1
         self.costQueued = {}
         self.job = nil
         self.active = nil
@@ -1160,9 +1166,39 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
     return result
 end
 
+local function CostQueueLen(self)
+    local q = self.costQueue
+    if not q then return 0 end
+    local head = self.costQueueHead or 1
+    local n = #q - head + 1
+    if n < 0 then return 0 end
+    return n
+end
+
+local function DequeueCost(self)
+    local q = self.costQueue
+    if not q then return nil end
+    local head = self.costQueueHead or 1
+    local item = q[head]
+    if not item then return nil end
+    q[head] = nil
+    head = head + 1
+    if head > 32 and head > (#q / 2) then
+        local compact = {}
+        for i = head, #q do
+            compact[#compact + 1] = q[i]
+        end
+        self.costQueue = compact
+        head = 1
+    end
+    self.costQueueHead = head
+    return item
+end
+
 function Pathfinder:QueueCost(mapID, x1, y1, x2, y2)
     self.costCache = self.costCache or {}
     self.costQueue = self.costQueue or {}
+    self.costQueueHead = self.costQueueHead or 1
     self.costQueued = self.costQueued or {}
     local key = CacheKey(mapID, x1, y1, x2, y2)
     if self.costCache[key] or self.costQueued[key] then return end
@@ -1172,17 +1208,29 @@ function Pathfinder:QueueCost(mapID, x1, y1, x2, y2)
 end
 
 function Pathfinder:CostsReady()
-    return not self.costsPending and not self.job and #(self.costQueue or {}) == 0
+    return not self.costsPending and not self.job and CostQueueLen(self) == 0
 end
 
-local function CacheCost(self, key, path, euclid)
+local COST_CACHE_CAP = 5000
+
+local function CacheCost(self, key, path, euclid, keepPath)
     self.costCache = self.costCache or {}
     self.costQueued = self.costQueued or {}
     local cost = (path and path.costYards) or euclid
     local walk = (path and path.walkYards) or euclid
     local fallback = not path or path.fallback
+    if self.costCache[key] == nil then
+        self.costCacheN = (self.costCacheN or 0) + 1
+    end
+    if (self.costCacheN or 0) > COST_CACHE_CAP then
+        self.costCache = {}
+        self.pathCache = {}
+        self.costCacheN = 1
+    end
     self.costCache[key] = { cost = cost, walk = walk, fallback = fallback }
-    if path then
+    -- Cost jobs only need the yard totals. Full waypoint lists stay for the
+    -- active arrow path, which FindPath stores separately.
+    if keepPath and path then
         self.pathCache = self.pathCache or {}
         self.pathCache[key] = path
     end
@@ -1203,7 +1251,7 @@ function Pathfinder:TravelCost(mapID, x1, y1, x2, y2, opts)
     -- Unit tests on the tiny mock grid still resolve costs immediately.
     if self.mock or opts.sync then
         local path = self:FindPath(mapID, x1, y1, x2, y2)
-        CacheCost(self, key, path, euclid)
+        CacheCost(self, key, path, euclid, true)
         local c = self.costCache[key]
         return c.cost, c.walk, c.fallback
     end
@@ -1474,7 +1522,7 @@ local function FinishJob(self, job)
         path = StraightPath(spec.mapID, spec.x1, spec.y1, spec.x2, spec.y2)
     end
     local key = spec.key or CacheKey(spec.mapID, spec.x1, spec.y1, spec.x2, spec.y2)
-    CacheCost(self, key, path, path.walkYards)
+    CacheCost(self, key, path, path.walkYards, job.kind == "active")
     if job.kind == "active" then
         self.active = self.active or {}
         local active = self.active
@@ -1494,7 +1542,7 @@ end
 function Pathfinder:HasWork()
     if self.job then return true end
     if self.pendingActive then return true end
-    if self.costQueue and #self.costQueue > 0 then return true end
+    if CostQueueLen(self) > 0 then return true end
     return false
 end
 
@@ -1518,14 +1566,15 @@ function Pathfinder:Pump(budgetMs)
                 stopID = p.stopID,
             })
         end
-        local q = self.costQueue
-        if q and #q > 0 then
-            local item = table.remove(q, 1)
-            return StartJob(self, {
-                kind = "cost",
-                mapID = item.mapID, x1 = item.x1, y1 = item.y1, x2 = item.x2, y2 = item.y2,
-                key = item.key,
-            })
+        if CostQueueLen(self) > 0 then
+            local item = DequeueCost(self)
+            if item then
+                return StartJob(self, {
+                    kind = "cost",
+                    mapID = item.mapID, x1 = item.x1, y1 = item.y1, x2 = item.x2, y2 = item.y2,
+                    key = item.key,
+                })
+            end
         end
         return nil
     end
@@ -1562,7 +1611,7 @@ function Pathfinder:Pump(budgetMs)
         if ClockMs() >= deadline then break end
     end
 
-    if (not self.job) and (not self.pendingActive) and #(self.costQueue or {}) == 0 then
+    if (not self.job) and (not self.pendingActive) and CostQueueLen(self) == 0 then
         if self.costsPending then
             self.costsPending = false
             self.costsJustFinished = true

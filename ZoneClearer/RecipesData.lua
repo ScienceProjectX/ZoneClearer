@@ -230,6 +230,18 @@ for i = 1, #RecipesData.ENTRIES do
     if e.itemID then RecipesData.BY_ITEM[e.itemID] = RecipesData.BY_ITEM[e.itemID] or e end
     if e.spellID then RecipesData.BY_SPELL[e.spellID] = RecipesData.BY_SPELL[e.spellID] or e end
 end
+RecipesData.BY_MAP = {}
+for i = 1, #RecipesData.ENTRIES do
+    local e = RecipesData.ENTRIES[i]
+    if e.mapID then
+        local list = RecipesData.BY_MAP[e.mapID]
+        if not list then
+            list = {}
+            RecipesData.BY_MAP[e.mapID] = list
+        end
+        list[#list + 1] = e
+    end
+end
 
 local function Plain(value)
     if type(issecretvalue) == "function" and issecretvalue(value) then return nil end
@@ -328,6 +340,7 @@ end
 
 function RecipesData:SetBankOpen(open)
     self.bankOpen = open and true or false
+    self._bankScanFresh = false
 end
 
 function RecipesData:ScanBank()
@@ -353,6 +366,7 @@ function RecipesData:ScanBank()
             cache[tostring(itemID)] = nil
         end
     end
+    self._bankScanFresh = true
     return true
 end
 
@@ -363,7 +377,7 @@ end
 
 function RecipesData:BankCount(itemID)
     if not itemID then return 0 end
-    if self.bankOpen then
+    if self.bankOpen and not self._bankScanFresh then
         self:ScanBank()
     end
     local bags = self:BagCount(itemID)
@@ -406,6 +420,10 @@ end
 
 local function SpellKnown(spellID)
     if not spellID then return false end
+    if C_SpellBook and type(C_SpellBook.IsSpellKnown) == "function" then
+        local ok, known = pcall(C_SpellBook.IsSpellKnown, spellID)
+        if ok and known then return true end
+    end
     if C_Spell and type(C_Spell.IsSpellKnown) == "function" then
         local ok, known = pcall(C_Spell.IsSpellKnown, spellID)
         if ok and known then return true end
@@ -578,9 +596,11 @@ function RecipesData:GetEntriesForZone(mapID, faction, opts)
     opts = opts or {}
     local out = {}
     if not mapID then return out end
-    for i = 1, #self.ENTRIES do
-        local e = self.ENTRIES[i]
-        if e.mapID == mapID and self:FactionOK(e, faction) then
+    local list = self.BY_MAP and self.BY_MAP[mapID]
+    if not list then return out end
+    for i = 1, #list do
+        local e = list[i]
+        if self:FactionOK(e, faction) then
             if not (e.inDungeon and opts.includeDungeons == false) then
                 out[#out + 1] = e
             end
