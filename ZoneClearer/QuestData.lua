@@ -1332,6 +1332,104 @@ function QuestData:CurrentDungeon()
     }
 end
 
+-- Quest, book, and recipe lists for one instance. Built once QuestieDB is ready.
+-- An empty result is never stored before that.
+function QuestData:DungeonIndex(instanceID)
+    self.dungeonIndex = self.dungeonIndex or {}
+    return self.dungeonIndex[instanceID]
+end
+
+local function SpawnInAreas(spawns, areas)
+    if type(spawns) ~= "table" or type(areas) ~= "table" then return false end
+    for areaID in pairs(spawns) do
+        if areas[areaID] then return true end
+    end
+    return false
+end
+
+-- A quest belongs here when its sort is one of the instance areas, or when an
+-- objective creature or object has a spawn in one of those areas.
+function QuestData:QuestBelongsToDungeon(questID, areas)
+    local zos = _G.QuestDB.Get(questID, "zoneOrSort")
+    if type(zos) == "number" and areas[zos] then return true end
+    local obj = _G.QuestDB.Get(questID, "objectives")
+    if type(obj) ~= "table" then return false end
+    if type(obj[1]) == "table" and _G.NpcDB and _G.NpcDB.Get then
+        for i = 1, #obj[1] do
+            local e = obj[1][i]
+            local id = type(e) == "table" and e[1] or e
+            if id and SpawnInAreas(_G.NpcDB.Get(id, "spawns"), areas) then return true end
+        end
+    end
+    if type(obj[2]) == "table" and _G.ObjectDB and _G.ObjectDB.Get then
+        for i = 1, #obj[2] do
+            local e = obj[2][i]
+            local id = type(e) == "table" and e[1] or e
+            if id and SpawnInAreas(_G.ObjectDB.Get(id, "spawns"), areas) then return true end
+        end
+    end
+    return false
+end
+
+function QuestData:EnsureDungeonIndex(dungeon)
+    if not dungeon or not dungeon.known or not self:IsQuestieDBReady() then return nil end
+    local cached = self:DungeonIndex(dungeon.id)
+    if cached and cached.ready then return cached end
+    if cached and cached.building then return cached end
+
+    local ids = _G.QuestDB.GetAllIds and _G.QuestDB.GetAllIds() or {}
+    local index = { quests = {}, books = {}, recipes = {}, ready = false, building = true, cursor = 1, ids = ids }
+    self.dungeonIndex[dungeon.id] = index
+    self.dungeonIndexWalks = (self.dungeonIndexWalks or 0) + 1
+
+    local function consider(qid)
+        if self:IsLibraryQuest(qid) then return end
+        if self:QuestBelongsToDungeon(qid, dungeon.areas) then
+            index.quests[#index.quests + 1] = qid
+        end
+    end
+
+    local function finish()
+        if ZC.SecretsData and ZC.SecretsData.ENTRIES then
+            for i = 1, #ZC.SecretsData.ENTRIES do
+                local e = ZC.SecretsData.ENTRIES[i]
+                if e.inDungeon and e.kind == "BOOK" and (TextHas(e.subzone, dungeon.name) or TextHas(e.notes, dungeon.name) or TextHas(e.name, dungeon.name)) then
+                    index.books[#index.books + 1] = e
+                end
+            end
+        end
+        if ZC.RecipesData and ZC.RecipesData.ENTRIES then
+            for i = 1, #ZC.RecipesData.ENTRIES do
+                local e = ZC.RecipesData.ENTRIES[i]
+                if e.inDungeon and (TextHas(e.notes, dungeon.name) or TextHas(e.sourceName, dungeon.name)) then
+                    index.recipes[#index.recipes + 1] = e
+                end
+            end
+        end
+        index.ready = true
+        index.building = false
+        index.ids = nil
+        if ZC.ScheduleRefresh then ZC.ScheduleRefresh(0.05) end
+    end
+
+    local function step()
+        local stop = math.min(#ids, index.cursor + 249)
+        for i = index.cursor, stop do
+            consider(ids[i])
+        end
+        index.cursor = stop + 1
+        if index.cursor > #ids then
+            finish()
+        elseif C_Timer and C_Timer.After then
+            C_Timer.After(0, step)
+        else
+            step()
+        end
+    end
+    step()
+    return index
+end
+
 function QuestData:ScanDungeon(opts)
     opts = opts or {}
     local dungeon = self:CurrentDungeon()
@@ -1374,24 +1472,21 @@ function QuestData:ScanDungeon(opts)
     }
 
     local inLog, available, done = {}, {}, {}
-    if opts.includeQuests ~= false and result.dbReady and dungeon.known then
-        local ids = _G.QuestDB.GetAllIds and _G.QuestDB.GetAllIds() or {}
-        for i = 1, #ids do
-            local qid = ids[i]
-            local zos = _G.QuestDB.Get(qid, "zoneOrSort")
-            if type(zos) == "number" and dungeon.areas[zos] and not self:IsLibraryQuest(qid) then
-                local qName = _G.QuestDB.Get(qid, "name") or ("Quest #" .. qid)
-                local qLevel = _G.QuestDB.Get(qid, "questLevel") or 0
-                if self:IsQuestCompleted(qid) then
-                    if self:IsQuestTakeableByContext(qid, ctx) then
-                        done[#done + 1] = { questID = qid, id = qid, name = qName, level = qLevel, status = "DONE" }
-                    end
-                elseif activeLog[qid] then
-                    local status = activeLog[qid].isComplete and "TURNIN" or "ACTIVE"
-                    inLog[#inLog + 1] = { questID = qid, id = qid, name = qName, level = qLevel, status = status }
-                elseif self:IsQuestEligibleForPlayer(qid, ctx, scanOpts, activeLog) then
-                    available[#available + 1] = { questID = qid, id = qid, name = qName, level = qLevel, status = "AVAILABLE" }
+    local index = dungeon.known and self:EnsureDungeonIndex(dungeon) or nil
+    if opts.includeQuests ~= false and index and index.ready then
+        for i = 1, #index.quests do
+            local qid = index.quests[i]
+            local qName = _G.QuestDB.Get(qid, "name") or ("Quest #" .. qid)
+            local qLevel = _G.QuestDB.Get(qid, "questLevel") or 0
+            if self:IsQuestCompleted(qid) then
+                if self:IsQuestTakeableByContext(qid, ctx) then
+                    done[#done + 1] = { questID = qid, id = qid, name = qName, level = qLevel, status = "DONE" }
                 end
+            elseif activeLog[qid] then
+                local status = activeLog[qid].isComplete and "TURNIN" or "ACTIVE"
+                inLog[#inLog + 1] = { questID = qid, id = qid, name = qName, level = qLevel, status = status }
+            elseif self:IsQuestEligibleForPlayer(qid, ctx, scanOpts, activeLog) then
+                available[#available + 1] = { questID = qid, id = qid, name = qName, level = qLevel, status = "AVAILABLE" }
             end
         end
     end
@@ -1430,11 +1525,10 @@ function QuestData:ScanDungeon(opts)
 
     local faction = ctx and ctx.faction
     local level = ctx and ctx.level or 1
-    if opts.includeSecrets ~= false and ZC.SecretsData and ZC.SecretsData.ENTRIES then
-        for i = 1, #ZC.SecretsData.ENTRIES do
-            local e = ZC.SecretsData.ENTRIES[i]
-            if e.inDungeon and e.kind == "BOOK" and FactionOK(e.faction, faction) and (not e.minLevel or level >= e.minLevel) then
-                if TextHas(e.subzone, dungeon.name) or TextHas(e.notes, dungeon.name) or TextHas(e.name, dungeon.name) then
+    if opts.includeSecrets ~= false and index and index.ready then
+        for i = 1, #index.books do
+            local e = index.books[i]
+            if FactionOK(e.faction, faction) and (not e.minLevel or level >= e.minLevel) then
                     local collected = ZC.SecretsData.IsCollected and ZC.SecretsData:IsCollected(e)
                     result.stats.secretsTotal = result.stats.secretsTotal + 1
                     if collected then result.stats.secretsDone = result.stats.secretsDone + 1 end
@@ -1447,16 +1541,15 @@ function QuestData:ScanDungeon(opts)
                     elseif not collected and ignored[stopID] then
                         result.stats.secretsDone = result.stats.secretsDone + 1
                     end
-                end
             end
         end
     end
 
-    if opts.includeRecipes ~= false and ZC.RecipesData and ZC.RecipesData.ENTRIES then
+    if opts.includeRecipes ~= false and index and index.ready and ZC.RecipesData then
         local RD = ZC.RecipesData
-        for i = 1, #RD.ENTRIES do
-            local e = RD.ENTRIES[i]
-            if e.inDungeon and FactionOK(e.faction, faction) and (TextHas(e.notes, dungeon.name) or TextHas(e.sourceName, dungeon.name)) then
+        for i = 1, #index.recipes do
+            local e = index.recipes[i]
+            if FactionOK(e.faction, faction) then
                 local profOK = not RD.ProfessionOK or RD:ProfessionOK(e, opts.recipesProfession or (opts.recipesMyProfOnly == false and "all" or "mine"))
                 local sourceOK = not RD.SourceOK or RD:SourceOK(e, opts)
                 if profOK and sourceOK then
@@ -1478,7 +1571,9 @@ function QuestData:ScanDungeon(opts)
         end
     end
 
-    if not dungeon.known or (result.stats.questsTotal == 0 and result.stats.secretsTotal == 0 and result.stats.recipesTotal == 0) then
+    if dungeon.known and result.dbReady and not (index and index.ready) then
+        result.emptyNote = "Reading this dungeon's list."
+    elseif not dungeon.known or (result.stats.questsTotal == 0 and result.stats.secretsTotal == 0 and result.stats.recipesTotal == 0) then
         result.emptyNote = "No quest, book, or recipe data for this dungeon."
     end
     return result

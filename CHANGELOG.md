@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.11
+- The dungeon checklist no longer reads the whole quest database every time the tracker refreshes inside an instance. It builds that dungeon's list once, then only updates progress. A quest already in your log is also listed when its objective is inside the dungeon, even if the quest is sorted under an outdoor zone.
+
 ## v1.15.10
 - When you enter a dungeon or raid, the tracker shows that place's quests, books, and recipes, with progress. Quests already in your log come first, then quests you can still pick up, then ones you have finished. The arrow, trail, and distances stay hidden inside, because the game does not give a position there.
 - Leaving returns the tracker to the zone you were using, including a zone you set by hand. Battlegrounds and arenas keep the normal zone list. Dungeon routing stays off unless you turn it on, and entering a dungeon does not add dungeon stops to your outdoor route.
