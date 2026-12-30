@@ -677,7 +677,7 @@ local function StepSearch(job, nodeBudget, deadlineMs)
                 job.status = "done"
                 return "done"
             end
-            job.expand = job.expand + 1
+            job.expand = (job.expand or 0) + 1
             expanded = expanded + 1
             if job.expand > job.maxExpand then
                 job.status = "fail"
@@ -759,7 +759,7 @@ end
 ---------------------------------------------------------------------------
 -- Line of sight / string pulling
 ---------------------------------------------------------------------------
-function Pathfinder:LineClear(walkable, x0, y0, x1, y1)
+function Pathfinder:LineClear(walkable, x0, y0, x1, y1, roadAt, keepRoad)
     local dx, dy = x1 - x0, y1 - y0
     local steps = max(abs(dx), abs(dy))
     if steps <= 1 then return walkable(x1, y1) end
@@ -767,18 +767,31 @@ function Pathfinder:LineClear(walkable, x0, y0, x1, y1)
         local x = floor(x0 + dx * i / steps + 0.5)
         local y = floor(y0 + dy * i / steps + 0.5)
         if not walkable(x, y) then return false end
+        -- A road route must not be pulled onto open ground beside the road.
+        if keepRoad and roadAt and (roadAt(x, y) or 0) < 0.15 then return false end
     end
     return true
 end
 
-function Pathfinder:SmoothCells(cells, walkable)
+local function SegmentKeepsRoad(cells, i, j, roadAt)
+    if not roadAt or j <= i then return false end
+    local hits, n = 0, 0
+    for k = i, j do
+        n = n + 1
+        if (roadAt(cells[k].x, cells[k].y) or 0) >= 0.20 then hits = hits + 1 end
+    end
+    return n > 0 and (hits / n) >= 0.45
+end
+
+function Pathfinder:SmoothCells(cells, walkable, roadAt)
     if type(cells) ~= "table" or #cells <= 2 then return cells end
     local out = { cells[1] }
     local i = 1
     while i < #cells do
         local best = i + 1
         for j = #cells, i + 2, -1 do
-            if self:LineClear(walkable, cells[i].x, cells[i].y, cells[j].x, cells[j].y) then
+            local keepRoad = SegmentKeepsRoad(cells, i, j, roadAt)
+            if self:LineClear(walkable, cells[i].x, cells[i].y, cells[j].x, cells[j].y, roadAt, keepRoad) then
                 best = j
                 break
             end
@@ -792,7 +805,7 @@ end
 ---------------------------------------------------------------------------
 -- Public path queries
 ---------------------------------------------------------------------------
-local function StraightPath(mapID, x1, y1, x2, y2)
+local function StraightPath(mapID, x1, y1, x2, y2, reason)
     local yards = 0
     if ZC.Router and ZC.Router.DistanceYards then
         yards = ZC.Router:DistanceYards(mapID, x1, y1, x2, y2)
@@ -800,12 +813,14 @@ local function StraightPath(mapID, x1, y1, x2, y2)
         local dx, dy = (x2 - x1) * 35, (y2 - y1) * 23.33
         yards = sqrt(dx * dx + dy * dy)
     end
+    Pathfinder.lastFallbackReason = reason or "straight-line fallback"
     return {
         mapID = mapID,
         points = { { x = x1, y = y1 }, { x = x2, y = y2 } },
         walkYards = yards,
         costYards = yards,
         fallback = true,
+        fallbackReason = Pathfinder.lastFallbackReason,
     }
 end
 
@@ -1015,7 +1030,7 @@ end
 local function FinishWorldPath(prep, cells, cost)
     local self = Pathfinder
     local st = prep.st
-    local smooth = self:SmoothCells(cells, prep.walkable)
+    local smooth = self:SmoothCells(cells, prep.walkable, prep.roadAt)
     local points = { { x = prep.x1, y = prep.y1 } }
     for i = 1, #smooth do
         local wx = st.x0 + (smooth[i].x + 0.5) * st.cs
@@ -1041,7 +1056,7 @@ local function FinishWorldPath(prep, cells, cost)
 end
 
 local function FinishMockPath(mock, mapID, x1, y1, x2, y2, cells, cost, walkable)
-    local smooth = Pathfinder:SmoothCells(cells, walkable)
+    local smooth = Pathfinder:SmoothCells(cells, walkable, function(x, y) return MockRoad(mock, x, y) end)
     local points = { { x = x1, y = y1 } }
     for i = 1, #smooth do
         local mx, my = MockToMap(mock, smooth[i].x, smooth[i].y)
@@ -1084,7 +1099,7 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
     end
     self.pathCache = self.pathCache or {}
     local key = CacheKey(mapID, x1, y1, x2, y2)
-    if not opts.ignoreCache and self.pathCache[key] then
+    if not opts.ignoreCache and self.pathCache[key] and not self.pathCache[key].fallback then
         return self.pathCache[key]
     end
 
@@ -1103,25 +1118,21 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
         })
         local result
         if not cells then
-            result = StraightPath(mapID, x1, y1, x2, y2)
+            result = StraightPath(mapID, x1, y1, x2, y2, "mock search found no walkable route")
         else
             result = FinishMockPath(mock, mapID, x1, y1, x2, y2, cells, cost, walkable)
         end
-        self.pathCache[key] = result
+        if not result.fallback then self.pathCache[key] = result end
         return result
     end
 
     if not self:HasNavData() then
-        local straight = StraightPath(mapID, x1, y1, x2, y2)
-        self.pathCache[key] = straight
-        return straight
+        return StraightPath(mapID, x1, y1, x2, y2, "nav data is not loaded")
     end
 
     local prep = PrepareWorldSearch(self, mapID, x1, y1, x2, y2)
     if not prep then
-        local straight = StraightPath(mapID, x1, y1, x2, y2)
-        self.pathCache[key] = straight
-        return straight
+        return StraightPath(mapID, x1, y1, x2, y2, "could not place the start or goal on the nav grid")
     end
     local cells, cost = SearchDirectedSnapped(self, prep, true)
     -- Directed links can isolate a walkable city cell. Only after every nearby
@@ -1151,9 +1162,7 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
             maxExpand = 12000,
         })
         if not ccells then
-            local straight = StraightPath(mapID, x1, y1, x2, y2)
-            self.pathCache[key] = straight
-            return straight
+            return StraightPath(mapID, x1, y1, x2, y2, "nav search reached its limit without a route")
         end
         cells = {}
         for i = 1, #ccells do
@@ -1162,7 +1171,7 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
         cost = nil
     end
     local result = FinishWorldPath(prep, cells, cost)
-    self.pathCache[key] = result
+    if not result.fallback then self.pathCache[key] = result end
     return result
 end
 
@@ -1201,7 +1210,10 @@ function Pathfinder:QueueCost(mapID, x1, y1, x2, y2)
     self.costQueueHead = self.costQueueHead or 1
     self.costQueued = self.costQueued or {}
     local key = CacheKey(mapID, x1, y1, x2, y2)
-    if self.costCache[key] or self.costQueued[key] then return end
+    local cached = self.costCache[key]
+    if cached and not cached.fallback then return end
+    if cached and cached.fallback and cached.retryAt and Now() < cached.retryAt then return end
+    if self.costQueued[key] then return end
     self.costQueued[key] = true
     self.costQueue[#self.costQueue + 1] = { mapID = mapID, x1 = x1, y1 = y1, x2 = x2, y2 = y2, key = key }
     self.costsPending = true
@@ -1241,7 +1253,9 @@ function Pathfinder:TravelCost(mapID, x1, y1, x2, y2, opts)
     self.costCache = self.costCache or {}
     local key = CacheKey(mapID, x1, y1, x2, y2)
     local cached = self.costCache[key]
-    if cached then return cached.cost, cached.walk, cached.fallback end
+    if cached and (not cached.fallback or (cached.retryAt and Now() < cached.retryAt)) then
+        return cached.cost, cached.walk, cached.fallback
+    end
 
     local euclid = EstimateYards(mapID, x1, y1, x2, y2)
     if not self:HasNavData() then
@@ -1309,7 +1323,7 @@ function Pathfinder:RequestActivePath(mapID, px, py, stop)
         return active.display
     end
 
-    local needNew = (not sameStop) or (not active.path) or ((active.display and (active.display.offPathYards or 0) or 999) > self.OFFPATH_YARDS)
+    local needNew = (not sameStop) or (not active.path) or active.path.fallback or ((active.display and (active.display.offPathYards or 0) or 999) > self.OFFPATH_YARDS)
     if needNew then
         local already = self.job and self.job.kind == "active" and self.job.stopID == stop.id and self.job.tx == tx and self.job.ty == ty
         if not already then
@@ -1319,7 +1333,7 @@ function Pathfinder:RequestActivePath(mapID, px, py, stop)
         active.stopID = stop.id
         active.tx, active.ty = tx, ty
         if not active.path then
-            active.path = StraightPath(mapID, px, py, tx, ty)
+            active.path = StraightPath(mapID, px, py, tx, ty, "waiting for the road search")
         end
         active.lastRepathAt = Now()
     end
@@ -1519,15 +1533,38 @@ local function FinishJob(self, job)
         end
     end
     if not path then
-        path = StraightPath(spec.mapID, spec.x1, spec.y1, spec.x2, spec.y2)
+        local why = "nav search found no route"
+        if job.search and job.search.expand and job.search.maxExpand and job.search.expand >= job.search.maxExpand then
+            why = "nav search reached its node limit"
+        elseif job.status == "fail" and not job.prep then
+            why = "could not place the start or goal on the nav grid"
+        end
+        path = StraightPath(spec.mapID, spec.x1, spec.y1, spec.x2, spec.y2, why)
+    else
+        self.lastFallbackReason = nil
     end
+    self.lastSearch = {
+        expanded = job.search and job.search.expand or 0,
+        status = job.status,
+        fallback = path.fallback and true or false,
+        reason = path.fallbackReason,
+    }
     local key = spec.key or CacheKey(spec.mapID, spec.x1, spec.y1, spec.x2, spec.y2)
-    CacheCost(self, key, path, path.walkYards, job.kind == "active")
+    if path.fallback then
+        self.costCache = self.costCache or {}
+        self.costCache[key] = { cost = path.costYards, walk = path.walkYards, fallback = true, retryAt = Now() + 2 }
+    else
+        CacheCost(self, key, path, path.walkYards, job.kind == "active")
+    end
     if job.kind == "active" then
         self.active = self.active or {}
         local active = self.active
         if active.stopID == spec.stopID then
-            active.path = path
+            if path.fallback and active.path and not active.path.fallback then
+                -- Keep the last good road path while a later search falls back.
+            else
+                active.path = path
+            end
             active.mapID = spec.mapID
             active.tx, active.ty = spec.x2, spec.y2
         end

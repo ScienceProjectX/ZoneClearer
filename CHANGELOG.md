@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.7
+- Walking trails now stay on the road for long trips such as Crossroads to Ratchet. The route still follows the road after the search finishes, instead of being pulled into a straight line across open ground. If a trail does fall back to a straight line, the diagnostics report says why.
+
 ## v1.15.6
 - The world overview is now a scrolling table, grouped by continent. Each zone shows what is left for quests, books, recipes, and pets, with a dash when nothing remains. Zones that have not been scanned say so, cleared zones show a check, and a click sets that zone as the active one. You can sort the list, hide cleared zones, and read trainer and other-character details in the row tooltip.
 
