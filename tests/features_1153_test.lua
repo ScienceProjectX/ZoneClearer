@@ -135,7 +135,7 @@ ZC.Polish:MakeResizable(frame, "trackerPos", 340, 240)
 eq(frame.minW, 340, "missing SetResizeBounds falls back to SetMinResize")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.15.5", 1, true), "TOC version is 1.15.5")
+ok(toc:find("## Version: 1.15.6", 1, true), "TOC version is 1.15.6")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.4", 1, true), "CHANGELOG has a 1.15.4 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")

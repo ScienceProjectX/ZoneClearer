@@ -41,6 +41,8 @@ local DEFAULTS = {
     sharedSkip = true,
     zoneOverview = {},
     overviewBackground = true,
+    overviewSort = "name",
+    overviewHideCleared = false,
     showPins = true,
     celebrateZone = true,
     tourDone = false,
@@ -87,6 +89,8 @@ function ZC:MigrateSavedVariables()
     if db.followMyRoute == nil then db.followMyRoute = true end
     if db.sharedSkip == nil then db.sharedSkip = true end
     if db.overviewBackground == nil then db.overviewBackground = true end
+    if db.overviewSort ~= "left" then db.overviewSort = "name" end
+    if db.overviewHideCleared == nil then db.overviewHideCleared = false end
     if db.showPins == nil then db.showPins = true end
     if db.celebrateZone == nil then db.celebrateZone = true end
     if type(db.seenTips) ~= "table" then db.seenTips = {} end
@@ -333,6 +337,14 @@ function ZC:RememberZoneOverview(scan)
         recipesLeft = math.max(0, (stats.recipesTotal or 0) - (stats.recipesDone or 0)),
         petsLeft = math.max(0, (stats.petsTotal or 0) - (stats.petsDone or 0)),
         trainersLeft = math.max(0, (stats.trainersTotal or 0) - (stats.trainersDone or 0)),
+        questsDone = stats.questsDone,
+        questsTotal = stats.questsTotal,
+        booksDone = stats.secretsDone,
+        booksTotal = stats.secretsTotal,
+        recipesDone = stats.recipesDone,
+        recipesTotal = stats.recipesTotal,
+        petsDone = stats.petsDone,
+        petsTotal = stats.petsTotal,
         at = (GetTime and GetTime()) or 0,
         stale = false,
     }

@@ -477,7 +477,7 @@ function Polish:ApplyChrome()
         self:AddHelpButton(UI.checklist)
     end
     if UI.overview then
-        self:MakeResizable(UI.overview, "overviewPos", 300, 240)
+        self:MakeResizable(UI.overview, "overviewPos", 520, 320)
         self:RestoreFrame(UI.overview, "overviewPos")
         self:AddHelpButton(UI.overview)
     end

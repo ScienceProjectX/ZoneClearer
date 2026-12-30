@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.6
+- The world overview is now a scrolling table, grouped by continent. Each zone shows what is left for quests, books, recipes, and pets, with a dash when nothing remains. Zones that have not been scanned say so, cleared zones show a check, and a click sets that zone as the active one. You can sort the list, hide cleared zones, and read trainer and other-character details in the row tooltip.
+
 ## v1.15.5
 - In the Deathknell crypt, the arrow no longer treats the nearby doorway as already reached. While you are still inside, it keeps pointing to the way out and shows the distance. If the arrow cannot tell which way you are facing, the note says to find the exit.
 - If you and the next person are in the same building, cave, or crypt, the arrow goes straight to them and can show the arrival mark. If you are outside, it still points straight to an indoor stop. If you are in one building and the stop is in another, it leads you out first. If it cannot tell whether a nearby stop is in the same building, it keeps the normal arrow and distance and does not hide the arrow behind the arrival mark.
