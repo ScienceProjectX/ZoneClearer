@@ -2890,6 +2890,9 @@ function UI:RegisterOptionsPanel()
     title:SetText("ZoneClearer")
     local sub = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+    sub:SetPoint("RIGHT", panel, "RIGHT", -16, 0)
+    sub:SetJustifyH("LEFT")
+    sub:SetWordWrap(false)
     sub:SetText("These options match the Filters panel. Slash commands still work.")
 
     local checks = {
@@ -2914,12 +2917,20 @@ function UI:RegisterOptionsPanel()
         { key = "minimapHide", label = "Hide Minimap Button", tip = "Hide the minimap button.", def = false },
     }
     local advancedFrom = 8
-    local y = -56
+    local scroll = CreateFrame("ScrollFrame", "ZoneClearerOptionsScroll", panel, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -56)
+    scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -28, 12)
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(560, 220)
+    scroll:SetScrollChild(content)
+    panel.optionsScroll = scroll
+    panel.optionsContent = content
+    local y = -4
     for i = 1, #checks do
         local spec = checks[i]
-        local cb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-        cb:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, y)
-        local label = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        local cb = CreateFrame("CheckButton", nil, content, "UICheckButtonTemplate")
+        cb:SetPoint("TOPLEFT", content, "TOPLEFT", 8, y)
+        local label = content:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         label:SetPoint("LEFT", cb, "RIGHT", 4, 0)
         label:SetText(spec.label)
         cb:SetScript("OnEnter", function(selfBtn)
@@ -2950,24 +2961,73 @@ function UI:RegisterOptionsPanel()
         panel["cb" .. i] = cb
         y = y - 26
     end
+    local advHeader = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    advHeader:SetText("Advanced")
+    advHeader:Hide()
+    panel.advHeader = advHeader
+
     local advBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
-    advBtn:SetSize(120, 22)
-    advBtn:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -56 - 7 * 26)
-    advBtn:SetText("Advanced")
+    advBtn:SetSize(118, 22)
+    advBtn:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -16, -14)
+    title:SetPoint("RIGHT", advBtn, "LEFT", -8, 0)
+    advBtn:SetText("Show Advanced")
+    panel.advBtn = advBtn
     advBtn:SetScript("OnClick", function()
         panel.showAdvanced = not panel.showAdvanced
         panel:GetScript("OnShow")(panel)
     end)
     advBtn:SetScript("OnEnter", function(b)
-        GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+        GameTooltip:SetOwner(b, "ANCHOR_LEFT")
         GameTooltip:SetText("Advanced", 1, 0.82, 0)
         GameTooltip:AddLine("Show extra settings. New players can leave these alone.", 1, 1, 1, true)
         GameTooltip:Show()
     end)
     advBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    local function LayoutOptionsRows()
+        local showAdv = panel.showAdvanced and true or false
+        local rowY = -4
+        local rowH = 26
+        for i = 1, advancedFrom - 1 do
+            local cb = panel["cb" .. i]
+            cb:ClearAllPoints()
+            cb:SetPoint("TOPLEFT", content, "TOPLEFT", 8, rowY)
+            cb:Show()
+            if cb.label then cb.label:Show() end
+            rowY = rowY - rowH
+        end
+        if showAdv then
+            advHeader:ClearAllPoints()
+            advHeader:SetPoint("TOPLEFT", content, "TOPLEFT", 10, rowY - 8)
+            advHeader:Show()
+            rowY = rowY - 30
+            for i = advancedFrom, #checks do
+                local cb = panel["cb" .. i]
+                cb:ClearAllPoints()
+                cb:SetPoint("TOPLEFT", content, "TOPLEFT", 8, rowY)
+                cb:Show()
+                if cb.label then cb.label:Show() end
+                rowY = rowY - rowH
+            end
+        else
+            advHeader:Hide()
+            for i = advancedFrom, #checks do
+                local cb = panel["cb" .. i]
+                cb:Hide()
+                if cb.label then cb.label:Hide() end
+            end
+        end
+        content:SetHeight(math.max(40, -rowY + 12))
+        local width = panel.GetWidth and panel:GetWidth() or 600
+        if type(width) == "number" and width > 80 then
+            content:SetWidth(width - 48)
+        end
+    end
+    panel.LayoutOptionsRows = LayoutOptionsRows
+
     panel:SetScript("OnShow", function()
         local showAdv = panel.showAdvanced and true or false
-        advBtn:SetText(showAdv and "Basic" or "Advanced")
+        advBtn:SetText(showAdv and "Show Basic" or "Show Advanced")
         for i = 1, #checks do
             local spec = checks[i]
             local cb = panel["cb" .. i]
@@ -2977,15 +3037,14 @@ function UI:RegisterOptionsPanel()
             else
                 cb:SetChecked(val == true)
             end
-            if i >= advancedFrom and not showAdv then
-                cb:Hide()
-                if cb.label then cb.label:Hide() end
-            else
-                cb:Show()
-                if cb.label then cb.label:Show() end
-            end
         end
+        LayoutOptionsRows()
     end)
+    if panel.HookScript then
+        panel:HookScript("OnSizeChanged", function()
+            LayoutOptionsRows()
+        end)
+    end
     panel:Hide()
     self.optionsPanel = panel
     self.optionsChecks = checks
