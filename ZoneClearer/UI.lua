@@ -2934,6 +2934,33 @@ function UI:OverviewIsCleared(row)
     return row ~= nil and self:OverviewLeft(row) == 0
 end
 
+-- A scanned zone with real totals, all zero, has nothing for this character.
+-- Older cached rows without totals keep the earlier Cleared label until rescanned.
+function UI:OverviewNothingHere(row)
+    if not self:OverviewHasTotals(row) then return false end
+    local total = (row.questsTotal or 0) + (row.booksTotal or 0) + (row.recipesTotal or 0) + (row.petsTotal or 0)
+    return total <= 0
+end
+
+-- Count columns are 36 wide and sit on the row's right edge. The header icon
+-- is 18 wide, so its right edge is 9 px left of the count's right edge when
+-- both share that same right edge.
+UI.OVERVIEW_COUNT_RIGHT = 64
+UI.OVERVIEW_COL_GAP = 40
+UI.OVERVIEW_COUNT_WIDTH = 36
+UI.OVERVIEW_ICON_SIZE = 18
+
+function UI:OverviewCountRight(index, count)
+    count = count or #self.OVERVIEW_COLS
+    return -(self.OVERVIEW_COUNT_RIGHT + (count - index) * self.OVERVIEW_COL_GAP)
+end
+
+function UI:OverviewHeaderRight(index, count)
+    local countRight = self:OverviewCountRight(index, count)
+    local countCenter = countRight - (self.OVERVIEW_COUNT_WIDTH / 2)
+    return countCenter + (self.OVERVIEW_ICON_SIZE / 2)
+end
+
 function UI:OverviewCountText(n)
     if type(n) ~= "number" or n <= 0 then
         return "|cFF777777-|r"
@@ -3200,8 +3227,6 @@ function UI:PopulateOverview()
     if self.ovHideCleared and self.ovHideCleared.SetChecked then
         self.ovHideCleared:SetChecked(ZoneClearerDB and ZoneClearerDB.overviewHideCleared == true)
     end
-    local contentW = (self.ovContent.GetWidth and self.ovContent:GetWidth()) or 500
-    local colX = contentW - 54 - 18 - (#self.OVERVIEW_COLS * 40)
     if self.ovZoneHead then
         self.ovZoneHead:ClearAllPoints()
         self.ovZoneHead:SetPoint("TOPLEFT", self.ovSortName, "BOTTOMLEFT", 6, -10)
@@ -3209,7 +3234,9 @@ function UI:PopulateOverview()
     for i = 1, #self.ovColHeads do
         local btn = self.ovColHeads[i]
         btn:ClearAllPoints()
-        btn:SetPoint("RIGHT", self.overview, "RIGHT", -78 - (#self.ovColHeads - i) * 40, 0)
+        -- Same right edge as the count columns, so the icon stays centered
+        -- over its numbers after a resize.
+        btn:SetPoint("RIGHT", self.ovContent, "RIGHT", self:OverviewHeaderRight(i), 0)
         btn:SetPoint("TOP", self.ovZoneHead, "TOP", 0, 2)
     end
 
@@ -3249,7 +3276,11 @@ function UI:PopulateOverview()
                 row.bar:Hide()
             else
                 local cleared = self:OverviewIsCleared(cache)
-                if cleared then
+                local nothing = self:OverviewNothingHere(cache)
+                if nothing then
+                    if row.check then row.check:Hide() end
+                    row.name:SetText(entry.zone.name .. "  |cFF888888Nothing here for you|r" .. staleMark)
+                elseif cleared then
                     if row.check then row.check:Show() end
                     row.name:SetText(entry.zone.name .. "  |cFF40EE55Cleared|r" .. staleMark)
                 else
@@ -3259,7 +3290,7 @@ function UI:PopulateOverview()
                 local lefts = { cache.questsLeft, cache.booksLeft, cache.recipesLeft, cache.petsLeft }
                 for c = 1, #row.counts do
                     row.counts[c]:ClearAllPoints()
-                    row.counts[c]:SetPoint("RIGHT", row, "RIGHT", -64 - (#row.counts - c) * 40, 0)
+                    row.counts[c]:SetPoint("RIGHT", row, "RIGHT", self:OverviewCountRight(c, #row.counts), 0)
                     row.counts[c]:SetText(self:OverviewCountText(lefts[c]))
                     row.counts[c]:Show()
                 end

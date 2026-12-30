@@ -2,6 +2,10 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.9
+- The World Overview column icons now sit above their own numbers, including after the window is resized.
+- A scanned zone with nothing for your character no longer says Cleared. It says Nothing here for you, and Hide cleared still hides that row. A zone you actually finished still shows Cleared.
+
 ## v1.15.8
 - Walking routes now follow stairs, lifts, and cave mouths when the map data knows about the extra floors. The arrow and the trail lead you to the lift or the cave entrance instead of pointing through the floor or the hill. If the addon cannot tell which floor you are on, it keeps the earlier route and still says to check above or below you.
 - Dungeon and raid stops lead to the outside door, including doors inside caves such as Wailing Caverns and the Deadmines. The route ends at the door, because there is no walking map inside.
