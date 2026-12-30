@@ -1362,7 +1362,11 @@ function UI:UpdateTracker(scan, route, deferredPickups)
     if not scan then return end
 
     if self.zoneText then
-        self.zoneText:SetText("|cFFFFE8A3Zone:|r " .. (scan.zoneName or "None"))
+        if scan.instanceChecklist then
+            self.zoneText:SetText("|cFFFFE8A3Inside:|r " .. (scan.zoneName or "Dungeon"))
+        else
+            self.zoneText:SetText("|cFFFFE8A3Zone:|r " .. (scan.zoneName or "None"))
+        end
     end
 
     -- Quest Log slot indicator
@@ -1458,9 +1462,13 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         self.paceText = pace
     end
     if self.paceText then
-        local eta = ZC.Polish and ZC.Polish.EtaText and ZC.Polish:EtaText(route, scan)
-        local hint = scan.trainerHint
-        self.paceText:SetText((hint and (hint .. "  ") or "") .. (eta or ""))
+        if scan.instanceChecklist then
+            self.paceText:SetText("No arrow or distances inside. The game does not give a position here.")
+        else
+            local eta = ZC.Polish and ZC.Polish.EtaText and ZC.Polish:EtaText(route, scan)
+            local hint = scan.trainerHint
+            self.paceText:SetText((hint and (hint .. "  ") or "") .. (eta or ""))
+        end
         Ellipsize(self.paceText)
     end
 
@@ -1475,7 +1483,11 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         if not (ZoneClearerDB and ZoneClearerDB.filtersPos) then self:AnchorFilters() end
     end
 
-    if not scan.dbReady then
+    if scan.instanceChecklist and scan.emptyNote then
+        self.routeHeader:SetText(scan.emptyNote)
+    elseif scan.instanceChecklist then
+        self.routeHeader:SetText("Dungeon checklist")
+    elseif not scan.dbReady then
         self.routeHeader:SetText("|cFFFF4444QuestieDB not loaded! Enable QuestieDB.|r")
     elseif #route == 0 and deferredPickups and #deferredPickups > 0 then
         self.routeHeader:SetText("|cFFFFAA33Quest Log Full — Turn in a quest to unlock pickups|r")
@@ -1537,13 +1549,17 @@ function UI:UpdateTracker(scan, route, deferredPickups)
             local extraTag = ""
             if stop.tag == "ELITE" then extraTag = "|cFFFF6666[Elite]|r "
             elseif stop.tag == "GROUP" then extraTag = "|cFFFFAA33[Group]|r " end
-            row.text:SetText(tagPrefix .. pinPrefix .. catTag .. extraTag .. (stop.name or "Stop"))
+            local group = (scan.instanceChecklist and stop.sublabel) and (stop.sublabel .. ": ") or ""
+            row.text:SetText(group .. tagPrefix .. pinPrefix .. catTag .. extraTag .. (stop.name or "Stop"))
             Ellipsize(row.text)
             if row.skipBtn then
                 if ZC.CanSkipStop and ZC:CanSkipStop(stop) then row.skipBtn:Show() else row.skipBtn:Hide() end
             end
             local yards = stop.exitYards or stop.distYards
-            local distText = yards and (tostring(math.floor(yards + 0.5)) .. "y") or ""
+            local distText = ""
+            if not scan.instanceChecklist and not stop.instanceRow then
+                distText = yards and (tostring(math.floor(yards + 0.5)) .. "y") or ""
+            end
             if row.dist.SetWidth then row.dist:SetWidth(48) end
             row.dist:SetText(distText)
             local showDoor = i == 1 and (scan.indoorHint or stop.exitYards or (ZC.lastArrowTarget and ZC.lastArrowTarget.exitStop))

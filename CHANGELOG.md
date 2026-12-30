@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.10
+- When you enter a dungeon or raid, the tracker shows that place's quests, books, and recipes, with progress. Quests already in your log come first, then quests you can still pick up, then ones you have finished. The arrow, trail, and distances stay hidden inside, because the game does not give a position there.
+- Leaving returns the tracker to the zone you were using, including a zone you set by hand. Battlegrounds and arenas keep the normal zone list. Dungeon routing stays off unless you turn it on, and entering a dungeon does not add dungeon stops to your outdoor route.
+- If a dungeon has no quest, book, or recipe data, the tracker says so. Skip and Restore Skipped work on the dungeon list too.
+- The World Overview column icons stay above their numbers while the list scrolls.
+
 ## v1.15.9
 - The World Overview column icons now sit above their own numbers, including after the window is resized.
 - A scanned zone with nothing for your character no longer says Cleared. It says Nothing here for you, and Hide cleared still hides that row. A zone you actually finished still shows Cleared.

@@ -315,7 +315,12 @@ function Arrow:SetTarget(stop, activeLog)
     if not self.frame then self:Create() end
 
     local corpse = stop and stop.kind == "CORPSE"
-    if not stop or (ZoneClearerDB and ZoneClearerDB.showArrow == false) or (self:IsPlayerInInstance() and not corpse) then
+    local inDungeon = false
+    if self:IsPlayerInInstance() and type(GetInstanceInfo) == "function" then
+        local ok, _, instType = pcall(GetInstanceInfo)
+        inDungeon = ok and (instType == "party" or instType == "raid")
+    end
+    if not stop or (ZoneClearerDB and ZoneClearerDB.showArrow == false) or (self:IsPlayerInInstance() and (not corpse or inDungeon)) then
         self.frame:Hide()
         if self.objectiveFrame then self.objectiveFrame:Hide() end
         return
