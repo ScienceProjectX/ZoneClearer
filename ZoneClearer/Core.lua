@@ -90,6 +90,7 @@ function ZC:MigrateSavedVariables()
     if db.showPins == nil then db.showPins = true end
     if db.celebrateZone == nil then db.celebrateZone = true end
     if type(db.seenTips) ~= "table" then db.seenTips = {} end
+    if type(db.zonePaceByMap) ~= "table" then db.zonePaceByMap = {} end
 end
 
 local CATEGORY_ORDER = { "quests", "secrets", "recipes", "pets", "trainers" }

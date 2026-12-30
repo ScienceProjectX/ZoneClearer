@@ -161,35 +161,106 @@ function Polish:MaybeTip(key, text)
     if ZC.Print then ZC:Print(text) end
 end
 
+local function PaceNow()
+    if time then return time() end
+    if GetTime then return GetTime() end
+    return 0
+end
+
+function Polish:PaceStore()
+    if not ZoneClearerDB then return nil end
+    local created = type(ZoneClearerDB.zonePaceByMap) ~= "table"
+    if created then
+        ZoneClearerDB.zonePaceByMap = {}
+    end
+    local old = ZoneClearerDB.zonePace
+    if created and type(old) == "table" and old.mapID and not ZoneClearerDB.zonePaceByMap[tostring(old.mapID)] then
+        ZoneClearerDB.zonePaceByMap[tostring(old.mapID)] = {
+            samples = old.samples or 0,
+            seconds = old.seconds or 0,
+            left = old.left,
+            at = old.at,
+        }
+    end
+    return ZoneClearerDB.zonePaceByMap
+end
+
 function Polish:NotePace(scan, route)
     if not scan or not scan.mapID or not ZoneClearerDB then return end
+    local store = self:PaceStore()
+    if not store then return end
+    local key = tostring(scan.mapID)
     local left = route and #route or 0
-    local pace = ZoneClearerDB.zonePace
-    local now = (GetTime and GetTime()) or 0
-    if type(pace) ~= "table" or pace.mapID ~= scan.mapID then
-        ZoneClearerDB.zonePace = { mapID = scan.mapID, left = left, at = now, samples = 0, seconds = 0 }
+    local now = PaceNow()
+    local pace = store[key]
+    if type(pace) ~= "table" then
+        store[key] = { left = left, at = now, samples = 0, seconds = 0 }
+        ZoneClearerDB.zonePace = store[key]
+        ZoneClearerDB.zonePace.mapID = scan.mapID
         return
     end
     if left < (pace.left or left) then
         local gained = (pace.left or left) - left
-        local dt = math.max(1, now - (pace.at or now))
-        pace.samples = (pace.samples or 0) + gained
-        pace.seconds = (pace.seconds or 0) + dt
+        local dt = now - (pace.at or now)
+        -- Ignore a logout or reload gap. Only count time spent finishing stops.
+        if dt >= 1 and dt <= 900 then
+            pace.samples = (pace.samples or 0) + gained
+            pace.seconds = (pace.seconds or 0) + dt
+        end
     end
     pace.left = left
     pace.at = now
+    ZoneClearerDB.zonePace = pace
+    pace.mapID = scan.mapID
 end
 
-function Polish:EtaText(route)
-    local pace = ZoneClearerDB and ZoneClearerDB.zonePace
+function Polish:RouteYards(route)
+    local yards = 0
+    if type(route) ~= "table" then return 0 end
+    for i = 1, #route do
+        local stop = route[i]
+        if stop and type(stop.distYards) == "number" and i == 1 then
+            yards = yards + stop.distYards
+        elseif stop and route[i - 1] and stop.x and route[i - 1].x and ZC.Router and ZC.Router.DistanceYards then
+            local mapID = stop.mapID or route[i - 1].mapID
+            yards = yards + ZC.Router:DistanceYards(mapID, route[i - 1].x, route[i - 1].y, stop.x, stop.y)
+        elseif stop and type(stop.distYards) == "number" then
+            yards = yards + math.min(stop.distYards, 80)
+        end
+    end
+    return yards
+end
+
+function Polish:ZonePercent(scan)
+    local stats = scan and scan.stats
+    if type(stats) ~= "table" then return 0 end
+    local done = (stats.questsDone or 0) + (stats.secretsDone or 0) + (stats.recipesDone or 0) + (stats.petsDone or 0)
+    local total = (stats.questsTotal or 0) + (stats.secretsTotal or 0) + (stats.recipesTotal or 0) + (stats.petsTotal or 0)
+    if (stats.questsTotal or 0) > 0 then
+        local questPct = ((stats.questsDone or 0) / stats.questsTotal) * 100
+        if questPct >= 90 then return questPct end
+    end
+    if total <= 0 then return 0 end
+    return (done / total) * 100
+end
+
+function Polish:EtaText(route, scan)
     local left = route and #route or 0
     if left <= 0 then return nil end
-    if type(pace) ~= "table" or (pace.samples or 0) < 1 or (pace.seconds or 0) <= 0 then
-        return "Pace: still learning this zone"
+    if left <= 3 or self:ZonePercent(scan) >= 90 then
+        return string.format("almost done, %d stops left", left)
     end
-    local per = pace.seconds / pace.samples
-    local minutes = math.max(1, math.floor((left * per) / 60 + 0.5))
-    return string.format("About %d minutes left to clear this zone", minutes)
+    local store = self:PaceStore()
+    local mapID = scan and scan.mapID
+    local pace = store and mapID and store[tostring(mapID)] or nil
+    if type(pace) == "table" and (pace.samples or 0) >= 1 and (pace.seconds or 0) > 0 then
+        local per = pace.seconds / pace.samples
+        local minutes = math.max(1, math.floor((left * per) / 60 + 0.5))
+        return string.format("About %d minutes left to clear this zone", minutes)
+    end
+    local yards = self:RouteYards(route)
+    local minutes = math.max(1, math.floor((yards / 7) / 60 + left * 0.8 + 0.5))
+    return string.format("about %d minutes left (rough)", minutes)
 end
 
 function Polish:RememberAlt(scan)
