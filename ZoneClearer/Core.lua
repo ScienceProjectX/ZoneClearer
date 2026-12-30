@@ -196,6 +196,7 @@ function ZC:PrintHelp()
     self:Print("/zc sync shares party progress. /zc hidden explains quests that are not on the route.")
     self:Print("Thank you to |cFFFFE8A3cjber|r and |cFFFFE8A3Shortest Path Forever|r for the walking path data.")
     self:Print("Quest data comes from |cFFFFE8A3QuestieDB|r.")
+    self:Print("Respawn times are Classic estimates from |cFFFFE8A3CMaNGOS classic-db|r.")
 end
 
 -- Player-facing version always comes from ZoneClearer.toc, so a later build

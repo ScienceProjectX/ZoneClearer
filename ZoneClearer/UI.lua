@@ -690,6 +690,10 @@ function UI:CreateTracker()
             if stop.sublabel then
                 GameTooltip:AddLine(stop.sublabel, 0.95, 0.92, 0.82, true)
             end
+            if ZC.SpawnInfo and ZC.SpawnInfo.LinesForStop then
+                local spawnLines = ZC.SpawnInfo:LinesForStop(stop)
+                if spawnLines then ZC.SpawnInfo:AddToTooltip(spawnLines) end
+            end
             if stop.kind == "RECIPE" and stop.recipeEntry then
                 local e = stop.recipeEntry
                 GameTooltip:AddLine((e.profession or "Profession") .. (e.skillReq and ("  |  skill " .. e.skillReq) or ""), 0.95, 0.82, 0.45)
@@ -786,6 +790,10 @@ function UI:CreateTracker()
             GameTooltip:AddLine(stop.name or "Outbound Quest", 1, 0.82, 0)
             if stop.sublabel and stop.sublabel ~= "" then
                 GameTooltip:AddLine(stop.sublabel, 0.9, 0.9, 0.9, true)
+            end
+            if ZC.SpawnInfo and ZC.SpawnInfo.LinesForStop then
+                local spawnLines = ZC.SpawnInfo:LinesForStop(stop)
+                if spawnLines then ZC.SpawnInfo:AddToTooltip(spawnLines) end
             end
             if stop.notes and stop.notes ~= "" then
                 GameTooltip:AddLine(stop.notes, 0.78, 0.88, 1.0, true)
@@ -2376,6 +2384,8 @@ function UI:PopulateChecklist(scan)
                 right = q.status or "",
                 tooltipTitle = q.name or "Quest",
                 tooltipSub = string.format("Quest Level %d — %s (ID %s)", q.level or 0, q.status or "AVAILABLE", tostring(q.questID or q.id or "?")),
+                questID = q.questID or q.id,
+                questStatus = q.status,
                 skipQuestID = q.questID,
                 skipQuestName = q.name,
             }
@@ -2613,6 +2623,11 @@ function UI:PopulateChecklist(scan)
                 if item.tooltipSub and item.tooltipSub ~= "" then
                     GameTooltip:AddLine(item.tooltipSub, 0.9, 0.9, 0.9, true)
                 end
+                if item.questID and item.questStatus ~= "TURNIN" and ZC.SpawnInfo and ZC.SpawnInfo.LinesForQuest then
+                    local mapID = ZoneClearerDB and ZoneClearerDB.targetMapID
+                    local spawnLines = ZC.SpawnInfo:LinesForQuest(item.questID, mapID)
+                    if spawnLines then ZC.SpawnInfo:AddToTooltip(spawnLines) end
+                end
                 if item.notes and item.notes ~= "" then
                     GameTooltip:AddLine(item.notes, 0.78, 0.88, 1.0, true)
                 end
@@ -2849,7 +2864,7 @@ function UI:BuildDiagnosticsText()
             add("Trail fallback: " .. tostring(ZC.Pathfinder.lastFallbackReason))
         end
     end
-    add("Credits: Shortest Path Forever (cjber) nav/road data; QuestieDB quest data")
+    add("Credits: Shortest Path Forever (cjber) nav/road data; QuestieDB quest data; CMaNGOS classic-db respawn estimates")
     add("")
     add("Recent log:")
     local log = ZC.debugLog or {}

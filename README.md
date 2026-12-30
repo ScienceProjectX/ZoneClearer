@@ -29,6 +29,7 @@ ZoneClearer picks a zone and builds a walking route through everything you haven
 - **Collapse to bar**: a `-` / `+` button beside the close button collapses the tracker to its title and the progress bars for categories that are on. The bars stay clickable while collapsed.
 - **Instance-aware waypoint arrow**: the arrow hides automatically inside instances and comes back when you step outside.
 - **Classic-styled UI** with a slim tracker, a zone checklist (Quests, Secrets, Recipes, Flights, Outbound), and a `/zc bug` diagnostics snapshot.
+- **Drop and rare hover text**: hover a quest stop or checklist row to see the creatures that drop the item, or the rare you need to kill. The line shows level, a Rare tag when it applies, spawn count, and a Classic respawn estimate when one is known.
 
 ## Requirements
 
@@ -85,6 +86,8 @@ ZoneClearer would not walk the world nearly as well without these projects.
 **[Shortest Path Forever](https://github.com/cjber/shortest-path-forever)** by **cjber** — thank you for the WoW: Forever walkable terrain nav grids, road network data, and pathfinding foundation. ZoneClearer's terrain-aware routes, walking distances, and breadcrumb trails stand on that work. Shortest Path Forever is GPL-3.0-or-later; release zips include its nav/road data and license notice.
 
 **[QuestieDB](https://github.com/Questie/QuestieDB)** — thank you for the quest, NPC, object, and item database ZoneClearer reads for every stop, filter, and checklist row. QuestieDB is a required separate addon and is not bundled here.
+
+**[CMaNGOS classic-db](https://github.com/cmangos/classic-db)** — thank you for the Classic creature spawn timers. ZoneClearer ships a compact respawn table for quest-drop and rare-objective creatures only. Those times are Classic estimates, not confirmed WoW: Forever timers. classic-db is GPL-3.0.
 
 See [CREDITS.md](CREDITS.md) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for full attribution and license notices.
 

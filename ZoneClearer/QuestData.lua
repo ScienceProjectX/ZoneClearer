@@ -896,6 +896,7 @@ function QuestData:GetObjectiveStopsInMap(questID, targetMapID, logObjectives, r
                         questLevel = qLevel,
                         name = qName,
                         sublabel = label or ("Slay " .. (npcName or "Target")),
+                        npcID = npcID,
                         x = x, y = y,
                         mapID = targetMapID,
                     }
@@ -939,6 +940,7 @@ function QuestData:GetObjectiveStopsInMap(questID, targetMapID, logObjectives, r
                             questLevel = qLevel,
                             name = qName,
                             sublabel = self:FormatCollectSublabel(label, itemName, srcName, dropFrom, dropNames),
+                            itemID = itemID,
                             x = x, y = y,
                             mapID = targetMapID,
                         }
