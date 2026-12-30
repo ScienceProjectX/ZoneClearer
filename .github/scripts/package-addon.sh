@@ -19,6 +19,8 @@ CORE_FILES=(
   PetsData.lua
   TrainersData.lua
   QuestData.lua
+  SpawnRespawn.lua
+  SpawnInfo.lua
   Floors.lua
   Pathfinder.lua
   Router.lua
@@ -120,6 +122,8 @@ cp -p "${ROOT}/THIRD_PARTY_LICENSES.md" "${STAGE}/ZoneClearer/THIRD_PARTY_LICENS
   echo "PetsData.lua"
   echo "TrainersData.lua"
   echo "QuestData.lua"
+  echo "SpawnRespawn.lua"
+  echo "SpawnInfo.lua"
   echo "Floors.lua"
   for file in "${NAV_LUA[@]}"; do
     echo "Nav/$(basename "${file}")"
@@ -184,6 +188,14 @@ verify_zip() {
   fi
   if ! printf '%s\n' "${listing}" | grep -qx 'ZoneClearer/Floors.lua'; then
     echo "Zip ${zip_path} is missing Floors.lua" >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "${listing}" | grep -qx 'ZoneClearer/SpawnRespawn.lua'; then
+    echo "Zip ${zip_path} is missing SpawnRespawn.lua" >&2
+    exit 1
+  fi
+  if ! printf '%s\n' "${listing}" | grep -qx 'ZoneClearer/SpawnInfo.lua'; then
+    echo "Zip ${zip_path} is missing SpawnInfo.lua" >&2
     exit 1
   fi
   if ! printf '%s\n' "${listing}" | grep -qx 'ZoneClearer/LICENSE'; then

@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.13
+- Hover a quest stop or checklist row to see which creatures drop the item, or the rare you need to kill. Each line shows the name, level, a Rare or Rare Elite tag when it applies, how many places that creature appears, and a Classic respawn estimate when one is known. If only a rare drops the item, the tooltip says you may have to wait. Finished objectives stay quiet.
+
 ## v1.15.12
 - Long walking trails stay on the road again, including the trip from the Crossroads inn to Ratchet. Stairs, lifts, and cave mouths still use the extra floors when the start or the stop is on one of them.
 

@@ -30,3 +30,12 @@ package time and is not stored in the ZoneClearer git repository. Adapted
 grid decoding, road weighting, and path smoothing in ZoneClearer/Pathfinder.lua
 are derived from Shortest Path Forever's routing format and PathGrid logic.
 See THIRD_PARTY_LICENSES.md.
+
+Respawn estimates in ZoneClearer/SpawnRespawn.lua come from:
+
+  CMaNGOS classic-db
+  https://github.com/cmangos/classic-db
+  License: GPL-3.0
+  Commit: c68b2b7a3a97381fc28310549fcd1949fffc32a9
+
+Those values are Classic spawn timers, not confirmed WoW: Forever timers.
