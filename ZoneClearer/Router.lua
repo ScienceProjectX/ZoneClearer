@@ -193,7 +193,12 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
     local hubRouting = self.hubRouting ~= false and ZoneClearerDB and ZoneClearerDB.hubRouting ~= false
     local hubs = {}
     if hubRouting then
-        if type(flightPoints) == "table" then
+        local townHubs = self.townHubs
+        if type(townHubs) == "table" and #townHubs > 0 then
+            for i = 1, #townHubs do
+                hubs[#hubs + 1] = townHubs[i]
+            end
+        elseif type(flightPoints) == "table" then
             for i = 1, #flightPoints do
                 hubs[#hubs + 1] = flightPoints[i]
             end

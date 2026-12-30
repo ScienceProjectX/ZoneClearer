@@ -40,6 +40,7 @@ local DEFAULTS = {
     followMyRoute = true,
     sharedSkip = true,
     zoneOverview = {},
+    overviewBackground = true,
 }
 
 local function DeepCopyTable(src)
@@ -81,6 +82,7 @@ function ZC:MigrateSavedVariables()
     if db.quietCombat == nil then db.quietCombat = true end
     if db.followMyRoute == nil then db.followMyRoute = true end
     if db.sharedSkip == nil then db.sharedSkip = true end
+    if db.overviewBackground == nil then db.overviewBackground = true end
 end
 
 local CATEGORY_ORDER = { "quests", "secrets", "recipes", "pets", "trainers" }
@@ -174,7 +176,7 @@ function ZC:Print(msg)
 end
 
 function ZC:PrintHelp()
-    self:Print("Commands: /zc, /zc zone, /zc checklist, /zc flights, /zc recipes, /zc pets, /zc trainers, /zc filters, /zc arrow, /zc trail, /zc sync, /zc share, /zc follow, /zc skip, /zc overview, /zc hidden, /zc hubs, /zc combat, /zc minimap, /zc refresh, /zc reset, /zc bug, /zc suppressed, /zc unsuppress")
+    self:Print("Commands: /zc, /zc zone, /zc checklist, /zc flights, /zc recipes, /zc pets, /zc trainers, /zc filters, /zc options, /zc arrow, /zc trail, /zc sync, /zc share, /zc follow, /zc skip, /zc overview, /zc hidden, /zc hubs, /zc combat, /zc minimap, /zc refresh, /zc reset, /zc bug, /zc suppressed, /zc unsuppress")
     self:Print("Thank you to |cFFFFE8A3cjber|r and |cFFFFE8A3Shortest Path Forever|r for the WoW: Forever walkable terrain nav grids, road network data, and pathfinding foundation.")
     self:Print("Quest data comes from |cFFFFE8A3QuestieDB|r. Type |cFFFFE8A3/zc trail|r to show or hide World Map and Minimap breadcrumbs.")
 end
@@ -250,16 +252,61 @@ function ZC:CanSkipStop(stop)
     return true
 end
 
-function ZC:SkipStop(stop)
-    if not self:CanSkipStop(stop) then return end
+function ZC:SkipStop(stop, quiet)
+    if not self:CanSkipStop(stop) then return false end
     ZoneClearerDB.ignoredStops[stop.id] = true
     if self.pinnedStopID == stop.id then self.pinnedStopID = nil end
     if self.lockedTopID == stop.id then self.lockedTopID = nil end
-    self:Print("Skipped: " .. (stop.name or stop.id))
+    if not quiet then self:Print("Skipped: " .. (stop.name or stop.id)) end
+    if quiet then return true end
     if ZoneClearerDB.sharedSkip ~= false and self.Sync and self.Sync.BroadcastSkips then
         self.Sync.BroadcastSkips()
     end
     self:Refresh()
+    return true
+end
+
+-- Checklist rows name a quest, not one route stop. Skip every real stop for that
+-- quest, including objective stops whose ids are longer than obj_q<id>.
+function ZC:SkipQuestStops(questID, name)
+    questID = tonumber(questID)
+    if not questID or not ZoneClearerDB then return 0 end
+    local scan = self.lastScan
+    local lists = {
+        scan and scan.stops,
+        scan and scan.outboundStops,
+        self.lastRoute,
+    }
+    local seen, count = {}, 0
+    for li = 1, #lists do
+        local list = lists[li]
+        if type(list) == "table" then
+            for i = 1, #list do
+                local stop = list[i]
+                if stop and tonumber(stop.questID) == questID and not seen[stop.id] and self:CanSkipStop(stop) then
+                    seen[stop.id] = true
+                    if self:SkipStop(stop, true) then count = count + 1 end
+                end
+            end
+        end
+    end
+    if count == 0 then
+        local fallback = {
+            { id = "pickup_q" .. questID, questID = questID, name = name, kind = "PICKUP" },
+            { id = "turnin_q" .. questID, questID = questID, name = name, kind = "TURNIN" },
+        }
+        for i = 1, #fallback do
+            if self:SkipStop(fallback[i], true) then count = count + 1 end
+        end
+    end
+    if count > 0 then
+        self:Print("Skipped: " .. (name or ("quest " .. questID)))
+        if ZoneClearerDB.sharedSkip ~= false and self.Sync and self.Sync.BroadcastSkips then
+            self.Sync.BroadcastSkips()
+        end
+        self:Refresh()
+    end
+    return count
 end
 
 function ZC:RememberZoneOverview(scan)
@@ -274,7 +321,74 @@ function ZC:RememberZoneOverview(scan)
         petsLeft = math.max(0, (stats.petsTotal or 0) - (stats.petsDone or 0)),
         trainersLeft = math.max(0, (stats.trainersTotal or 0) - (stats.trainersDone or 0)),
         at = (GetTime and GetTime()) or 0,
+        stale = false,
     }
+end
+
+function ZC:MarkOverviewStale()
+    local cache = ZoneClearerDB and ZoneClearerDB.zoneOverview
+    if type(cache) ~= "table" then return end
+    for _, row in pairs(cache) do
+        if type(row) == "table" then row.stale = true end
+    end
+end
+
+function ZC:ScanOpts()
+    local db = ZoneClearerDB or {}
+    return {
+        includeFlights = db.includeFlights,
+        includeQuests = db.includeQuests ~= false,
+        includeSecrets = db.includeSecrets,
+        includeGray = db.includeGray,
+        includeGroup = db.includeGroup,
+        includeDungeons = db.includeDungeons,
+        noBreadcrumbs = db.noBreadcrumbs,
+        includeRecipes = db.includeRecipes ~= false,
+        recipesVendor = db.recipesVendor ~= false,
+        recipesDrops = db.recipesDrops ~= false,
+        recipesQuests = db.recipesQuests ~= false,
+        recipesMyProfOnly = db.recipesMyProfOnly ~= false,
+        recipesProfession = db.recipesProfession or ((db.recipesMyProfOnly == false) and "all" or "mine"),
+        includePets = db.includePets ~= false,
+        petsVendor = db.petsVendor ~= false,
+        petsDrops = db.petsDrops ~= false,
+        petsQuests = db.petsQuests ~= false,
+        includeTrainers = db.includeTrainers == true,
+        trainersMyProfOnly = db.trainersMyProfOnly ~= false,
+        trainersProfession = db.trainersProfession or ((db.trainersMyProfOnly == false) and "all" or "mine"),
+    }
+end
+
+function ZC:NextOverviewMap()
+    local zones = self.QuestData and self.QuestData.FOREVER_ZONES
+    if type(zones) ~= "table" then return nil end
+    local cache = ZoneClearerDB and ZoneClearerDB.zoneOverview or {}
+    local current = ZoneClearerDB and ZoneClearerDB.targetMapID
+    for i = 1, #zones do
+        local mapID = zones[i].mapID
+        if mapID ~= current and not zones[i].isBattleground then
+            local row = cache[mapID] or cache[tostring(mapID)]
+            if not row or row.stale then return mapID end
+        end
+    end
+    return nil
+end
+
+function ZC:OverviewBackgroundStep()
+    if not ZoneClearerDB or ZoneClearerDB.overviewBackground == false then return false end
+    if self.inCombat then return false end
+    if InCombatLockdown and InCombatLockdown() then return false end
+    local mapID = self:NextOverviewMap()
+    if not mapID or not self.QuestData or not self.QuestData.ScanZone then return false end
+    local ok, scan = pcall(self.QuestData.ScanZone, self.QuestData, mapID, self:ScanOpts())
+    if ok and type(scan) == "table" then
+        self:RememberZoneOverview(scan)
+        if self.UI and self.UI.overview and self.UI.overview.IsShown and self.UI.overview:IsShown() and self.UI.PopulateOverview then
+            self.UI:PopulateOverview()
+        end
+        return true
+    end
+    return false
 end
 
 ZC.apiHealth = ZC.apiHealth or {}
@@ -444,6 +558,12 @@ function ZC:Refresh()
     end
     if self.Router then
         self.Router.hubRouting = ZoneClearerDB.hubRouting ~= false
+        if self.QuestData and self.QuestData.BuildTownHubs then
+            local ctx = self.QuestData.GetPlayerContext and self.QuestData:GetPlayerContext()
+            local faction = ctx and ctx.faction
+            local okH, hubs = pcall(self.QuestData.BuildTownHubs, self.QuestData, targetMapID, scan, faction)
+            if okH then self.Router.townHubs = hubs end
+        end
     end
     local ignored = ZoneClearerDB.ignoredStops or {}
     if ZoneClearerDB.sharedSkip ~= false and self.Sync and self.Sync.partySkips then
@@ -655,6 +775,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ZC.UI:CreateTracker()
         ZC.UI:RestorePosition()
         if ZC.UI.CreateMinimapButton then pcall(ZC.UI.CreateMinimapButton, ZC.UI) end
+        if ZC.UI.RegisterOptionsPanel then pcall(ZC.UI.RegisterOptionsPanel, ZC.UI) end
         if not ZoneClearerDB.showTracker then
             ZC.UI.tracker:Hide()
         end
@@ -768,6 +889,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if ZC.Sync and ZC.Sync.MarkShareDirty then ZC.Sync.MarkShareDirty() end
         -- Objective counts fire this often. Only a real pickup / turn-in / abandon
         -- (quest ID set changed) drops the current top stop.
+        ZC:MarkOverviewStale()
         if ZC:QuestLogSetChanged() then
             ZC:QuestStateChanged(event)
         else
@@ -780,6 +902,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
         end
         -- Collecting items is not a quest pickup or turn-in.
+        ZC:MarkOverviewStale()
         ScheduleRefresh(0.35)
     elseif event == "BANKFRAME_OPENED" then
         if ZC.RecipesData and ZC.RecipesData.SetBankOpen then
@@ -880,8 +1003,14 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         ZC:Print(string.format("Profession trainers in %s: %d/%d done or outgrown.%s",
             scan and scan.zoneName or "zone", done, total,
             (ZoneClearerDB.includeTrainers == true) and "" or " Trainer routing is off."))
-    elseif cmd == "filters" or cmd == "options" or cmd == "filter" then
+    elseif cmd == "filters" or cmd == "filter" then
         if ZC.UI.ToggleFilters then
+            ZC.UI:ToggleFilters()
+        end
+    elseif cmd == "options" or cmd == "option" or cmd == "settings" then
+        if ZC.UI.OpenOptionsPanel then
+            ZC.UI:OpenOptionsPanel()
+        elseif ZC.UI.ToggleFilters then
             ZC.UI:ToggleFilters()
         end
     elseif cmd == "flights" or cmd == "flight" then
@@ -1385,6 +1514,31 @@ function ZC:SyncTick()
     end
     Sync.Pump()
 end
+
+local overviewTicker = CreateFrame("Frame")
+local overviewAccum = 0
+overviewTicker:SetScript("OnUpdate", function(_, elapsed)
+    overviewAccum = overviewAccum + (elapsed or 0)
+    if overviewAccum < 0.6 then return end
+    overviewAccum = 0
+    if not ZC.OverviewBackgroundStep then return end
+    if ZC.QuestData and ZC.QuestData.GetPlayerPosOnMap and ZoneClearerDB then
+        local mapID = ZoneClearerDB.targetMapID
+        local curMap, px, py = ZC.QuestData:GetPlayerPosOnMap(mapID)
+        if px and ZC._overviewX and ZC.Router and ZC.Router.DistanceYards then
+            local moved = ZC.Router:DistanceYards(curMap or mapID, ZC._overviewX, ZC._overviewY, px, py)
+            if moved >= 2 then
+                ZC._overviewX, ZC._overviewY = px, py
+                ZC._overviewMovedAt = (GetTime and GetTime()) or 0
+                return
+            end
+        end
+        ZC._overviewX, ZC._overviewY = px, py
+        local now = (GetTime and GetTime()) or 0
+        if ZC._overviewMovedAt and (now - ZC._overviewMovedAt) < 2 then return end
+    end
+    pcall(ZC.OverviewBackgroundStep, ZC)
+end)
 
 -- Drain the party-sync send queue. The prefix burst can send the handshake at once.
 local syncTicker = CreateFrame("Frame")
