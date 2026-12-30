@@ -3173,18 +3173,11 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
 
     -- Bank run: several tracked recipes or pets sitting in the bank.
     do
-        local bankCount = 0
-        for i = 1, #result.recipesList do
-            if result.recipesList[i].status == "BANK" and not result.recipesList[i].skipped then
-                bankCount = bankCount + 1
-            end
-        end
-        for i = 1, #result.petsList do
-            if result.petsList[i].status == "BANK" and not result.petsList[i].skipped then
-                bankCount = bankCount + 1
-            end
-        end
+        local RD = ZC.RecipesData
+        local bankItems = (RD and RD.CollectBankItems) and RD:CollectBankItems(result.recipesList, result.petsList) or {}
+        local bankCount = #bankItems
         result.bankWaiting = bankCount
+        result.bankItems = bankItems
         if bankCount >= 2 then
             local spot = self.BANK_SPOTS[targetMapID]
             if spot then
@@ -3196,6 +3189,8 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
                     x = spot.x, y = spot.y,
                     mapID = targetMapID,
                     bankCount = bankCount,
+                    bankItems = bankItems,
+                    bankFromLastVisit = not (RD and RD.bankOpen),
                 }
             end
         end

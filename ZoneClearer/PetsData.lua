@@ -147,7 +147,8 @@ function PetsData:BankCount(itemID)
     local bags = self:BagCount(itemID)
     local liveBank = RawItemCount(itemID, true) - bags
     if liveBank < 0 then liveBank = 0 end
-    local cache = ZoneClearerDB and ZoneClearerDB.bankItems
+    local cache = (ZC.RecipesData and ZC.RecipesData.BankCache and ZC.RecipesData:BankCache())
+        or (ZoneClearerDB and ZoneClearerDB.bankItems)
     local cached = 0
     if type(cache) == "table" then
         cached = tonumber(cache[itemID] or cache[tostring(itemID)]) or 0

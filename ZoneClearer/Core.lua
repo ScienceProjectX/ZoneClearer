@@ -81,6 +81,9 @@ function ZC:MigrateSavedVariables()
         db.trainersProfession = (db.trainersMyProfOnly == false) and "all" or "mine"
     end
     if type(db.bankItems) ~= "table" then db.bankItems = {} end
+    if ZC.RecipesData and ZC.RecipesData.EnsureBankCacheOwner then
+        ZC.RecipesData:EnsureBankCacheOwner()
+    end
     if type(db.suppressedQuests) ~= "table" then db.suppressedQuests = {} end
     if type(db.suppressedLog) ~= "table" then db.suppressedLog = {} end
     if type(db.zoneOverview) ~= "table" then db.zoneOverview = {} end
@@ -837,6 +840,7 @@ pcall(eventFrame.RegisterEvent, eventFrame, "QUEST_GREETING")
 pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_LEVEL_UP")
 pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_REGEN_DISABLED")
 pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_REGEN_ENABLED")
+pcall(eventFrame.RegisterEvent, eventFrame, "GET_ITEM_INFO_RECEIVED")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     if event == "ADDON_LOADED" and arg1 == addonName then
@@ -1003,6 +1007,10 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
         end
         ScheduleRefresh(0.25)
+    elseif event == "GET_ITEM_INFO_RECEIVED" then
+        if ZC.RecipesData and ZC.RecipesData.OnItemInfoReceived then
+            pcall(ZC.RecipesData.OnItemInfoReceived, ZC.RecipesData, arg1)
+        end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" or event == "TRADE_SKILL_LIST_UPDATE" then
         if ZC.RecipesData and ZC.RecipesData.ScanTradeSkillWindow then
             pcall(ZC.RecipesData.ScanTradeSkillWindow, ZC.RecipesData)

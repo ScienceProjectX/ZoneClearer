@@ -83,6 +83,13 @@ function Arrow:Create()
         end
     end)
 
+    function Arrow:RefreshTooltip()
+        if self.frame and self.frame.IsMouseOver and self.frame:IsMouseOver() then
+            local onEnter = self.frame:GetScript("OnEnter")
+            if onEnter then onEnter(self.frame) end
+        end
+    end
+
     f:SetScript("OnEnter", function(selfFrame)
         if not Arrow.currentStop then return end
         GameTooltip:SetOwner(selfFrame, "ANCHOR_BOTTOM")
@@ -93,6 +100,9 @@ function Arrow:Create()
             end
         elseif Arrow.currentStop.sublabel then
             GameTooltip:AddLine(Arrow.currentStop.sublabel, 0.95, 0.92, 0.82, true)
+        end
+        if Arrow.currentStop.kind == "BANK" and ZC.RecipesData and ZC.RecipesData.AddBankTooltip then
+            ZC.RecipesData:AddBankTooltip(Arrow.currentStop)
         end
         if Arrow.currentStop.notes then
             GameTooltip:AddLine(Arrow.currentStop.notes, 0.78, 0.86, 1.0, true)
