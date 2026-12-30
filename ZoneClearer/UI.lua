@@ -2888,10 +2888,200 @@ function UI:CreateDiagnostics()
     return f
 end
 
+UI.OVERVIEW_COLS = {
+    { key = "quests", label = "Quests", icon = "Interface\\GossipFrame\\AvailableQuestIcon", tip = "Quests still left in this zone." },
+    { key = "books", label = "Books", icon = "Interface\\Icons\\INV_Misc_Book_09", tip = "Library books and secrets still left in this zone." },
+    { key = "recipes", label = "Recipes", icon = "Interface\\Icons\\INV_Scroll_03", tip = "Zone recipes still left to collect." },
+    { key = "pets", label = "Pets", icon = "Interface\\Icons\\INV_Box_PetCarrier_01", tip = "Zone companions still left to collect." },
+}
+
+function UI:OverviewCache(mapID)
+    local cache = ZoneClearerDB and ZoneClearerDB.zoneOverview or {}
+    return cache[mapID] or cache[tostring(mapID)]
+end
+
+function UI:OverviewLeft(row)
+    if not row then return nil end
+    return (row.questsLeft or 0) + (row.booksLeft or 0) + (row.recipesLeft or 0) + (row.petsLeft or 0)
+end
+
+function UI:OverviewHasTotals(row)
+    if not row then return false end
+    return type(row.questsTotal) == "number" and type(row.questsDone) == "number"
+        and type(row.booksTotal) == "number" and type(row.booksDone) == "number"
+        and type(row.recipesTotal) == "number" and type(row.recipesDone) == "number"
+        and type(row.petsTotal) == "number" and type(row.petsDone) == "number"
+end
+
+function UI:OverviewProgress(row)
+    if not self:OverviewHasTotals(row) then return nil end
+    local done = (row.questsDone or 0) + (row.booksDone or 0) + (row.recipesDone or 0) + (row.petsDone or 0)
+    local total = (row.questsTotal or 0) + (row.booksTotal or 0) + (row.recipesTotal or 0) + (row.petsTotal or 0)
+    if total <= 0 then return nil end
+    return done, total
+end
+
+function UI:OverviewIsCleared(row)
+    return row ~= nil and self:OverviewLeft(row) == 0
+end
+
+function UI:OverviewCountText(n)
+    if type(n) ~= "number" or n <= 0 then
+        return "|cFF777777-|r"
+    end
+    return tostring(n)
+end
+
+function UI:OverviewAltLines(mapID, zoneName)
+    local chars = ZoneClearerAccount and ZoneClearerAccount.chars
+    if type(chars) ~= "table" then return {} end
+    local lines = {}
+    local names = {}
+    for name in pairs(chars) do names[#names + 1] = name end
+    table.sort(names)
+    local me = UnitName and UnitName("player")
+    for i = 1, #names do
+        local name = names[i]
+        local row = chars[name]
+        if name ~= me and row and (row.mapID == mapID or row.zone == zoneName) then
+            lines[#lines + 1] = string.format("%s: %d quests, %d books left", name, row.questsLeft or 0, row.booksLeft or 0)
+        end
+    end
+    return lines
+end
+
+function UI:BuildOverviewEntries()
+    local zones = ZC.QuestData and ZC.QuestData.FOREVER_ZONES or {}
+    local sortMode = (ZoneClearerDB and ZoneClearerDB.overviewSort) or "name"
+    local hideCleared = ZoneClearerDB and ZoneClearerDB.overviewHideCleared == true
+    local groups, order = {}, {}
+    for i = 1, #zones do
+        local z = zones[i]
+        local continent = z.continent or "Other"
+        if not groups[continent] then
+            groups[continent] = {}
+            order[#order + 1] = continent
+        end
+        local cache = self:OverviewCache(z.mapID)
+        local cleared = self:OverviewIsCleared(cache)
+        if not (hideCleared and cleared) then
+            groups[continent][#groups[continent] + 1] = { zone = z, cache = cache, left = self:OverviewLeft(cache) or 9999 }
+        end
+    end
+    local entries = {}
+    for i = 1, #order do
+        local continent = order[i]
+        local list = groups[continent]
+        table.sort(list, function(a, b)
+            if sortMode == "left" and a.left ~= b.left then return a.left > b.left end
+            return tostring(a.zone.name) < tostring(b.zone.name)
+        end)
+        if #list > 0 then
+            entries[#entries + 1] = { kind = "header", name = continent }
+            for j = 1, #list do
+                entries[#entries + 1] = { kind = "zone", zone = list[j].zone, cache = list[j].cache }
+            end
+        end
+    end
+    return entries
+end
+
+function UI:EnsureOverviewRow(index)
+    self.ovRows = self.ovRows or {}
+    local row = self.ovRows[index]
+    if row then return row end
+    row = CreateFrame("Button", nil, self.ovContent)
+    row:SetHeight(22)
+    local bg = row:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(row)
+    bg:SetColorTexture(0.18, 0.14, 0.08, 0.15)
+    row.bg = bg
+    local hl = row:CreateTexture(nil, "HIGHLIGHT")
+    hl:SetAllPoints(row)
+    hl:SetColorTexture(0.85, 0.68, 0.22, 0.18)
+    row.hl = hl
+    local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    name:SetPoint("LEFT", row, "LEFT", 6, 0)
+    name:SetJustifyH("LEFT")
+    name:SetWordWrap(false)
+    if name.SetMaxLines then name:SetMaxLines(1) end
+    row.name = name
+    row.counts = {}
+    for i = 1, #self.OVERVIEW_COLS do
+        local fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetJustifyH("CENTER")
+        fs:SetWidth(36)
+        row.counts[i] = fs
+    end
+    local check = row:CreateTexture(nil, "ARTWORK")
+    check:SetSize(12, 12)
+    check:SetPoint("LEFT", row, "LEFT", 4, 0)
+    check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    check:Hide()
+    row.check = check
+    local bar = CreateFrame("StatusBar", nil, row)
+    bar:SetSize(54, 8)
+    bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+    bar:SetStatusBarColor(0.22, 0.65, 0.26, 0.92)
+    bar:SetMinMaxValues(0, 1)
+    bar:Hide()
+    row.bar = bar
+    row:SetScript("OnClick", function(selfRow)
+        if selfRow.mapID and ZC.SetTargetZone then
+            ZC:SetTargetZone(selfRow.mapID)
+            UI:PopulateOverview()
+        end
+    end)
+    row:SetScript("OnEnter", function(selfRow)
+        if not selfRow.zone or not GameTooltip then return end
+        GameTooltip:SetOwner(selfRow, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(selfRow.zone.name, 1, 0.82, 0)
+        local cache = selfRow.cache
+        if not cache then
+            GameTooltip:AddLine("Not scanned yet.", 0.9, 0.9, 0.9, true)
+        else
+            GameTooltip:AddLine(string.format("Quests left: %d", cache.questsLeft or 0), 0.95, 0.92, 0.82)
+            GameTooltip:AddLine(string.format("Books left: %d", cache.booksLeft or 0), 0.95, 0.92, 0.82)
+            GameTooltip:AddLine(string.format("Recipes left: %d", cache.recipesLeft or 0), 0.95, 0.92, 0.82)
+            GameTooltip:AddLine(string.format("Pets left: %d", cache.petsLeft or 0), 0.95, 0.92, 0.82)
+            if type(cache.trainersLeft) == "number" then
+                GameTooltip:AddLine(string.format("Trainers still listed: %d", cache.trainersLeft), 0.75, 0.75, 0.75)
+            end
+            if cache.stale then
+                GameTooltip:AddLine("These counts may be out of date.", 1, 0.82, 0.35, true)
+            end
+            local done, total = UI:OverviewProgress(cache)
+            if done and total then
+                GameTooltip:AddLine(string.format("Progress: %d / %d", done, total), 0.7, 0.85, 0.7)
+            end
+        end
+        local alts = UI:OverviewAltLines(selfRow.zone.mapID, selfRow.zone.name)
+        for i = 1, #alts do
+            GameTooltip:AddLine(alts[i], 0.55, 0.75, 1.0)
+        end
+        GameTooltip:AddLine("Click to set this as the active zone.", 0.65, 0.85, 1.0, true)
+        GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    self.ovRows[index] = row
+    return row
+end
+
+function UI:FitOverviewWidth()
+    local f = self.overview
+    if not f or not self.ovContent then return end
+    local width = (f.GetWidth and f:GetWidth()) or 560
+    if width < 520 and f.SetWidth then
+        f:SetWidth(520)
+        width = 520
+    end
+    self.ovContent:SetWidth(math.max(200, width - 56))
+end
+
 function UI:CreateOverview()
     if self.overview then return self.overview end
     local f = CreateFrame("Frame", "ZoneClearerOverviewFrame", UIParent, "BackdropTemplate")
-    f:SetSize(420, 460)
+    f:SetSize(560, 480)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
     f:SetMovable(true)
     f:EnableMouse(true)
@@ -2910,50 +3100,188 @@ function UI:CreateOverview()
         sf:StopMovingOrSizing()
         if ZC.Polish and ZC.Polish.SaveFrame then ZC.Polish:SaveFrame(sf, "overviewPos") end
     end)
+    RegisterSpecialFrame("ZoneClearerOverviewFrame")
     local closeBtn = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     closeBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
-    local hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    hdr:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -16)
-    hdr:SetText("|cFFFFD100World Overview|r")
-    local body = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    body:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -42)
-    body:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 16)
-    body:SetJustifyH("LEFT")
-    body:SetJustifyV("TOP")
-    if body.SetWordWrap then body:SetWordWrap(true) end
-    self.overviewBody = body
+    local hdr = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    hdr:SetPoint("TOPLEFT", f, "TOPLEFT", 16, -14)
+    hdr:SetText("World Overview")
+    self.ovHeader = hdr
+
+    local nameSort = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    nameSort:SetSize(72, 20)
+    nameSort:SetPoint("TOPLEFT", hdr, "BOTTOMLEFT", 0, -8)
+    nameSort:SetText("Name")
+    nameSort:SetScript("OnClick", function()
+        ZoneClearerDB.overviewSort = "name"
+        UI:PopulateOverview()
+    end)
+    self.ovSortName = nameSort
+    UI:FitButtonToLabel(nameSort, 8, 64)
+
+    local leftSort = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    leftSort:SetSize(88, 20)
+    leftSort:SetPoint("LEFT", nameSort, "RIGHT", 4, 0)
+    leftSort:SetText("Most left")
+    leftSort:SetScript("OnClick", function()
+        ZoneClearerDB.overviewSort = "left"
+        UI:PopulateOverview()
+    end)
+    self.ovSortLeft = leftSort
+    UI:FitButtonToLabel(leftSort, 8, 80)
+
+    local hide = CreateCompactCheck(f, "Hide cleared", "Hide zones that have been scanned and have nothing left.", function(v)
+        ZoneClearerDB.overviewHideCleared = v and true or false
+        UI:PopulateOverview()
+    end)
+    hide:SetPoint("LEFT", leftSort, "RIGHT", 10, 0)
+    self.ovHideCleared = hide
+
+    local zoneHead = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    zoneHead:SetPoint("TOPLEFT", nameSort, "BOTTOMLEFT", 6, -10)
+    zoneHead:SetText("Zone")
+    self.ovZoneHead = zoneHead
+
+    self.ovColHeads = {}
+    for i = 1, #self.OVERVIEW_COLS do
+        local col = self.OVERVIEW_COLS[i]
+        local btn = CreateFrame("Button", nil, f)
+        btn:SetSize(18, 18)
+        local tex = btn:CreateTexture(nil, "ARTWORK")
+        tex:SetAllPoints(btn)
+        tex:SetTexture(col.icon)
+        btn.icon = tex
+        btn:SetScript("OnEnter", function(selfBtn)
+            GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+            GameTooltip:AddLine(col.label, 1, 0.82, 0)
+            GameTooltip:AddLine(col.tip, 0.9, 0.9, 0.9, true)
+            GameTooltip:Show()
+        end)
+        btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        self.ovColHeads[i] = btn
+    end
+
+    local scroll = CreateFrame("ScrollFrame", "ZoneClearerOverviewScroll", f, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", zoneHead, "BOTTOMLEFT", -6, -6)
+    scroll:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -32, 14)
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(500, 1)
+    scroll:SetScrollChild(content)
+    self.ovScroll = scroll
+    self.ovContent = content
+    self.ovRows = {}
+
     f:Hide()
     self.overview = f
+    if f.SetScript then
+        f:SetScript("OnSizeChanged", function()
+            if UI._fittingOverview then return end
+            UI._fittingOverview = true
+            UI:FitOverviewWidth()
+            UI:PopulateOverview()
+            UI._fittingOverview = false
+        end)
+    end
     if ZC.Polish and ZC.Polish.ApplyChrome then ZC.Polish:ApplyChrome() end
     return f
 end
 
 function UI:PopulateOverview()
     self:CreateOverview()
-    local lines = { "Cached zone counts. Visit a zone to refresh its row.", "" }
-    local zones = ZC.QuestData and ZC.QuestData.FOREVER_ZONES or {}
-    local cache = ZoneClearerDB and ZoneClearerDB.zoneOverview or {}
-    local continent = nil
-    for i = 1, #zones do
-        local z = zones[i]
-        if z.continent ~= continent then
-            continent = z.continent
-            lines[#lines + 1] = "|cFFFFD100" .. tostring(continent or "Other") .. "|r"
-        end
-        local row = cache[z.mapID] or cache[tostring(z.mapID)]
-        if row then
-            lines[#lines + 1] = string.format("%s  Q%d  B%d  R%d  P%d  T%d",
-                z.name, row.questsLeft or 0, row.booksLeft or 0, row.recipesLeft or 0, row.petsLeft or 0, row.trainersLeft or 0)
+    if self.ovHideCleared and self.ovHideCleared.SetChecked then
+        self.ovHideCleared:SetChecked(ZoneClearerDB and ZoneClearerDB.overviewHideCleared == true)
+    end
+    local contentW = (self.ovContent.GetWidth and self.ovContent:GetWidth()) or 500
+    local colX = contentW - 54 - 18 - (#self.OVERVIEW_COLS * 40)
+    if self.ovZoneHead then
+        self.ovZoneHead:ClearAllPoints()
+        self.ovZoneHead:SetPoint("TOPLEFT", self.ovSortName, "BOTTOMLEFT", 6, -10)
+    end
+    for i = 1, #self.ovColHeads do
+        local btn = self.ovColHeads[i]
+        btn:ClearAllPoints()
+        btn:SetPoint("RIGHT", self.overview, "RIGHT", -78 - (#self.ovColHeads - i) * 40, 0)
+        btn:SetPoint("TOP", self.ovZoneHead, "TOP", 0, 2)
+    end
+
+    local entries = self:BuildOverviewEntries()
+    local current = ZoneClearerDB and ZoneClearerDB.targetMapID
+    local y = 0
+    for i = 1, #entries do
+        local entry = entries[i]
+        local row = self:EnsureOverviewRow(i)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", self.ovContent, "TOPLEFT", 0, -y)
+        row:SetPoint("RIGHT", self.ovContent, "RIGHT", 0, 0)
+        row.zone = entry.zone
+        row.cache = entry.cache
+        row.mapID = entry.zone and entry.zone.mapID or nil
+        if entry.kind == "header" then
+            row.name:ClearAllPoints()
+            row.name:SetPoint("LEFT", row, "LEFT", 6, 0)
+            row.name:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+            row.name:SetText("|cFFFFD100" .. entry.name .. "|r")
+            if row.check then row.check:Hide() end
+            for c = 1, #row.counts do row.counts[c]:Hide() end
+            row.bar:Hide()
+            row.bg:SetColorTexture(0.12, 0.10, 0.06, 0.35)
+            if row.EnableMouse then row:EnableMouse(false) end
         else
-            local filling = ZoneClearerDB and ZoneClearerDB.overviewBackground ~= false
-            lines[#lines + 1] = z.name .. (filling and "  filling in" or "  not visited yet")
+            if row.EnableMouse then row:EnableMouse(true) end
+            local cache = entry.cache
+            local staleMark = (cache and cache.stale) and " |cFFAA8844*|r" or ""
+            if not cache then
+                if row.check then row.check:Hide() end
+                row.name:SetText(entry.zone.name .. "  |cFF888888Not scanned yet|r")
+                for c = 1, #row.counts do
+                    row.counts[c]:SetText("")
+                    row.counts[c]:Hide()
+                end
+                row.bar:Hide()
+            else
+                local cleared = self:OverviewIsCleared(cache)
+                if cleared then
+                    if row.check then row.check:Show() end
+                    row.name:SetText(entry.zone.name .. "  |cFF40EE55Cleared|r" .. staleMark)
+                else
+                    if row.check then row.check:Hide() end
+                    row.name:SetText(entry.zone.name .. staleMark)
+                end
+                local lefts = { cache.questsLeft, cache.booksLeft, cache.recipesLeft, cache.petsLeft }
+                for c = 1, #row.counts do
+                    row.counts[c]:ClearAllPoints()
+                    row.counts[c]:SetPoint("RIGHT", row, "RIGHT", -64 - (#row.counts - c) * 40, 0)
+                    row.counts[c]:SetText(self:OverviewCountText(lefts[c]))
+                    row.counts[c]:Show()
+                end
+                local done, total = self:OverviewProgress(cache)
+                if done and total then
+                    row.bar:ClearAllPoints()
+                    row.bar:SetPoint("RIGHT", row, "RIGHT", -6, 0)
+                    row.bar:SetMinMaxValues(0, total)
+                    row.bar:SetValue(done)
+                    row.bar:Show()
+                else
+                    row.bar:Hide()
+                end
+            end
+            row.name:ClearAllPoints()
+            row.name:SetPoint("LEFT", row, "LEFT", (row.check and row.check.IsShown and row.check:IsShown()) and 18 or 6, 0)
+            row.name:SetPoint("RIGHT", row, "RIGHT", -228, 0)
+            Ellipsize(row.name)
+            if current and entry.zone.mapID == current then
+                row.bg:SetColorTexture(0.42, 0.32, 0.10, 0.45)
+            else
+                row.bg:SetColorTexture(0.18, 0.14, 0.08, (i % 2 == 0) and 0.22 or 0.12)
+            end
         end
+        row:Show()
+        y = y + 23
     end
-    if ZC.Polish and ZC.Polish.AltLines then
-        local extra = ZC.Polish:AltLines()
-        for i = 1, #extra do lines[#lines + 1] = extra[i] end
+    for i = #entries + 1, #(self.ovRows or {}) do
+        self.ovRows[i]:Hide()
     end
-    self.overviewBody:SetText(table.concat(lines, "\n"))
+    self.ovContent:SetHeight(math.max(y + 8, 40))
 end
 
 function UI:ToggleOverview()
