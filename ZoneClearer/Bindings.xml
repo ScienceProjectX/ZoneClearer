@@ -1,0 +1,8 @@
+<Bindings>
+  <Binding name="ZONECLEARER_NEXT" header="ZONECLEARER">
+    ZoneClearer_NextStop()
+  </Binding>
+  <Binding name="ZONECLEARER_SKIP">
+    ZoneClearer_SkipStop()
+  </Binding>
+</Bindings>

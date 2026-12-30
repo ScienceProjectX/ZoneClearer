@@ -21,8 +21,12 @@ end
 do
     local allowedGlobals = {
         ZoneClearerDB = true,
+        ZoneClearerAccount = true,
         SLASH_ZONECLEARER1 = true,
         SLASH_ZONECLEARER2 = true,
+        ZoneClearer_NextStop = true,
+        ZoneClearer_SkipStop = true,
+        BINDING_HEADER_ZONECLEARER = true,
     }
     local files = {
         "ZoneClearer/SecretsData.lua",
@@ -35,6 +39,7 @@ do
         "ZoneClearer/Arrow.lua",
         "ZoneClearer/Trail.lua",
         "ZoneClearer/UI.lua",
+        "ZoneClearer/Polish.lua",
         "ZoneClearer/Core.lua",
     }
     local leaked = {}

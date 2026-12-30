@@ -190,6 +190,15 @@ function TrainersData:Status(entry)
     return "available"
 end
 
+function TrainersData:CanTrainNow(entry)
+    if not entry or self:IsComplete(entry) then return false end
+    local rank = self:GetProfessionRank(entry.profession)
+    if type(rank) ~= "number" or rank <= 0 then return false end
+    local need = tonumber(entry.skillReq) or 1
+    local cap = tonumber(entry.tierCap) or 300
+    return rank >= need and rank < cap
+end
+
 function TrainersData:IsComplete(entry)
     local status = self:Status(entry)
     return status == "done" or status == "outgrown"

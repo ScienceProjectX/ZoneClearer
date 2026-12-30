@@ -2,6 +2,20 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.0
+- The tracker, checklist, overview, and settings now share one cleaner look, and those windows can be resized. Each character keeps the window positions and sizes.
+- A short tour explains the arrow, Next Stops, the checklist, Skip, and settings the first time you play. The question mark button and /zc help can open that help again.
+- Buttons and settings have short tips, and skipping, restoring, or turning on party sync prints a short message.
+- Settings are split into Basic and Advanced. The usual defaults are enough for a new character.
+- A one-time tip appears the first time you join a group or the first time town routing has something to say.
+- Profession trainers stay off the route and the tracking bar unless you can learn new ranks there right now. Then ZoneClearer adds the trainer stop and a short line, and removes that line after you train. Other trainer details stay in the overview.
+- Left-click the minimap button to show or hide ZoneClearer. Right-click opens a short settings menu. You can hide the button.
+- Next Stop and Skip can be bound in the game key bindings.
+- After a few finished stops, the tracker estimates how long the rest of the zone should take.
+- The overview can also show which zones are still open on your other characters.
+- Route stops can show as map pins. Turn that off in Advanced settings.
+- When a zone is fully cleared, ZoneClearer shows a short notice and summary. Turn that off in Advanced settings.
+
 ## v1.14.0
 - Checklist Skip on an in-progress quest now skips the same real stops that Next Stops Skip uses, including each objective stop.
 - Hub routing now groups nearby town pickups and turn-ins with flight masters and innkeepers, then finishes that town before leaving. Elite and Group tags stay the same, and solo routes still leave group and elite quests out unless Group / Elite is on.
