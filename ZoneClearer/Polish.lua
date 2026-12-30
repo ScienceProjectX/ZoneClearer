@@ -454,6 +454,7 @@ function Polish:ApplyChrome()
         self:MakeResizable(UI.tracker, "trackerPos", 340, 240)
         self:RestoreFrame(UI.tracker, "trackerPos")
         self:AddHelpButton(UI.tracker, UI.collapseBtn)
+        if UI.AnchorSlotText then UI:AnchorSlotText() end
         local buttons = {
             { UI.zoneBtn, "Set Zone", "Choose which zone to clear." },
             { UI.hereBtn, "Here", "Lock the route to the zone you are in." },

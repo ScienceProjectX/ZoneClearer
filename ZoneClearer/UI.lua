@@ -18,7 +18,7 @@ local UI_LAYOUT = {
     HINT_ROW = 18,
     OUTBOUND_HEAD = 22,
     OUTBOUND_ROW = 19,
-    FOOTER = 40,           -- divider + 20px buttons + padding
+    FOOTER = 52,           -- pace line + divider + 20px buttons + padding
     COLLAPSED_BAR_GAP = 8, -- title row -> first collapsed progress bar
     COLLAPSED_HEADER = 36, -- fallback title row + gap when positions are unavailable
     COLLAPSED_PAD = 12,    -- padding under the last collapsed bar or all-off note
@@ -60,6 +60,70 @@ end
 
 function UI:Ellipsize(fs)
     Ellipsize(fs)
+end
+
+UI.BUTTON_PAD = 10
+UI.CHECKLIST_ACTION_LABELS = {
+    "Mark Known", "Mark Owned", "Mark Found", "Mark Done",
+    "In Bank", "In Bag", "Known", "Found", "Skip", "Pin Arrow", "Unpin",
+}
+
+local function StripColors(text)
+    text = tostring(text or "")
+    text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+    return text
+end
+
+function UI:MeasureButtonText(btn)
+    if not btn then return 0 end
+    local fs = btn.GetFontString and btn:GetFontString()
+    if fs and fs.GetStringWidth then
+        local ok, w = pcall(fs.GetStringWidth, fs)
+        if ok and type(w) == "number" and w > 0 then return w end
+    end
+    local text = btn.GetText and btn:GetText() or ""
+    return #StripColors(text) * 8
+end
+
+function UI:ButtonWidthForText(text, pad, minW)
+    pad = pad or self.BUTTON_PAD
+    local w = math.ceil((#StripColors(text) * 8) + pad * 2)
+    if minW and w < minW then w = minW end
+    return w
+end
+
+function UI:FitButtonToLabel(btn, pad, minW)
+    if not btn or not btn.SetWidth then return 0 end
+    pad = pad or self.BUTTON_PAD
+    local w = math.ceil(self:MeasureButtonText(btn) + pad * 2)
+    if minW and w < minW then w = minW end
+    btn:SetWidth(w)
+    return w
+end
+
+function UI:ChecklistActionWidth()
+    local maxW = 0
+    for i = 1, #self.CHECKLIST_ACTION_LABELS do
+        local w = self:ButtonWidthForText(self.CHECKLIST_ACTION_LABELS[i], self.BUTTON_PAD, 52)
+        if w > maxW then maxW = w end
+    end
+    return maxW
+end
+
+function UI:AnchorSlotText()
+    if not self.slotText then return end
+    local anchor = (self.tracker and self.tracker.helpBtn) or self.collapseBtn
+    if not anchor then return end
+    self.slotText:ClearAllPoints()
+    self.slotText:SetPoint("RIGHT", anchor, "LEFT", -6, 0)
+    if self.slotText.SetWidth then self.slotText:SetWidth(78) end
+    if self.slotText.SetJustifyH then self.slotText:SetJustifyH("RIGHT") end
+    if self.titleText then
+        self.titleText:ClearAllPoints()
+        self.titleText:SetPoint("TOPLEFT", self.tracker, "TOPLEFT", 14, -13)
+        self.titleText:SetPoint("RIGHT", self.slotText, "LEFT", -6, 0)
+        if self.titleText.SetJustifyH then self.titleText:SetJustifyH("LEFT") end
+    end
 end
 
 local function CreateClassicStatusBar(parent, width, height, r, g, b)
@@ -379,9 +443,9 @@ function UI:CreateTracker()
     self.titleText = title
 
     local slotText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    slotText:SetPoint("RIGHT", collapseBtn, "LEFT", -4, 0)
     slotText:SetText("Log: 0/40")
     self.slotText = slotText
+    self:AnchorSlotText()
 
     -- Active Zone label + Zone Picker / Checklist buttons
     local zoneText = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -493,9 +557,10 @@ function UI:CreateTracker()
     -- v1.3.0 Share button on the right edge of the Party Sync status row
     local shareBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     shareBtn:SetSize(72, 18)
+    shareBtn:SetText("Share (0)")
+    UI:FitButtonToLabel(shareBtn, 8, 78)
     shareBtn:SetPoint("RIGHT", f, "RIGHT", -12, 0)
     shareBtn:SetPoint("TOP", self.recipeBar.holder, "BOTTOM", 0, -2)
-    shareBtn:SetText("Share (0)")
     shareBtn:SetScript("OnClick", function()
         if ZC.Sync and ZC.Sync.ShareMissingQuests then
             ZC.Sync.ShareMissingQuests()
@@ -575,6 +640,7 @@ function UI:CreateTracker()
         skipBtn:SetSize(36, 16)
         skipBtn:SetPoint("RIGHT", dist, "LEFT", -4, 0)
         skipBtn:SetText("Skip")
+        UI:FitButtonToLabel(skipBtn, 8, 40)
         skipBtn:SetScript("OnClick", function()
             if row.stop then ZC:SkipStop(row.stop) end
         end)
@@ -739,8 +805,8 @@ function UI:CreateTracker()
     local footDiv = f:CreateTexture(nil, "ARTWORK")
     footDiv:SetColorTexture(0.75, 0.60, 0.22, 0.45)
     footDiv:SetHeight(1)
-    footDiv:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI_LAYOUT.MARGIN, 38)
-    footDiv:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -UI_LAYOUT.MARGIN, 38)
+    footDiv:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI_LAYOUT.MARGIN, 40)
+    footDiv:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -UI_LAYOUT.MARGIN, 40)
     self.footerDiv = footDiv
 
     -- v1.5.0 Zone Cleared banner with next-zone suggestions (shown in the stops area)
@@ -769,12 +835,14 @@ function UI:CreateTracker()
     refreshBtn:SetSize(90, 20)
     refreshBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI_LAYOUT.MARGIN, 12)
     refreshBtn:SetText("Refresh")
+    UI:FitButtonToLabel(refreshBtn, 8, 72)
     refreshBtn:SetScript("OnClick", function() ZC.lockedTopID = nil; ZC:Refresh() end)
 
     local restoreBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     restoreBtn:SetSize(140, 20)
     restoreBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -UI_LAYOUT.MARGIN, 12)
     restoreBtn:SetText("Restore Skipped (0)")
+    UI:FitButtonToLabel(restoreBtn, 8, 140)
     restoreBtn:SetScript("OnClick", function() ZC:RestoreSkipped() end)
     self.restoreBtn = restoreBtn
 
@@ -1001,6 +1069,7 @@ function UI:UpdateShareButton(statusText)
     local ok, list = pcall(ZC.Sync.GetShareableQuests)
     if ok and type(list) == "table" then n = #list end
     b:SetText("Share (" .. n .. ")")
+    self:FitButtonToLabel(b, 8, 78)
     if n > 0 then b:Enable() else b:Disable() end
     b:Show()
 end
@@ -1043,7 +1112,14 @@ function UI:FitTrackerWidth()
     end
     local contentW = width - 2 * UI_LAYOUT.MARGIN
     local gap = 4
-    local widths = { 72, 46, 84, 52, 54 }
+    self:AnchorSlotText()
+    local widths = {
+        self:FitButtonToLabel(self.zoneBtn, 8, 68),
+        self:FitButtonToLabel(self.hereBtn, 8, 44),
+        self:FitButtonToLabel(self.listBtn, 8, 78),
+        self:FitButtonToLabel(self.arrowBtn, 8, 50),
+        self:FitButtonToLabel(self.filtersBtn, 8, 54),
+    }
     local used = widths[1] + widths[2] + widths[3] + widths[4] + widths[5] + 4 * gap
     if used < contentW then
         widths[5] = widths[5] + (contentW - used)
@@ -1061,12 +1137,15 @@ function UI:FitTrackerWidth()
     if self.refreshBtn then
         self.refreshBtn:ClearAllPoints()
         self.refreshBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI_LAYOUT.MARGIN, 12)
-        self.refreshBtn:SetSize(math.min(90, half), 20)
+        local refreshW = math.max(self:FitButtonToLabel(self.refreshBtn, 8, 72), 72)
+        self.refreshBtn:SetSize(math.min(refreshW, half), 20)
     end
     if self.restoreBtn then
         self.restoreBtn:ClearAllPoints()
         self.restoreBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -UI_LAYOUT.MARGIN, 12)
-        self.restoreBtn:SetSize(math.max(90, math.min(160, contentW - math.min(90, half) - 6)), 20)
+        local restoreNeed = self:FitButtonToLabel(self.restoreBtn, 8, 120)
+        local restoreMax = math.max(90, contentW - math.min(90, half) - 6)
+        self.restoreBtn:SetSize(math.min(math.max(restoreNeed, 120), restoreMax), 20)
     end
     self:LayoutCategoryBars()
     Ellipsize(self.routeHeader)
@@ -1099,8 +1178,10 @@ function UI:FitChecklistWidth()
     if self.clContent and self.clContent.SetWidth then
         self.clContent:SetWidth(math.max(200, width - 56))
     end
+    local actionW = self:ChecklistActionWidth()
     for i = 1, #(self.clRows or {}) do
         local row = self.clRows[i]
+        if row and row.actionBtn then row.actionBtn:SetWidth(actionW) end
         if row and row.text then Ellipsize(row.text) end
     end
 end
@@ -1161,8 +1242,8 @@ function UI:LayoutTracker(visibleStops, hintShown, outboundShown)
     local top = self.tracker.GetTop and self.tracker:GetTop()
     local bottom = lastContent and lastContent.GetBottom and lastContent:GetBottom()
     if type(top) == "number" and type(bottom) == "number" and top > bottom then
-        -- Footer divider sits 38px above the frame bottom; keep ~12px clear above it.
-        height = (top - bottom) + 38 + 12
+        -- Footer divider sits 40px above the frame bottom; keep the pace line and a gap above it.
+        height = (top - bottom) + 40 + 22
     end
     -- Keep the frame tall enough for the visible bar stack even if later content
     -- has not been measured yet.
@@ -1369,7 +1450,7 @@ function UI:UpdateTracker(scan, route, deferredPickups)
     end
     if not self.paceText and self.tracker then
         local pace = self.tracker:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        pace:SetPoint("BOTTOMLEFT", self.tracker, "BOTTOMLEFT", 14, 36)
+        pace:SetPoint("BOTTOMLEFT", self.tracker, "BOTTOMLEFT", 14, 48)
         pace:SetPoint("RIGHT", self.tracker, "RIGHT", -14, 0)
         pace:SetJustifyH("LEFT")
         pace:SetWordWrap(false)
@@ -2258,6 +2339,7 @@ function UI:PopulateChecklist(scan)
                     btn:SetText(label)
                     if btn.Enable then btn:Enable() end
                 end
+                self:FitButtonToLabel(btn, 8, t.w)
             end
         end
     end
@@ -2459,7 +2541,7 @@ function UI:PopulateChecklist(scan)
             row.icon = icon
 
             local btn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
-            btn:SetSize(74, 18)
+            btn:SetSize(UI:ChecklistActionWidth(), 18)
             btn:SetPoint("RIGHT", row, "RIGHT", -2, 0)
             row.actionBtn = btn
 
@@ -2533,7 +2615,9 @@ function UI:PopulateChecklist(scan)
         row:SetPoint("TOPLEFT", self.clContent, "TOPLEFT", 0, -y)
         row:SetPoint("RIGHT", self.clContent, "RIGHT", 0, 0)
         row:SetHeight(22)
-        Ellipsize(row.text)
+        if row.actionBtn then
+            row.actionBtn:SetWidth(UI:ChecklistActionWidth())
+        end
         if it.icon then
             row.icon:SetTexture(it.icon)
             row.icon:Show()
@@ -2601,6 +2685,18 @@ function UI:PopulateChecklist(scan)
             row.right:Show()
             row.right:SetText(it.right or "")
         end
+        if row.text then
+            row.text:ClearAllPoints()
+            row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+            if row.actionBtn and row.actionBtn.IsShown and row.actionBtn:IsShown() then
+                row.text:SetPoint("RIGHT", row.actionBtn, "LEFT", -6, 0)
+            elseif row.right then
+                row.text:SetPoint("RIGHT", row.right, "LEFT", -6, 0)
+            else
+                row.text:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+            end
+        end
+        Ellipsize(row.text)
 
         row:Show()
         y = y + 23
@@ -3046,6 +3142,7 @@ function UI:RegisterOptionsPanel()
     advBtn:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -16, -14)
     title:SetPoint("RIGHT", advBtn, "LEFT", -8, 0)
     advBtn:SetText("Show Advanced")
+    UI:FitButtonToLabel(advBtn, 10, 118)
     panel.advBtn = advBtn
     advBtn:SetScript("OnClick", function()
         panel.showAdvanced = not panel.showAdvanced
@@ -3103,6 +3200,7 @@ function UI:RegisterOptionsPanel()
     panel:SetScript("OnShow", function()
         local showAdv = panel.showAdvanced and true or false
         advBtn:SetText(showAdv and "Show Basic" or "Show Advanced")
+        UI:FitButtonToLabel(advBtn, 10, 118)
         for i = 1, #checks do
             local spec = checks[i]
             local cb = panel["cb" .. i]

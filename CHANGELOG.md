@@ -6,6 +6,7 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 - In the Deathknell crypt, the arrow no longer treats the nearby doorway as already reached. While you are still inside, it keeps pointing to the way out and shows the distance. If the arrow cannot tell which way you are facing, the note says to find the exit.
 - If you and the next person are in the same building, cave, or crypt, the arrow goes straight to them and can show the arrival mark. If you are outside, it still points straight to an indoor stop. If you are in one building and the stop is in another, it leads you out first. If it cannot tell whether a nearby stop is in the same building, it keeps the normal arrow and distance and does not hide the arrow behind the arrival mark.
 - If you stand at a stop for a few seconds and nothing happens, the arrow box says to check above or below you. That line stays off during fights, death, flight, and open quest, gossip, bank, or trainer windows, and it does not appear for kill or gather areas.
+- Checklist action buttons are wide enough for labels such as Mark Known, and every button in that column keeps the same width. The quest log count sits fully beside the help button, and the pace line no longer touches the footer divider.
 
 ## v1.15.4
 - When you are indoors, the tracker no longer squeezes the exit hint into the distance. A small door mark sits before the distance, and the arrow box shows the indoor note on its own line. The arrow box grows to fit its lines, and long row text ends before the Skip button.
