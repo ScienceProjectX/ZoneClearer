@@ -3,7 +3,7 @@
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
 ## v1.15.14
-- Hover the bank stop to see which tracked recipes and pets are waiting there. Each line shows the item, how many if more than one, and whether it is a recipe or a pet. If you cannot use a recipe yet, the line says which skill is still too low. The tracker and arrow still show only the short count. If the names come from your last bank visit, the tooltip says so. Bank items stay with the character who stored them.
+- Hover the bank stop to see which useful items are waiting there. Quest items come first, then items that start a quest, then recipes and pets. A quest line shows how many are in the bank and how many you still need. A starter line names the quest it begins. Recipes and pets still show what they teach or that they are a pet. If you cannot use a recipe yet, the line says which skill is still too low. If a starter needs a higher level, the line says so and does not send you to the bank. The tracker and arrow still show only the short count. If the names come from your last bank visit, the tooltip says so. When the bank can finish a quest item, the farming stop says the item is in the bank. Zones without a bank keep that note on the quest stop instead.
 
 ## v1.15.13
 - Hover a quest stop or checklist row to see which creatures drop the item, or the rare you need to kill. Each line shows the name, level, a Rare or Rare Elite tag when it applies, how many places that creature appears, and a Classic respawn estimate when one is known. If only a rare drops the item, the tooltip says you may have to wait. Finished objectives stay quiet.

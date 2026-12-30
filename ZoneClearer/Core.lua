@@ -81,9 +81,6 @@ function ZC:MigrateSavedVariables()
         db.trainersProfession = (db.trainersMyProfOnly == false) and "all" or "mine"
     end
     if type(db.bankItems) ~= "table" then db.bankItems = {} end
-    if ZC.RecipesData and ZC.RecipesData.EnsureBankCacheOwner then
-        ZC.RecipesData:EnsureBankCacheOwner()
-    end
     if type(db.suppressedQuests) ~= "table" then db.suppressedQuests = {} end
     if type(db.suppressedLog) ~= "table" then db.suppressedLog = {} end
     if type(db.zoneOverview) ~= "table" then db.zoneOverview = {} end
@@ -984,7 +981,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     elseif event == "BAG_UPDATE_DELAYED" then
         if ZC.SecretsData and ZC.SecretsData.MarkBagsDirty then ZC.SecretsData:MarkBagsDirty() end
         if ZC.Arrow and ZC.Arrow.MarkBagTimersDirty then ZC.Arrow:MarkBagTimersDirty() end
-        if ZC.RecipesData and ZC.RecipesData.bankOpen and ZC.RecipesData.ScanBank then
+        if ZC.RecipesData and ZC.RecipesData.bankOpen and ZC.RecipesData.ScanBank and not ZC.inCombat then
             pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
         end
         -- Collecting items is not a quest pickup or turn-in.
@@ -993,7 +990,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     elseif event == "BANKFRAME_OPENED" then
         if ZC.RecipesData and ZC.RecipesData.SetBankOpen then
             ZC.RecipesData:SetBankOpen(true)
-            pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
+            if not ZC.inCombat then
+                pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
+            end
         end
         ScheduleRefresh(0.2)
     elseif event == "BANKFRAME_CLOSED" then
@@ -1003,7 +1002,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         end
         ScheduleRefresh(0.2)
     elseif event == "PLAYERBANKSLOTS_CHANGED" then
-        if ZC.RecipesData and ZC.RecipesData.bankOpen and ZC.RecipesData.ScanBank then
+        if ZC.RecipesData and ZC.RecipesData.bankOpen and ZC.RecipesData.ScanBank and not ZC.inCombat then
             pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
         end
         ScheduleRefresh(0.25)

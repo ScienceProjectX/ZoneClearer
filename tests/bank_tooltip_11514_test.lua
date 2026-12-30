@@ -143,18 +143,19 @@ ok(reason:find("Alchemy", 1, true), "recipe reason names the profession")
 ok(reason:find("Needs Alchemy 60", 1, true), "low skill is called out")
 eq(RD:BankItemReason({ kind = "pet", entry = bombay }), "Pet", "pet reason says Pet")
 
--- Saved bank data is per character. A mismatched owner is cleared, not reused.
+-- Saved bank data is per character because ZoneClearerDB is saved per character.
 playerName = "Shaun"
-RD:EnsureBankCacheOwner()
-ZoneClearerDB.bankItems[rage.itemID] = 1
+local shaunDB = ZoneClearerDB
+shaunDB.bankItems[rage.itemID] = 1
 eq(RD:BankCount(rage.itemID), 1, "this character still sees their cached bank recipe")
+ZoneClearerDB = { knownRecipes = {}, knownPets = {}, bankItems = {}, ignoredStops = {} }
 playerName = "Alt"
 bankCounts[rage.itemID] = 0
 eq(RD:BankCount(rage.itemID), 0, "another character does not inherit the first bank cache")
-eq(ZoneClearerDB.bankItems[rage.itemID], nil, "mismatched saved bank data is cleared")
-
+ZoneClearerDB = shaunDB
 playerName = "Shaun"
-RD:EnsureBankCacheOwner()
+eq(RD:BankCount(rage.itemID), 1, "returning to the first character restores that bank cache")
+
 RD:SetBankOpen(true)
 bankSlots = { [1] = { id = rage.itemID, count = 1 }, [2] = { id = lion.itemID, count = 1 } }
 bankCounts[rage.itemID] = 1

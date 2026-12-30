@@ -710,6 +710,9 @@ function UI:CreateTracker()
             if stop.kind == "BANK" and ZC.RecipesData and ZC.RecipesData.AddBankTooltip then
                 ZC.RecipesData:AddBankTooltip(stop)
             end
+            if stop.bankNote then
+                GameTooltip:AddLine(stop.bankNote, 0.45, 0.9, 0.85, true)
+            end
             if stop.kind == "RECIPE" and stop.recipeEntry then
                 local e = stop.recipeEntry
                 GameTooltip:AddLine((e.profession or "Profession") .. (e.skillReq and ("  |  skill " .. e.skillReq) or ""), 0.95, 0.82, 0.45)

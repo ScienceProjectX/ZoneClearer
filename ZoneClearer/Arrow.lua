@@ -104,6 +104,9 @@ function Arrow:Create()
         if Arrow.currentStop.kind == "BANK" and ZC.RecipesData and ZC.RecipesData.AddBankTooltip then
             ZC.RecipesData:AddBankTooltip(Arrow.currentStop)
         end
+        if Arrow.currentStop.bankNote then
+            GameTooltip:AddLine(Arrow.currentStop.bankNote, 0.45, 0.9, 0.85, true)
+        end
         if Arrow.currentStop.notes then
             GameTooltip:AddLine(Arrow.currentStop.notes, 0.78, 0.86, 1.0, true)
         end
