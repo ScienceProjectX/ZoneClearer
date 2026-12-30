@@ -1282,7 +1282,17 @@ function UI:UpdateTracker(scan, route, deferredPickups)
             if row.skipBtn then
                 if ZC.CanSkipStop and ZC:CanSkipStop(stop) then row.skipBtn:Show() else row.skipBtn:Hide() end
             end
-            row.dist:SetText(stop.distYards and (tostring(math.floor(stop.distYards + 0.5)) .. "y") or "")
+            local yards = stop.exitYards or stop.distYards
+            local distText = yards and (tostring(math.floor(yards + 0.5)) .. "y") or ""
+            if i == 1 and stop.exitYards then
+                distText = distText .. " exit"
+            elseif i == 1 and scan.indoorHint then
+                distText = distText .. " " .. scan.indoorHint
+            end
+            if row.dist.SetWidth then
+                row.dist:SetWidth((i == 1 and (stop.exitYards or scan.indoorHint)) and 150 or 52)
+            end
+            row.dist:SetText(distText)
             row:Show()
         else
             row.stop = nil

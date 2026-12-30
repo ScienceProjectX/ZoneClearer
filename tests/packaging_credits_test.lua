@@ -35,7 +35,8 @@ ok(readme:find("https://github.com/cjber/shortest-path-forever", 1, true), "READ
 ok(readme:find("https://github.com/Questie/QuestieDB", 1, true), "README links QuestieDB")
 
 local toc = read("ZoneClearer/ZoneClearer.toc")
-ok(toc:find("## Version: 1.15.0", 1, true), "TOC version is 1.15.0")
+ok(toc:find("## Version: 1.15.1", 1, true), "TOC version is 1.15.1")
+ok(toc:find("Exits.lua", 1, true), "TOC loads Exits.lua")
 ok(toc:find("Polish.lua", 1, true), "TOC loads Polish.lua")
 ok(toc:find("SavedVariables: ZoneClearerAccount", 1, true), "TOC saves account-wide progress")
 ok(toc:find("RecipesData.lua", 1, true), "dev TOC loads RecipesData.lua")
@@ -54,12 +55,14 @@ ok(packageScript:find("PetsData.lua", 1, true), "package script ships PetsData.l
 ok(packageScript:find("TrainersData.lua", 1, true), "package script ships TrainersData.lua")
 ok(packageScript:find("Polish.lua", 1, true), "package script ships Polish.lua")
 ok(packageScript:find("Bindings.xml", 1, true), "package script ships Bindings.xml")
+ok(packageScript:find("Exits.lua", 1, true), "package script ships Exits.lua")
 
 local gitignore = read(".gitignore")
 ok(gitignore:find("ZoneClearer/Nav/", 1, true), "gitignore excludes fetched Nav data")
 ok(gitignore:find("ZoneClearer/Data/", 1, true), "gitignore excludes fetched road data")
 
 local changelog = read("CHANGELOG.md")
+ok(changelog:find("## v1.15.1", 1, true), "CHANGELOG has a v1.15.1 section")
 ok(changelog:find("## v1.15.0", 1, true), "CHANGELOG has a v1.15.0 section")
 ok(changelog:find("## v1.14.0", 1, true), "CHANGELOG has a v1.14.0 section")
 ok(changelog:find("## v1.13.0", 1, true), "CHANGELOG has a v1.13.0 section")
