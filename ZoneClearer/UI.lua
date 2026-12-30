@@ -43,14 +43,17 @@ local function Ellipsize(fs)
     end
     text = fs.fullText
     fs:SetText(text)
-    if fs:GetStringWidth() <= maxW then
+    local okW, strW = pcall(fs.GetStringWidth, fs)
+    if not okW or type(strW) ~= "number" or strW <= maxW then
         fs.shownText = text
         return
     end
     local cut = text
-    while #cut > 1 and fs:GetStringWidth() > maxW do
+    while #cut > 1 do
         cut = cut:sub(1, #cut - 1)
         fs:SetText(cut .. "...")
+        local okCut, cutW = pcall(fs.GetStringWidth, fs)
+        if not okCut or type(cutW) ~= "number" or cutW <= maxW then break end
     end
     fs.shownText = fs:GetText()
 end
@@ -223,7 +226,12 @@ function UI:LayoutCategoryBars()
                 else
                     holder:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -UI_LAYOUT.BAR_GAP)
                 end
-                holder:SetPoint("RIGHT", self.tracker, "RIGHT", -UI_LAYOUT.MARGIN, 0)
+                -- Anchor to the tracker frame itself. A nil relativeTo becomes the
+                -- parent and can form an anchor loop with the bar.
+                local edge = self.tracker
+                if edge then
+                    holder:SetPoint("RIGHT", edge, "RIGHT", -UI_LAYOUT.MARGIN, 0)
+                end
                 holder:Show()
                 prev = holder
                 last = holder
@@ -237,7 +245,9 @@ function UI:LayoutCategoryBars()
         self.noCategoriesNote:ClearAllPoints()
         if visible == 0 then
             self.noCategoriesNote:SetPoint("TOPLEFT", topAnchor, "BOTTOMLEFT", 2, noteGap)
-            self.noCategoriesNote:SetPoint("RIGHT", self.tracker or self.noCategoriesNote:GetParent(), "RIGHT", -14, 0)
+            if self.tracker then
+                self.noCategoriesNote:SetPoint("RIGHT", self.tracker, "RIGHT", -14, 0)
+            end
             self.noCategoriesNote:Show()
             last = self.noCategoriesNote
         else
@@ -297,8 +307,13 @@ end
 
 function UI:CreateTracker()
     if self.tracker then return self.tracker end
+    if ZoneClearerTrackerFrame then
+        self.tracker = ZoneClearerTrackerFrame
+        return self.tracker
+    end
 
     local f = CreateFrame("Frame", "ZoneClearerTrackerFrame", UIParent, "BackdropTemplate")
+    self.tracker = f
     f:SetSize(UI_LAYOUT.WIDTH, 420)
     f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -36, -150)
     f:SetMovable(true)
@@ -462,7 +477,7 @@ function UI:CreateTracker()
     noCategoriesNote:SetText("|cFF888888No categories enabled — open Filters|r")
     noCategoriesNote:Hide()
     self.noCategoriesNote = noCategoriesNote
-    self:LayoutCategoryBars()
+    pcall(self.LayoutCategoryBars, self)
 
     -- v1.2.0 party sync status line (shown only while Sync Group is on)
     local partyStatus = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -744,15 +759,14 @@ function UI:CreateTracker()
     restoreBtn:SetScript("OnClick", function() ZC:RestoreSkipped() end)
     self.restoreBtn = restoreBtn
 
-    self.tracker = f
     if f.SetScript then
         f:SetScript("OnSizeChanged", function()
             UI:FitTrackerWidth()
         end)
     end
-    self:FitTrackerWidth()
-    self:CreatePartyPanel()
-    self:CreateFiltersPanel()
+    pcall(self.FitTrackerWidth, self)
+    pcall(self.CreatePartyPanel, self)
+    pcall(self.CreateFiltersPanel, self)
     if UI.IsTrackerCollapsed() then
         self:ApplyCollapsed()
     end
@@ -931,7 +945,9 @@ function UI:AnchorDivider()
         local anchor = self:ProgressAnchor() or self.questBar.holder
         self.div1:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -6)
     end
-    self.div1:SetPoint("RIGHT", self.tracker or self.div1:GetParent(), "RIGHT", -14, 0)
+    if self.tracker then
+        self.div1:SetPoint("RIGHT", self.tracker, "RIGHT", -14, 0)
+    end
 end
 
 function UI:UpdateShareButton(statusText)
@@ -953,8 +969,10 @@ function UI:UpdateShareButton(statusText)
     self.partyStatus:ClearAllPoints()
     local anchor = self:ProgressAnchor() or self.questBar.holder
     self.partyStatus:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 2, -4)
-    self.partyStatus:SetPoint("RIGHT", self.tracker, "RIGHT", rightInset, 0)
-    if self.shareBtn then
+    if self.tracker then
+        self.partyStatus:SetPoint("RIGHT", self.tracker, "RIGHT", rightInset, 0)
+    end
+    if self.shareBtn and self.tracker then
         self.shareBtn:ClearAllPoints()
         self.shareBtn:SetPoint("RIGHT", self.tracker, "RIGHT", -12, 0)
         self.shareBtn:SetPoint("TOP", anchor, "BOTTOM", 0, -2)
@@ -1230,10 +1248,15 @@ function UI:UpdateClearedPanel(scan, route, deferredPickups)
 end
 
 function UI:UpdateTracker(scan, route, deferredPickups)
-    if not self.tracker then self:CreateTracker() end
+    if not self.tracker then
+        local okCreate = pcall(self.CreateTracker, self)
+        if not okCreate or not self.tracker then return end
+    end
     if not scan then return end
 
-    self.zoneText:SetText("|cFFFFE8A3Zone:|r " .. (scan.zoneName or "None"))
+    if self.zoneText then
+        self.zoneText:SetText("|cFFFFE8A3Zone:|r " .. (scan.zoneName or "None"))
+    end
 
     -- Quest Log slot indicator
     local si = scan.slotInfo or { current = 0, max = 40 }
@@ -1244,7 +1267,9 @@ function UI:UpdateTracker(scan, route, deferredPickups)
     elseif free <= 3 then
         slotColor = "|cFFFFAA33"
     end
-    self.slotText:SetText(string.format("%sLog: %d/%d|r", slotColor, si.current, si.max))
+    if self.slotText then
+        self.slotText:SetText(string.format("%sLog: %d/%d|r", slotColor, si.current, si.max))
+    end
 
     -- Quest progress bar
     local qDone, qTot = scan.stats.questsDone, scan.stats.questsTotal

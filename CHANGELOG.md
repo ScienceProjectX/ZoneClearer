@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.3
+- Fixed a tracker that could open twice, stay blank, show an empty quest log count, and hide the minimap button. The tracker is created only once, and a problem in one part of the refresh no longer blanks the rest of the window. Map pins no longer attach themselves directly to the minimap.
+
 ## v1.15.2
 - The tracker remembers how quickly you finish stops in each zone, even after you log out. When a zone is nearly done, it says how many stops are left. Before it has enough pace data, it shows a rough time estimate instead of saying it is still learning.
 
