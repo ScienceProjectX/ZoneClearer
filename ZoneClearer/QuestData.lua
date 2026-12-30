@@ -1405,6 +1405,7 @@ function QuestData:GetPlayerSkillRank(skillID)
     -- avoids expanding the Skills pane during a zone scan.
     if type(csi) == "table" and type(csi.GetSkillLineInfoByID) == "function" then
         local ok, info = pcall(csi.GetSkillLineInfoByID, skillID)
+        if ZC.NoteApiRead then ZC:NoteApiRead("skill ranks", ok, ok and "ok" or "read failed") end
         if ok and type(info) == "table" and not info.isHeader and info.rank ~= nil then
             rank = tonumber(info.rank) or 0
         end
@@ -1445,9 +1446,12 @@ function QuestData:GetPlayerRepValue(factionID)
     -- Forever removed GetFactionInfoByID. currentStanding is the absolute reputation.
     if C_Reputation and type(C_Reputation.GetFactionDataByID) == "function" then
         local ok, data = pcall(C_Reputation.GetFactionDataByID, factionID)
+        if ZC.NoteApiRead then ZC:NoteApiRead("reputation", ok, ok and "ok" or "read failed") end
         if ok and type(data) == "table" and type(data.currentStanding) == "number" then
             value = data.currentStanding
         end
+    elseif ZC.NoteApiRead then
+        ZC:NoteApiRead("reputation", false, "missing")
     end
     if value == nil and type(GetFactionInfoByID) == "function" then
         local ok, name, _, _, _, _, standing = pcall(GetFactionInfoByID, factionID)
@@ -1618,7 +1622,10 @@ function QuestData:PlayerKnowsSpell(spellID)
     -- Forever has C_SpellBook.IsSpellKnown. C_Spell.IsSpellKnown is not a Forever API.
     if C_SpellBook and type(C_SpellBook.IsSpellKnown) == "function" then
         local ok, known = pcall(C_SpellBook.IsSpellKnown, spellID)
+        if ZC.NoteApiRead then ZC:NoteApiRead("spell book", ok, ok and "ok" or "read failed") end
         if ok then return known and true or false end
+    elseif ZC.NoteApiRead then
+        ZC:NoteApiRead("spell book", false, "missing")
     end
     if C_Spell and type(C_Spell.IsSpellKnown) == "function" then
         local ok, known = pcall(C_Spell.IsSpellKnown, spellID)
@@ -2013,6 +2020,146 @@ function QuestData:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog)
     return true
 end
 
+-- Why a candidate quest is hidden from the route. nil means it is eligible.
+function QuestData:GetQuestHideReason(questID, ctx, opts, activeLog)
+    opts = opts or {}
+    ctx = ctx or self:GetPlayerContext()
+    activeLog = activeLog or {}
+    if not (_G.QuestDB and _G.QuestDB.Get) then return "quest data is not ready" end
+    if activeLog[questID] then return nil end
+    if self:IsQuestCompleted(questID) then return nil end
+    if self:IsAccountEntitlementQuest(questID) then return "this is a special reward quest" end
+    if self:IsQuestieHiddenQuest(questID) then return "Questie marks this quest hidden" end
+    if self:IsQuestSuppressed(questID) then return "the quest giver is not offering it right now" end
+    if self:IsInactiveEventQuest(questID) then return "the event for this quest is not active" end
+    local specialFlags = _G.QuestDB.Get(questID, "specialFlags") or 0
+    if (specialFlags % 2) == 1 then return "this quest is marked unavailable" end
+    if not opts.includeDungeons and self:IsBattlegroundQuest(questID) then return "battleground quests are turned off" end
+
+    local reqSkill = _G.QuestDB.Get(questID, "requiredSkill")
+    if type(reqSkill) == "table" and type(reqSkill[1]) == "number" then
+        local need = tonumber(reqSkill[2]) or 1
+        if need < 1 then need = 1 end
+        local rank = self:GetPlayerSkillRank(reqSkill[1])
+        if rank ~= nil and rank < need then
+            local skillName = self.SKILL_NAMES and self.SKILL_NAMES[reqSkill[1]] or "profession"
+            return string.format("needs %s %d", skillName, need)
+        end
+    end
+    local minRep = _G.QuestDB.Get(questID, "requiredMinRep")
+    if type(minRep) == "table" and type(minRep[2]) == "number" then
+        local rep = self:GetPlayerRepValue(minRep[1])
+        if rep ~= nil and rep < minRep[2] then return "reputation is too low" end
+    end
+    local maxRep = _G.QuestDB.Get(questID, "requiredMaxRep")
+    if type(maxRep) == "table" and type(maxRep[2]) == "number" then
+        local rep = self:GetPlayerRepValue(maxRep[1])
+        if rep ~= nil and rep > maxRep[2] then return "reputation is too high" end
+    end
+    local qf = _G.QuestDB.Get(questID, "questFlags") or 0
+    if type(qf) == "number" then
+        if math.floor(qf / 4096) % 2 == 1 then return "daily quests are not tracked" end
+        if math.floor(qf / 1024) % 2 == 1 then return "this quest is a placeholder" end
+    end
+    if self:IsPlaceholderQuestName(_G.QuestDB.Get(questID, "name")) then return "this quest is a placeholder" end
+
+    local reqRanks = _G.QuestDB.Get(questID, "requiredRanks")
+    if type(reqRanks) == "table" and #reqRanks > 0 then
+        local anyKnown, anyReadable = false, false
+        for i = 1, #reqRanks do
+            local pair = reqRanks[i]
+            if type(pair) == "table" and type(pair[1]) == "number" then
+                local rank = self:GetPlayerSkillRank(pair[1])
+                if rank ~= nil then
+                    anyReadable = true
+                    if rank >= (tonumber(pair[2]) or 1) then anyKnown = true end
+                end
+            end
+        end
+        if anyReadable and not anyKnown then return "needs a higher profession rank" end
+    end
+    local reqSpell = tonumber(_G.QuestDB.Get(questID, "requiredSpell"))
+    if reqSpell and reqSpell ~= 0 then
+        local knows = self:PlayerKnowsSpell(reqSpell)
+        if knows ~= nil then
+            if reqSpell > 0 and not knows then return "needs a required spell" end
+            if reqSpell < 0 and knows then return "blocked by a spell you already know" end
+        end
+    end
+    local maxLvl = _G.QuestDB.Get(questID, "requiredMaxLevel")
+    if type(maxLvl) == "number" and maxLvl > 0 and ctx.level > maxLvl then return "your level is too high" end
+    local reqRaces = _G.QuestDB.Get(questID, "requiredRaces")
+    if type(reqRaces) == "number" and reqRaces > 0 and not HasBit64(reqRaces, ctx.raceBit) then
+        return "wrong race"
+    end
+    local reqClasses = self:GetRequiredClasses(questID)
+    if type(reqClasses) == "number" and reqClasses > 0 and not HasBit64(reqClasses, ctx.classBit) then
+        return "wrong class"
+    end
+    local reqLevel = _G.QuestDB.Get(questID, "requiredLevel") or 0
+    if reqLevel > ctx.level then return "your level is too low" end
+    local qLevel = _G.QuestDB.Get(questID, "questLevel") or reqLevel
+    if not opts.includeGray and qLevel > 0 and (ctx.level - qLevel) >= 8 then return "this quest is gray" end
+    if self:IsDungeonQuest(questID) or self:IsRaidQuest(questID) then
+        if not opts.includeDungeons then return "dungeon and raid quests are turned off" end
+    elseif not opts.includeGroup and self:IsGroupEliteQuest(questID) then
+        return "group and elite quests are turned off"
+    end
+    local excl = _G.QuestDB.Get(questID, "exclusiveTo")
+    if type(excl) == "table" then
+        for i = 1, #excl do
+            if self:IsQuestCompleted(excl[i]) or activeLog[excl[i]] then return "another exclusive quest is already done or active" end
+        end
+    end
+    local preGroup = _G.QuestDB.Get(questID, "preQuestGroup")
+    if type(preGroup) == "table" then
+        for i = 1, #preGroup do
+            if not self:IsPreQuestSatisfied(preGroup[i]) then return "missing prerequisite" end
+        end
+    end
+    local preSingle = _G.QuestDB.Get(questID, "preQuestSingle")
+    if type(preSingle) == "table" and #preSingle > 0 then
+        local anyDone = false
+        for i = 1, #preSingle do
+            if self:IsPreQuestSatisfied(preSingle[i]) then anyDone = true; break end
+        end
+        if not anyDone then return "missing prerequisite" end
+    end
+    if not self:IsQuestEligibleForPlayer(questID, ctx, opts, activeLog) then
+        return "not available yet"
+    end
+    return nil
+end
+
+function QuestData:TagQuestStop(stop, questID)
+    if not stop or not questID then return stop end
+    if self:IsGroupEliteQuest(questID) then
+        stop.elite = true
+        stop.group = true
+        if stop.badge == nil or stop.badge == "DROP" then
+            stop.tag = "ELITE"
+        end
+    end
+    local suggested = _G.QuestDB and _G.QuestDB.Get and _G.QuestDB.Get(questID, "suggestedGroup")
+    if type(suggested) == "number" and suggested > 1 then
+        stop.group = true
+        stop.tag = stop.tag or "GROUP"
+    end
+    return stop
+end
+
+QuestData.BANK_SPOTS = {
+    [1453] = { x = 62.4, y = 78.0, name = "Stormwind Bank" },
+    [1455] = { x = 35.6, y = 60.6, name = "Ironforge Bank" },
+    [1454] = { x = 49.6, y = 69.2, name = "Orgrimmar Bank" },
+    [1458] = { x = 66.0, y = 44.6, name = "Undercity Bank" },
+    [1456] = { x = 47.2, y = 58.4, name = "Thunder Bluff Bank" },
+    [1457] = { x = 40.0, y = 50.4, name = "Darnassus Bank" },
+    [1434] = { x = 26.6, y = 76.6, name = "Booty Bay Bank" },
+    [1446] = { x = 52.3, y = 28.9, name = "Gadgetzan Bank" },
+    [1413] = { x = 62.6, y = 37.4, name = "Ratchet Bank" },
+}
+
 function QuestData:IsOutOfZoneBreadcrumb(questID, targetMapID)
     local fx = self:GetFinisherInMap(questID, targetMapID)
     if fx then return false end
@@ -2092,6 +2239,7 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
         outboundStops = {},
         questsRemaining = {},
         questsCompleted = {},
+        hiddenQuests = {},
         secretsList = {},
         recipesList = {},
         petsList = {},
@@ -2291,6 +2439,16 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
                                 result.stops[#result.stops].badge = "DROP"
                             end
                         end
+                    end
+                else
+                    local reason = self:GetQuestHideReason(qid, ctx, opts, activeLog)
+                    if reason then
+                        result.hiddenQuests[#result.hiddenQuests + 1] = {
+                            questID = qid,
+                            name = qName,
+                            level = qLevel,
+                            reason = reason,
+                        }
                     end
                 end
             end
@@ -2613,6 +2771,45 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
                 result.stops[#result.stops + 1] = TD:BuildStop(e, targetMapID)
             end
         end
+    end
+
+    -- Bank run: several tracked recipes or pets sitting in the bank.
+    do
+        local bankCount = 0
+        for i = 1, #result.recipesList do
+            if result.recipesList[i].status == "BANK" and not result.recipesList[i].skipped then
+                bankCount = bankCount + 1
+            end
+        end
+        for i = 1, #result.petsList do
+            if result.petsList[i].status == "BANK" and not result.petsList[i].skipped then
+                bankCount = bankCount + 1
+            end
+        end
+        result.bankWaiting = bankCount
+        if bankCount >= 2 then
+            local spot = self.BANK_SPOTS[targetMapID]
+            if spot then
+                result.stops[#result.stops + 1] = {
+                    id = "bank_run",
+                    kind = "BANK",
+                    name = spot.name,
+                    sublabel = string.format("%d tracked items are in the bank", bankCount),
+                    x = spot.x, y = spot.y,
+                    mapID = targetMapID,
+                    bankCount = bankCount,
+                }
+            end
+        end
+    end
+
+    for i = 1, #result.stops do
+        local st = result.stops[i]
+        if st.questID then self:TagQuestStop(st, st.questID) end
+    end
+    for i = 1, #result.outboundStops do
+        local st = result.outboundStops[i]
+        if st.questID then self:TagQuestStop(st, st.questID) end
     end
 
     -- 4) Flight Masters in the selected zone (Grab Flight Point stops + checklist)

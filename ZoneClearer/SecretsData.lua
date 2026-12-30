@@ -313,6 +313,7 @@ function SecretsData:ScanBags()
                         local nm
                         if C_Item and type(C_Item.GetItemNameByID) == "function" then
                             local okName, name = pcall(C_Item.GetItemNameByID, iid)
+                            if ZC.NoteApiRead then ZC:NoteApiRead("item names", okName, okName and "ok" or "read failed") end
                             if okName then nm = name end
                         end
                         if not nm then
@@ -1291,6 +1292,67 @@ function Sync.BroadcastRoute(zoneId, stopIds, maxN)
     for _, m in ipairs(ChunkList(prefix, ids)) do Sync.Enqueue(m) end
 end
 
+Sync.partySkips = {}
+Sync.skipSeq = 0
+
+function Sync.BroadcastSkips()
+    if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return end
+    if not ZoneClearerDB or ZoneClearerDB.sharedSkip == false then return end
+    Sync.skipSeq = (Sync.skipSeq or 0) + 1
+    local ids = {}
+    for id in pairs(ZoneClearerDB.ignoredStops or {}) do
+        local s = tostring(id)
+        if not s:find("[,|]") then ids[#ids + 1] = s end
+    end
+    table.sort(ids)
+    local prefix = "2|K|" .. tostring(Sync.skipSeq) .. "|"
+    local keep = {}
+    for _, it in ipairs(Sync.queue) do
+        if it.msg:sub(1, 4) ~= "2|K|" then keep[#keep + 1] = it end
+    end
+    Sync.queue = keep
+    if #ids == 0 then
+        Sync.Enqueue(prefix)
+    else
+        for _, m in ipairs(ChunkList(prefix, ids)) do Sync.Enqueue(m) end
+    end
+end
+
+function Sync.RecoverDesync(now)
+    if not Sync.IsEnabled() or not Sync.InPartyNotRaid() then return false end
+    now = now or Now()
+    local stale = false
+    for name, peer in pairs(Sync.peers) do
+        local seen = peer.lastSeen or 0
+        if seen > 0 and (now - seen) > 15 then
+            peer.desynced = true
+            stale = true
+        elseif peer.pendingSeq and not peer.zone and (now - seen) > 8 then
+            peer.desynced = true
+            stale = true
+        else
+            peer.desynced = false
+        end
+    end
+    if stale and (now - (Sync.lastDesyncPingAt or 0)) >= 3 then
+        Sync.lastDesyncPingAt = now
+        Sync.SendPing(true)
+        Sync.stats.lastError = "party sync looked stale; asked again"
+        return true
+    end
+    return false
+end
+
+function Sync.DesyncText()
+    local names = {}
+    for name, peer in pairs(Sync.peers) do
+        if peer.desynced then names[#names + 1] = Sync.DisplayName and Sync.DisplayName(name) or name end
+    end
+    table.sort(names)
+    if #names == 0 then return nil end
+    return "Out of sync with " .. table.concat(names, ", ") .. ". Retrying."
+end
+
 function Sync.BuildMySets(scan)
     local active, completed = {}, {}
     if not scan then return active, completed end
@@ -1402,6 +1464,20 @@ function Sync.OnMessage(prefix, msg, channel, sender)
         }
         Log("RX leader target " .. tostring(parts[5]) .. " from " .. from)
         return "route"
+    end
+    if kind == "K" then
+        local seq, ids = parts[3], parts[4] or ""
+        local pending = Sync.pendingSkips
+        if not pending or pending.from ~= from or pending.seq ~= seq then
+            pending = { from = from, seq = seq, ids = {} }
+            Sync.pendingSkips = pending
+            Sync.partySkips = {}
+        end
+        for id in string.gmatch(ids, "([^,]+)") do
+            pending.ids[id] = true
+            Sync.partySkips[id] = true
+        end
+        return "refresh"
     end
     if kind == "R" then
         local zone, seq, ids = tonumber(parts[3]), parts[4], parts[5] or ""
