@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.4
+- When you are indoors, the tracker no longer squeezes the exit hint into the distance. A small door mark sits before the distance, and the arrow box shows the indoor note on its own line. The arrow box grows to fit its lines, and long row text ends before the Skip button.
+
 ## v1.15.3
 - Fixed a tracker that could open twice, stay blank, show an empty quest log count, and hide the minimap button. The tracker is created only once, and a problem in one part of the refresh no longer blanks the rest of the window. Map pins no longer attach themselves directly to the minimap.
 

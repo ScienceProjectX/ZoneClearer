@@ -232,19 +232,30 @@ function Arrow:Create()
     distText:SetPoint("TOPLEFT", subText, "BOTTOMLEFT", 0, -3)
     distText:SetPoint("RIGHT", f, "RIGHT", -8, 0)
     distText:SetJustifyH("LEFT")
+    distText:SetWordWrap(false)
+    if distText.SetMaxLines then distText:SetMaxLines(1) end
     self.distText = distText
+
+    local indoorText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    indoorText:SetPoint("TOPLEFT", distText, "BOTTOMLEFT", 0, -3)
+    indoorText:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+    indoorText:SetJustifyH("LEFT")
+    indoorText:SetWordWrap(false)
+    if indoorText.SetMaxLines then indoorText:SetMaxLines(1) end
+    indoorText:Hide()
+    self.indoorText = indoorText
 
     local hintText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     -- v1.7.5: the timer line sits between the distance line and the flight hint.
     local timerText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    timerText:SetPoint("TOPLEFT", distText, "BOTTOMLEFT", 0, -3)
+    timerText:SetPoint("TOPLEFT", indoorText, "BOTTOMLEFT", 0, -3)
     timerText:SetPoint("RIGHT", f, "RIGHT", -8, 0)
     timerText:SetJustifyH("LEFT")
     timerText:SetWordWrap(false)
     timerText:Hide()
     self.timerText = timerText
 
-    hintText:SetPoint("TOPLEFT", distText, "BOTTOMLEFT", 0, -3)
+    hintText:SetPoint("TOPLEFT", indoorText, "BOTTOMLEFT", 0, -3)
     hintText:SetPoint("RIGHT", f, "RIGHT", -8, 0)
     hintText:SetJustifyH("LEFT")
     hintText:SetWordWrap(false)
@@ -504,6 +515,7 @@ function Arrow:UpdateNavigation()
         self.arrowTex:SetVertexColor(0.85, 0.65, 0.25, 0.85)
         self.distText:SetText(string.format("|cFFFFAA33Travel to %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
         self:SetAreaPulse(false)
+        self:UpdateIndoorLine()
         return
     end
 
@@ -512,6 +524,7 @@ function Arrow:UpdateNavigation()
         self.arrowTex:SetVertexColor(0.7, 0.7, 0.7, 0.7)
         self.distText:SetText(string.format("|cFFFFD100%s|r  (%.1f, %.1f)", badge, stop.x or 0, stop.y or 0))
         self:SetAreaPulse(false)
+        self:UpdateIndoorLine()
         return
     end
 
@@ -521,6 +534,7 @@ function Arrow:UpdateNavigation()
         self.arrowTex:SetVertexColor(0.85, 0.65, 0.25, 0.85)
         self.distText:SetText(string.format("|cFFFFAA33Travel to %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
         self:SetAreaPulse(false)
+        self:UpdateIndoorLine()
         return
     end
 
@@ -528,6 +542,7 @@ function Arrow:UpdateNavigation()
     if inside then
         self:SetAreaPulse(true, 0.05)
         self.distText:SetText(string.format("|cFF33FF66In area (%d yds)|r  |cFFCCCCCC%s|r", math.floor((areaDist or 0) + 0.5), badge))
+        self:UpdateIndoorLine()
         return
     end
     self:SetAreaPulse(false)
@@ -552,9 +567,22 @@ function Arrow:UpdateNavigation()
     self.arrowTex:SetVertexColor(col[1], col[2], col[3], 1.0)
 
     local distColor = (dist < 28) and "|cFF40EE55" or "|cFFFFE8A3"
+    self.distText:SetText(string.format("%s%d yds|r  |cFFCCCCCC%s|r  (%.1f, %.1f)", distColor, math.floor(dist + 0.5), badge, stop.x, stop.y))
+    self:UpdateIndoorLine()
+end
+
+function Arrow:UpdateIndoorLine()
+    if not self.indoorText then return end
     local hint = ZC.lastScan and ZC.lastScan.indoorHint
-    local hintText = hint and ("  |cFFFFAA33" .. hint .. "|r") or ""
-    self.distText:SetText(string.format("%s%d yds|r  |cFFCCCCCC%s|r  (%.1f, %.1f)%s", distColor, math.floor(dist + 0.5), badge, stop.x, stop.y, hintText))
+    local exit = self.currentStop and self.currentStop.exitStop
+    if hint or exit then
+        self.indoorText:SetText("|cFFFFAA33Indoors: follow the arrow to the exit|r")
+        self.indoorText:Show()
+    else
+        self.indoorText:SetText("")
+        self.indoorText:Hide()
+    end
+    self:LayoutLines()
 end
 
 
@@ -779,14 +807,25 @@ function Arrow:LayoutLines()
     if not self.frame or not self.hintText then return end
     local timerShown = self.timerShown and true or false
     local hintShown = self.flightHint and self.flightHint ~= "" and true or false
-    self.hintText:ClearAllPoints()
-    if timerShown and self.timerText then
-        self.hintText:SetPoint("TOPLEFT", self.timerText, "BOTTOMLEFT", 0, -3)
-    else
-        self.hintText:SetPoint("TOPLEFT", self.distText, "BOTTOMLEFT", 0, -3)
+    local indoorShown = self.indoorText and self.indoorText.IsShown and self.indoorText:IsShown()
+    local below = self.distText
+    if indoorShown then
+        self.indoorText:ClearAllPoints()
+        self.indoorText:SetPoint("TOPLEFT", self.distText, "BOTTOMLEFT", 0, -3)
+        self.indoorText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
+        below = self.indoorText
     end
+    if self.timerText then
+        self.timerText:ClearAllPoints()
+        self.timerText:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -3)
+        self.timerText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
+        if timerShown then below = self.timerText end
+    end
+    self.hintText:ClearAllPoints()
+    self.hintText:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -3)
     self.hintText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
-    local h = 70
+    local h = 78
+    if indoorShown then h = h + 14 end
     if hintShown then h = h + 14 end
     if timerShown then h = h + self.TIMER_LINE_HEIGHT end
     self.frame:SetHeight(h)
