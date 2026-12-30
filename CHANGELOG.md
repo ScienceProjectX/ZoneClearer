@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## Unreleased
+- Recipe, pet, trainer, and reputation checks now use the Forever client APIs, so known spells, bag items, and faction standing are read correctly.
+- Learning a profession spell or updating a trade skill list refreshes the route without waiting for a zone change.
+- Zone scans do less repeated work: skill ranks stay cached through recipe, pet, and trainer checks, the bank is read once while it is open, and the pet journal is walked once per scan.
+- The tracker skips redraws while it is hidden, nearby secret checks stay quiet when Books and Secrets are turned off, and path costs no longer keep every unused waypoint list in memory.
+
 ## v1.12.0
 - This update is all about cutting down on wasted trips to pick up quests you can't actually take.
 - Filtered out unavailable Collector's Edition, promotional, and gift quests (like Your Reward has Arrived!, Landro's A Special Gift, Welcome! vouchers, and Legacy Reward quests) so they no longer clutter your route or zone quest counts.

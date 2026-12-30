@@ -77,6 +77,18 @@ for i = 1, #PetsData.ENTRIES do
     if e.spellID then PetsData.BY_SPELL[e.spellID] = e end
     if e.speciesID then PetsData.BY_SPECIES[e.speciesID] = e end
 end
+PetsData.BY_MAP = {}
+for i = 1, #PetsData.ENTRIES do
+    local e = PetsData.ENTRIES[i]
+    if e.mapID then
+        local list = PetsData.BY_MAP[e.mapID]
+        if not list then
+            list = {}
+            PetsData.BY_MAP[e.mapID] = list
+        end
+        list[#list + 1] = e
+    end
+end
 
 local function Plain(value)
     if type(issecretvalue) == "function" and issecretvalue(value) then return nil end
@@ -85,6 +97,10 @@ end
 
 local function SpellKnown(spellID)
     if not spellID then return false end
+    if C_SpellBook and type(C_SpellBook.IsSpellKnown) == "function" then
+        local ok, known = pcall(C_SpellBook.IsSpellKnown, spellID)
+        if ok and known then return true end
+    end
     if C_Spell and type(C_Spell.IsSpellKnown) == "function" then
         local ok, known = pcall(C_Spell.IsSpellKnown, spellID)
         if ok and known then return true end
@@ -183,42 +199,64 @@ function PetsData:IsCachedOwned(entry)
     return self:KnownCache()[entry.id] == true
 end
 
-local function JournalOwns(entry)
-    if not entry or not entry.speciesID then return false end
-    if not (C_PetJournal and type(C_PetJournal.GetNumPets) == "function") then return false end
-    local ok, numPets, numOwned = pcall(C_PetJournal.GetNumPets)
-    if not ok or type(numPets) ~= "number" then return false end
-    for i = 1, numPets do
-        if type(C_PetJournal.GetPetInfoByIndex) == "function" then
-            local okI, petID, speciesID = pcall(C_PetJournal.GetPetInfoByIndex, i)
-            if okI and speciesID == entry.speciesID then
-                if type(C_PetJournal.GetPetInfoByPetID) == "function" and petID then
-                    local okP, _, _, owned = pcall(C_PetJournal.GetPetInfoByPetID, petID)
-                    if okP and owned then return true end
-                else
-                    return true
+function PetsData:BeginOwnershipScan()
+    self._ownedSpecies = nil
+    self._companionSpells = nil
+    self._companionNames = nil
+end
+
+local function EnsureJournalCache(self)
+    if self._ownedSpecies then return self._ownedSpecies end
+    local owned = {}
+    if C_PetJournal and type(C_PetJournal.GetNumPets) == "function" then
+        local ok, numPets = pcall(C_PetJournal.GetNumPets)
+        if ok and type(numPets) == "number" and type(C_PetJournal.GetPetInfoByIndex) == "function" then
+            for i = 1, numPets do
+                local okI, petID, speciesID = pcall(C_PetJournal.GetPetInfoByIndex, i)
+                if okI and speciesID then
+                    local isOwned = true
+                    if type(C_PetJournal.GetPetInfoByPetID) == "function" and petID then
+                        local okP, _, _, flag = pcall(C_PetJournal.GetPetInfoByPetID, petID)
+                        isOwned = okP and flag and true or false
+                    end
+                    if isOwned then owned[speciesID] = true end
                 end
             end
         end
     end
-    if type(numOwned) == "number" and numOwned > 0 and type(C_PetJournal.GetOwnedBattlePetString) == "function" then
-        -- Presence of the journal is enough to keep scanning; species match above is authoritative.
+    self._ownedSpecies = owned
+    return owned
+end
+
+local function EnsureCompanionCache(self)
+    if self._companionSpells then return end
+    local spells, names = {}, {}
+    if type(GetNumCompanions) == "function" and type(GetCompanionInfo) == "function" then
+        local ok, n = pcall(GetNumCompanions, "CRITTER")
+        if ok and type(n) == "number" then
+            for i = 1, n do
+                local okC, _, name, spellID = pcall(GetCompanionInfo, "CRITTER", i)
+                if okC then
+                    if spellID then spells[spellID] = true end
+                    if type(name) == "string" then names[name] = true end
+                end
+            end
+        end
     end
-    return false
+    self._companionSpells = spells
+    self._companionNames = names
+end
+
+local function JournalOwns(entry)
+    if not entry or not entry.speciesID then return false end
+    return EnsureJournalCache(PetsData)[entry.speciesID] == true
 end
 
 local function CompanionListOwns(entry)
     if not entry then return false end
-    if type(GetNumCompanions) ~= "function" or type(GetCompanionInfo) ~= "function" then return false end
-    local ok, n = pcall(GetNumCompanions, "CRITTER")
-    if not ok or type(n) ~= "number" then return false end
-    for i = 1, n do
-        local okC, _, name, spellID = pcall(GetCompanionInfo, "CRITTER", i)
-        if okC then
-            if entry.spellID and spellID == entry.spellID then return true end
-            if entry.name and type(name) == "string" and name == entry.name then return true end
-        end
-    end
+    EnsureCompanionCache(PetsData)
+    if entry.spellID and PetsData._companionSpells[entry.spellID] then return true end
+    if entry.name and PetsData._companionNames[entry.name] then return true end
     return false
 end
 
@@ -294,9 +332,11 @@ function PetsData:GetEntriesForZone(mapID, faction, opts)
     opts = opts or {}
     local out = {}
     if not mapID then return out end
-    for i = 1, #self.ENTRIES do
-        local e = self.ENTRIES[i]
-        if e.mapID == mapID and self:FactionOK(e, faction) then
+    local list = self.BY_MAP and self.BY_MAP[mapID]
+    if not list then return out end
+    for i = 1, #list do
+        local e = list[i]
+        if self:FactionOK(e, faction) then
             if not (e.inDungeon and opts.includeDungeons == false) then
                 out[#out + 1] = e
             end

@@ -100,6 +100,19 @@ SecretsData.ENTRIES = {
     { id = "secret_dw_ashenvale_spirit", kind = "SECRET", mapID = 1440, x = 15.7, y = 19.3, name = "Dawn Waker: Highborne Spirit", subzone = "Zoram Strand", faction = "ALL", minLevel = 22, notes = "Part 3: Equip Ancient Heirloom with Befouled Water Globe in bags." },
 }
 
+SecretsData.BY_MAP = {}
+for i = 1, #SecretsData.ENTRIES do
+    local e = SecretsData.ENTRIES[i]
+    if e.mapID and e.kind ~= "LIBRARIAN" then
+        local list = SecretsData.BY_MAP[e.mapID]
+        if not list then
+            list = {}
+            SecretsData.BY_MAP[e.mapID] = list
+        end
+        list[#list + 1] = e
+    end
+end
+
 ---------------------------------------------------------------------------
 -- v1.1.0: Flight point catalog (verified WoW: Forever 1.60.1 flight nodes,
 -- NPC IDs and coordinates cross-checked against QuestieDB_Forever).
@@ -297,11 +310,20 @@ function SecretsData:ScanBags()
                     iid = okI and tonumber(iid) or nil
                     if iid then
                         ids[iid] = true
-                        if type(GetItemInfo) == "function" then
-                            local okN2, nm = pcall(GetItemInfo, iid)
-                            local key = okN2 and NormItemName(nm) or nil
-                            if key then names[key] = true end
+                        local nm
+                        if C_Item and type(C_Item.GetItemNameByID) == "function" then
+                            local okName, name = pcall(C_Item.GetItemNameByID, iid)
+                            if okName then nm = name end
                         end
+                        if not nm then
+                            local getItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+                            if type(getItemInfo) == "function" then
+                                local okN2, name = pcall(getItemInfo, iid)
+                                if okN2 then nm = name end
+                            end
+                        end
+                        local key = NormItemName(nm)
+                        if key then names[key] = true end
                     end
                 end
             end
@@ -591,12 +613,12 @@ end
 function SecretsData:GetEntriesForZone(uiMapID, playerFaction)
     local out = {}
     if not uiMapID then return out end
-    for i = 1, #self.ENTRIES do
-        local e = self.ENTRIES[i]
-        if e.mapID == uiMapID and e.kind ~= "LIBRARIAN" then
-            if e.faction == "ALL" or not playerFaction or e.faction == playerFaction then
-                out[#out + 1] = e
-            end
+    local list = self.BY_MAP and self.BY_MAP[uiMapID]
+    if not list then return out end
+    for i = 1, #list do
+        local e = list[i]
+        if e.faction == "ALL" or not playerFaction or e.faction == playerFaction then
+            out[#out + 1] = e
         end
     end
     return out

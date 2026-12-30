@@ -440,7 +440,10 @@ function ZC:Refresh()
     self._lastRefreshDead = corpseStop ~= nil
     self:NoteQuestLogSnapshot(scan.activeLog)
 
-    self.UI:UpdateTracker(scan, route, deferred)
+    local tracker = self.UI and self.UI.tracker
+    if not tracker or not tracker.IsShown or tracker:IsShown() then
+        self.UI:UpdateTracker(scan, route, deferred)
+    end
     if self.UI.checklist and self.UI.checklist:IsShown() then
         self.UI:PopulateChecklist(scan)
     end
@@ -557,7 +560,9 @@ pcall(eventFrame.RegisterEvent, eventFrame, "TRADE_SKILL_UPDATE")
 pcall(eventFrame.RegisterEvent, eventFrame, "TRADE_SKILL_CLOSE")
 pcall(eventFrame.RegisterEvent, eventFrame, "TRADE_SKILL_DATA_SOURCE_CHANGED")
 pcall(eventFrame.RegisterEvent, eventFrame, "SKILL_LINES_CHANGED")
+pcall(eventFrame.RegisterEvent, eventFrame, "LEARNED_SPELL_IN_SKILL_LINE")
 pcall(eventFrame.RegisterEvent, eventFrame, "LEARNED_SPELL_IN_TAB")
+pcall(eventFrame.RegisterEvent, eventFrame, "TRADE_SKILL_LIST_UPDATE")
 pcall(eventFrame.RegisterEvent, eventFrame, "CHAT_MSG_SKILL")
 pcall(eventFrame.RegisterEvent, eventFrame, "GOSSIP_SHOW")
 pcall(eventFrame.RegisterEvent, eventFrame, "QUEST_GREETING")
@@ -723,12 +728,12 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
         end
         ScheduleRefresh(0.25)
-    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" then
+    elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" or event == "TRADE_SKILL_LIST_UPDATE" then
         if ZC.RecipesData and ZC.RecipesData.ScanTradeSkillWindow then
             pcall(ZC.RecipesData.ScanTradeSkillWindow, ZC.RecipesData)
         end
         ScheduleRefresh(0.25)
-    elseif event == "TRADE_SKILL_CLOSE" or event == "SKILL_LINES_CHANGED" or event == "LEARNED_SPELL_IN_TAB" or event == "CHAT_MSG_SKILL" then
+    elseif event == "TRADE_SKILL_CLOSE" or event == "SKILL_LINES_CHANGED" or event == "LEARNED_SPELL_IN_TAB" or event == "LEARNED_SPELL_IN_SKILL_LINE" or event == "CHAT_MSG_SKILL" then
         if ZC.RecipesData and ZC.RecipesData.ScanKnownSpells then
             pcall(ZC.RecipesData.ScanKnownSpells, ZC.RecipesData)
         end
@@ -1246,6 +1251,10 @@ end
 function ZC:SyncTick()
     local Sync = self.Sync
     if not Sync or not ZoneClearerDB then return end
+    if not ZoneClearerDB.syncGroup and not self.followUpPingAt then
+        Sync.Pump()
+        return
+    end
     local now = Sync.Now()
     if self.followUpPingAt and now >= self.followUpPingAt then
         self.followUpPingAt = nil
@@ -1356,6 +1365,7 @@ end
 
 function ZC:CheckNearbySecrets()
     if not ZoneClearerDB then return 0 end
+    if ZoneClearerDB.includeSecrets == false then return 0 end
     if self.Arrow and self.Arrow.IsPlayerInInstance and self.Arrow:IsPlayerInInstance() then return 0 end
     local mapID = self.QuestData:GetPlayerZoneMap()
     if not mapID then return 0 end

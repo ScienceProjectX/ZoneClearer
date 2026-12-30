@@ -114,12 +114,26 @@ TrainersData.ENTRIES = {
 }
 
 TrainersData.BY_ID = {}
+TrainersData.BY_MAP = {}
 for i = 1, #TrainersData.ENTRIES do
-    TrainersData.BY_ID[TrainersData.ENTRIES[i].id] = TrainersData.ENTRIES[i]
+    local e = TrainersData.ENTRIES[i]
+    TrainersData.BY_ID[e.id] = e
+    if e.mapID then
+        local list = TrainersData.BY_MAP[e.mapID]
+        if not list then
+            list = {}
+            TrainersData.BY_MAP[e.mapID] = list
+        end
+        list[#list + 1] = e
+    end
 end
 
 local function SpellKnown(spellID)
     if not spellID then return false end
+    if C_SpellBook and type(C_SpellBook.IsSpellKnown) == "function" then
+        local ok, known = pcall(C_SpellBook.IsSpellKnown, spellID)
+        if ok and known then return true end
+    end
     if C_Spell and type(C_Spell.IsSpellKnown) == "function" then
         local ok, known = pcall(C_Spell.IsSpellKnown, spellID)
         if ok and known then return true end
@@ -220,9 +234,11 @@ function TrainersData:GetEntriesForZone(mapID, faction, opts)
     opts = opts or {}
     local out = {}
     if not mapID then return out end
-    for i = 1, #self.ENTRIES do
-        local e = self.ENTRIES[i]
-        if e.mapID == mapID and self:FactionOK(e, faction) then
+    local list = self.BY_MAP and self.BY_MAP[mapID]
+    if not list then return out end
+    for i = 1, #list do
+        local e = list[i]
+        if self:FactionOK(e, faction) then
             if not (e.inDungeon and opts.includeDungeons == false) then
                 out[#out + 1] = e
             end
