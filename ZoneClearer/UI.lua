@@ -1324,7 +1324,7 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         self.paceText = pace
     end
     if self.paceText then
-        local eta = ZC.Polish and ZC.Polish.EtaText and ZC.Polish:EtaText(route)
+        local eta = ZC.Polish and ZC.Polish.EtaText and ZC.Polish:EtaText(route, scan)
         local hint = scan.trainerHint
         self.paceText:SetText((hint and (hint .. "  ") or "") .. (eta or ""))
     end

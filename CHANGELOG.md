@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.2
+- The tracker remembers how quickly you finish stops in each zone, even after you log out. When a zone is nearly done, it says how many stops are left. Before it has enough pace data, it shows a rough time estimate instead of saying it is still learning.
+
 ## v1.15.1
 - If you are indoors and the next stop is outside, the arrow now points to the way out first. After you leave, it goes back to the real stop. This covers the Deathknell crypt, Northshire Abbey, Anvilmar, Aldrassil, the Valley of Trials, Camp Narache, and several mines, caves, and inns.
 - If you are indoors and ZoneClearer does not know the exit, the tracker says so next to the distance so the straight-line number is not taken as a short walk.
