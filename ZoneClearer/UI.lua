@@ -1525,7 +1525,7 @@ function UI:CreateFiltersPanel()
     if not self.tracker then return nil end
 
     local f = CreateFrame("Frame", "ZoneClearerFiltersFrame", UIParent, "BackdropTemplate")
-    f:SetSize(FILTER_WIDTH, 820)
+    f:SetSize(FILTER_WIDTH, 850)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -1686,6 +1686,11 @@ function UI:CreateFiltersPanel()
         ZoneClearerDB.sharedSkip = v; ZC:Refresh()
     end)
     self.fSharedSkip:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fOverviewBg = CreateCompactCheck(f, "Fill Overview", "While you are idle and out of combat, fill unvisited zones on the world overview.", function(v)
+        ZoneClearerDB.overviewBackground = v
+    end)
+    self.fOverviewBg:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
 
     f:SetScript("OnHide", function()
         if UI.filtersBtn then UI.filtersBtn:SetText("Filters") end
@@ -1760,6 +1765,7 @@ function UI:SyncFiltersPanel()
     set(self.fCombat, ZoneClearerDB.quietCombat ~= false)
     set(self.fFollow, ZoneClearerDB.followMyRoute ~= false)
     set(self.fSharedSkip, ZoneClearerDB.sharedSkip ~= false)
+    set(self.fOverviewBg, ZoneClearerDB.overviewBackground ~= false)
     local recipesOn = ZoneClearerDB.includeRecipes ~= false
     local function enable(cb, on)
         if not cb then return end
@@ -2043,7 +2049,8 @@ function UI:PopulateChecklist(scan)
                 right = q.status or "",
                 tooltipTitle = q.name or "Quest",
                 tooltipSub = string.format("Quest Level %d — %s (ID %s)", q.level or 0, q.status or "AVAILABLE", tostring(q.questID or q.id or "?")),
-                skipStop = { id = (q.status == "TURNIN" and ("turnin_q" .. tostring(q.questID)) or (q.status == "ACTIVE" and ("obj_q" .. tostring(q.questID)) or ("pickup_q" .. tostring(q.questID)))), name = q.name, kind = q.status },
+                skipQuestID = q.questID,
+                skipQuestName = q.name,
             }
         end
         for i = 1, #(scan.questsCompleted or {}) do
@@ -2335,12 +2342,14 @@ function UI:PopulateChecklist(scan)
             row.actionBtn:SetScript("OnClick", function()
                 if ZC.ToggleTrainerDone then ZC:ToggleTrainerDone(it.trainerEntry) end
             end)
-        elseif it.skipStop then
+        elseif it.skipQuestID then
             row.right:Hide()
             row.actionBtn:Show()
             row.actionBtn:SetText("Skip")
             row.actionBtn:SetScript("OnClick", function()
-                ZC:SkipStop(it.skipStop)
+                if ZC.SkipQuestStops then
+                    ZC:SkipQuestStops(it.skipQuestID, it.skipQuestName)
+                end
             end)
         elseif it.outboundStop then
             row.right:Hide()
@@ -2599,7 +2608,8 @@ function UI:PopulateOverview()
             lines[#lines + 1] = string.format("%s  Q%d  B%d  R%d  P%d  T%d",
                 z.name, row.questsLeft or 0, row.booksLeft or 0, row.recipesLeft or 0, row.petsLeft or 0, row.trainersLeft or 0)
         else
-            lines[#lines + 1] = z.name .. "  not visited yet"
+            local filling = ZoneClearerDB and ZoneClearerDB.overviewBackground ~= false
+            lines[#lines + 1] = z.name .. (filling and "  filling in" or "  not visited yet")
         end
     end
     self.overviewBody:SetText(table.concat(lines, "\n"))
@@ -2695,6 +2705,108 @@ function UI:OnMinimapClick(button)
             ZC:Refresh()
         end
     end
+end
+
+function UI:RegisterOptionsPanel()
+    if self.optionsPanel then return self.optionsPanel end
+    local panel = CreateFrame("Frame", "ZoneClearerOptionsPanel", UIParent)
+    panel.name = "ZoneClearer"
+    local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -16)
+    title:SetText("ZoneClearer")
+    local sub = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+    sub:SetText("These options match the Filters panel. Slash commands still work.")
+
+    local checks = {
+        { key = "includeQuests", label = "Quests", tip = "Include zone quests in the route.", def = true },
+        { key = "includeGray", label = "Low-Level / Gray", tip = "Include gray quests.", def = true },
+        { key = "includeGroup", label = "Group / Elite", tip = "Include open-world group and elite quests.", def = false },
+        { key = "includeDungeons", label = "Dungeon / Raid / PvP", tip = "Include dungeon, raid, and PvP quests.", def = false },
+        { key = "includeSecrets", label = "Books & Secrets", tip = "Include library books and zone secrets.", def = true },
+        { key = "includeRecipes", label = "Zone-Unique Recipes", tip = "Track zone-unique recipes.", def = true },
+        { key = "includePets", label = "Companions / Pets", tip = "Track zone-unique companions.", def = true },
+        { key = "includeTrainers", label = "Profession Trainers", tip = "Route to profession trainers.", def = false },
+        { key = "hubRouting", label = "Hub Routing", tip = "Finish nearby town stops before leaving that area.", def = true },
+        { key = "syncGroup", label = "Party Sync", tip = "Share party catch-up. Raid sync stays off.", def = false },
+        { key = "sharedSkip", label = "Shared Skip List", tip = "Share skipped stops with the party.", def = true },
+        { key = "followMyRoute", label = "Follow Party Route", tip = "Follow the party leader stop order.", def = true },
+        { key = "quietCombat", label = "Quiet Combat", tip = "Hold checklist redraws until combat ends.", def = true },
+        { key = "overviewBackground", label = "Fill Overview", tip = "Fill unvisited overview zones while idle and out of combat.", def = true },
+        { key = "showTrail", label = "Map Trail", tip = "Draw the walking trail.", def = true },
+        { key = "includeFlights", label = "Flight Paths", tip = "Add undiscovered flight masters.", def = true },
+    }
+    local y = -56
+    for i = 1, #checks do
+        local spec = checks[i]
+        local cb = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+        cb:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, y)
+        local label = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        label:SetPoint("LEFT", cb, "RIGHT", 4, 0)
+        label:SetText(spec.label)
+        cb:SetScript("OnEnter", function(selfBtn)
+            GameTooltip:SetOwner(selfBtn, "ANCHOR_RIGHT")
+            GameTooltip:SetText(spec.label, 1, 0.82, 0)
+            GameTooltip:AddLine(spec.tip, 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        cb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        cb:SetScript("OnClick", function(selfBtn)
+            local on = selfBtn:GetChecked() and true or false
+            if spec.key == "syncGroup" and ZC.SetSyncGroup then
+                ZC:SetSyncGroup(on)
+            else
+                if spec.def then
+                    ZoneClearerDB[spec.key] = on
+                else
+                    ZoneClearerDB[spec.key] = on
+                end
+                ZC:Refresh()
+            end
+        end)
+        cb.spec = spec
+        panel["cb" .. i] = cb
+        y = y - 26
+    end
+    panel:SetScript("OnShow", function()
+        for i = 1, #checks do
+            local spec = checks[i]
+            local cb = panel["cb" .. i]
+            local val = ZoneClearerDB and ZoneClearerDB[spec.key]
+            if spec.def then
+                cb:SetChecked(val ~= false)
+            else
+                cb:SetChecked(val == true)
+            end
+        end
+    end)
+    panel:Hide()
+    self.optionsPanel = panel
+    self.optionsChecks = checks
+
+    if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+        local category = Settings.RegisterCanvasLayoutCategory(panel, "ZoneClearer")
+        Settings.RegisterAddOnCategory(category)
+        self.optionsCategory = category
+    elseif InterfaceOptions_AddCategory then
+        InterfaceOptions_AddCategory(panel)
+    end
+    return panel
+end
+
+function UI:OpenOptionsPanel()
+    self:RegisterOptionsPanel()
+    if Settings and Settings.OpenToCategory and self.optionsCategory then
+        local id = self.optionsCategory.GetID and self.optionsCategory:GetID() or self.optionsCategory.ID
+        Settings.OpenToCategory(id)
+        return
+    end
+    if InterfaceOptionsFrame_OpenToCategory and self.optionsPanel then
+        InterfaceOptionsFrame_OpenToCategory(self.optionsPanel)
+        InterfaceOptionsFrame_OpenToCategory(self.optionsPanel)
+        return
+    end
+    if self.ToggleFilters then self:ToggleFilters() end
 end
 
 function UI:CreateMinimapButton()

@@ -2949,6 +2949,90 @@ function QuestData:BuildFlightMasterCache()
     return cache
 end
 
+QuestData.townHubCache = {}
+
+local function AddHubPoint(points, x, y, kind)
+    if type(x) ~= "number" or type(y) ~= "number" then return end
+    points[#points + 1] = { x = x, y = y, kind = kind or "town" }
+end
+
+-- Town hubs for one zone: flight masters, innkeepers, and clusters of quest
+-- pickups and turn-ins. Cached per map and faction. Built during a zone scan,
+-- never per frame.
+function QuestData:BuildTownHubs(mapID, scan, faction)
+    if not mapID then return {} end
+    local cacheKey = tostring(mapID) .. ":" .. tostring(faction or "")
+    local cached = self.townHubCache[cacheKey]
+    local points = {}
+    if cached and cached.static then
+        for i = 1, #cached.static do points[#points + 1] = cached.static[i] end
+    else
+        local static = {}
+        local flights = self.GetFlightMastersForZone and self:GetFlightMastersForZone(mapID, faction) or {}
+        for i = 1, #flights do
+            AddHubPoint(static, flights[i].x, flights[i].y, "flight")
+        end
+        if self:IsQuestieDBReady() and type(_G.NpcDB.GetAllIds) == "function" then
+            local ids = _G.NpcDB.GetAllIds()
+            if type(ids) == "table" then
+                for i = 1, #ids do
+                    local npcID = ids[i]
+                    local sub = _G.NpcDB.Get(npcID, "subName")
+                    local name = _G.NpcDB.Get(npcID, "name")
+                    local label = tostring(sub or "") .. " " .. tostring(name or "")
+                    if string.find(label, "Innkeeper", 1, true) then
+                        local x, y = self:GetEntityCoordInMap("npc", npcID, mapID, 50, 50)
+                        AddHubPoint(static, x, y, "inn")
+                    end
+                end
+            end
+        end
+        self.townHubCache[cacheKey] = { static = static }
+        for i = 1, #static do points[#points + 1] = static[i] end
+    end
+    if scan and type(scan.stops) == "table" then
+        for i = 1, #scan.stops do
+            local stop = scan.stops[i]
+            if stop.kind == "PICKUP" or stop.kind == "TURNIN" then
+                AddHubPoint(points, stop.x, stop.y, "quest")
+            end
+        end
+    end
+    local hubs = {}
+    local used = {}
+    local radius2 = 36 -- about 6 map units
+    for i = 1, #points do
+        if not used[i] then
+            local members = { points[i] }
+            used[i] = true
+            for j = i + 1, #points do
+                if not used[j] then
+                    local dx, dy = points[i].x - points[j].x, points[i].y - points[j].y
+                    if (dx * dx + dy * dy) <= radius2 then
+                        used[j] = true
+                        members[#members + 1] = points[j]
+                    end
+                end
+            end
+            local anchor = members[1].kind == "flight" or members[1].kind == "inn" or #members >= 2
+            if not anchor then
+                for m = 1, #members do
+                    if members[m].kind == "flight" or members[m].kind == "inn" then anchor = true; break end
+                end
+            end
+            if anchor then
+                local sx, sy = 0, 0
+                for m = 1, #members do
+                    sx = sx + members[m].x
+                    sy = sy + members[m].y
+                end
+                hubs[#hubs + 1] = { x = sx / #members, y = sy / #members, name = members[1].kind }
+            end
+        end
+    end
+    return hubs
+end
+
 -- Faction-eligible flight points in a zone. Returns array of
 -- { key, npcID, npcName, subName, hubName, mapID, x, y, faction }
 function QuestData:GetFlightMastersForZone(targetMapID, faction)

@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.14.0
+- Checklist Skip on an in-progress quest now skips the same real stops that Next Stops Skip uses, including each objective stop.
+- Hub routing now groups nearby town pickups and turn-ins with flight masters and innkeepers, then finishes that town before leaving. Elite and Group tags stay the same, and solo routes still leave group and elite quests out unless Group / Elite is on.
+- ZoneClearer now has a settings page in the game options. /zc options opens it. Filters and the other slash commands still work.
+- The world overview can fill in zones you have not visited. It does that slowly while you are idle and out of combat, and it refreshes those counts when quests or bags change. This is on by default and can be turned off in settings.
+
 ## v1.13.0
 - Recipe, pet, trainer, and reputation checks now read the Forever client correctly, so known spells, bag items, and faction standing show up as expected.
 - Learning a profession spell or updating a trade skill list refreshes the route without waiting for a zone change.
