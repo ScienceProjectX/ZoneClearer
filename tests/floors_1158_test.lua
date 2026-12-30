@@ -186,10 +186,10 @@ ok(placed and placed.entranceStop == true, "Wailing Caverns stop becomes the out
 ok(placed and math.abs(placed.x - wcX) < 1.5 and math.abs(placed.y - wcY) < 1.5, "Wailing Caverns stop uses the door coordinates")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.15.8", 1, true), "TOC version is 1.15.8")
+ok(toc:find("## Version: 1.15.9", 1, true), "TOC version is 1.15.9")
 ok(toc:find("Floors.lua", 1, true), "TOC loads Floors.lua")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.15.8", 1, true), "CHANGELOG has a 1.15.8 section")
+ok(changelog:find("## v1.15.9", 1, true), "CHANGELOG has a 1.15.9 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 
 print(string.format("floors_1158_test: %d passed, %d failed", passed, failed))
