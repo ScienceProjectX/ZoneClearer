@@ -24,7 +24,7 @@ local guided, hint = Exits:Guide(mordo, 1420, 30.2, 71.4)
 eq(guided.kind, "EXIT", "Deathknell crypt sends the arrow to the exit")
 eq(guided.name, "Crypt exit", "Deathknell exit is named")
 eq(hint, nil, "known crypt exit needs no fallback hint")
-ok(guided.y > mordo.y or guided.x ~= mordo.x, "crypt exit is the doorway, not Mordo")
+ok(guided.y < 72.0, "crypt exit is the doorway, not the spawn")
 
 IsIndoors = function() return false end
 local outside = Exits:Guide(mordo, 1420, 30.2, 72.3)
@@ -49,7 +49,7 @@ ok(names.valley_of_trials_hut, "Valley of Trials has exit data")
 ok(names.camp_narache, "Camp Narache has exit data")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.15.4", 1, true), "TOC version is 1.15.4")
+ok(toc:find("## Version: 1.15.5", 1, true), "TOC version is 1.15.5")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.1", 1, true), "CHANGELOG has a 1.15.1 section")
 ok(changelog:find("ellipsis", 1, true), "changelog mentions ellipsis for narrow windows")

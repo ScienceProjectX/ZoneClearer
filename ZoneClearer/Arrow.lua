@@ -245,17 +245,26 @@ function Arrow:Create()
     indoorText:Hide()
     self.indoorText = indoorText
 
+    local wrongLevelText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    wrongLevelText:SetPoint("TOPLEFT", indoorText, "BOTTOMLEFT", 0, -3)
+    wrongLevelText:SetPoint("RIGHT", f, "RIGHT", -8, 0)
+    wrongLevelText:SetJustifyH("LEFT")
+    wrongLevelText:SetWordWrap(false)
+    if wrongLevelText.SetMaxLines then wrongLevelText:SetMaxLines(1) end
+    wrongLevelText:Hide()
+    self.wrongLevelText = wrongLevelText
+
     local hintText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     -- v1.7.5: the timer line sits between the distance line and the flight hint.
     local timerText = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    timerText:SetPoint("TOPLEFT", indoorText, "BOTTOMLEFT", 0, -3)
+    timerText:SetPoint("TOPLEFT", wrongLevelText, "BOTTOMLEFT", 0, -3)
     timerText:SetPoint("RIGHT", f, "RIGHT", -8, 0)
     timerText:SetJustifyH("LEFT")
     timerText:SetWordWrap(false)
     timerText:Hide()
     self.timerText = timerText
 
-    hintText:SetPoint("TOPLEFT", indoorText, "BOTTOMLEFT", 0, -3)
+    hintText:SetPoint("TOPLEFT", wrongLevelText, "BOTTOMLEFT", 0, -3)
     hintText:SetPoint("RIGHT", f, "RIGHT", -8, 0)
     hintText:SetJustifyH("LEFT")
     hintText:SetWordWrap(false)
@@ -297,6 +306,11 @@ function Arrow:IsPlayerInInstance()
 end
 
 function Arrow:SetTarget(stop, activeLog)
+    local prevID = self.currentStop and self.currentStop.id
+    local nextID = stop and stop.id
+    if prevID ~= nextID then
+        self:ResetWrongLevelHint()
+    end
     self.currentStop = stop
     if not self.frame then self:Create() end
 
@@ -447,6 +461,16 @@ function Arrow:IsInsideObjectiveArea(stop, curMap, px, py)
     if not stop or not px or not py then return false, nil end
     if stop.mapID and curMap ~= stop.mapID then return false, nil end
     local dist = ZC.Router:DistanceYards(curMap, px, py, stop.x, stop.y)
+    -- Indoors, a short straight-line distance can still mean the doorway or
+    -- another floor. Keep the directional arrow unless this stop is known to
+    -- be in the same building as the player.
+    if stop.exitStop or stop.keepArrowIndoors then
+        return false, dist
+    end
+    local indoors = ZC.Exits and ZC.Exits.PlayerIsIndoors and ZC.Exits:PlayerIsIndoors()
+    if indoors == true and not stop.sameBuildingIndoor then
+        return false, dist
+    end
     if type(stop.areaPoints) == "table" and #stop.areaPoints > 1 then
         for i = 1, #stop.areaPoints do
             local p = stop.areaPoints[i]
@@ -516,6 +540,7 @@ function Arrow:UpdateNavigation()
         self.distText:SetText(string.format("|cFFFFAA33Travel to %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
         self:SetAreaPulse(false)
         self:UpdateIndoorLine()
+        self:UpdateWrongLevelHint(stop, false, nil)
         return
     end
 
@@ -525,6 +550,7 @@ function Arrow:UpdateNavigation()
         self.distText:SetText(string.format("|cFFFFD100%s|r  (%.1f, %.1f)", badge, stop.x or 0, stop.y or 0))
         self:SetAreaPulse(false)
         self:UpdateIndoorLine()
+        self:UpdateWrongLevelHint(stop, false, nil)
         return
     end
 
@@ -535,6 +561,7 @@ function Arrow:UpdateNavigation()
         self.distText:SetText(string.format("|cFFFFAA33Travel to %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
         self:SetAreaPulse(false)
         self:UpdateIndoorLine()
+        self:UpdateWrongLevelHint(stop, false, nil)
         return
     end
 
@@ -543,6 +570,7 @@ function Arrow:UpdateNavigation()
         self:SetAreaPulse(true, 0.05)
         self.distText:SetText(string.format("|cFF33FF66In area (%d yds)|r  |cFFCCCCCC%s|r", math.floor((areaDist or 0) + 0.5), badge))
         self:UpdateIndoorLine()
+        self:UpdateWrongLevelHint(stop, true, areaDist)
         return
     end
     self:SetAreaPulse(false)
@@ -554,12 +582,13 @@ function Arrow:UpdateNavigation()
     if type(dist) ~= "number" then
         dist = ZC.Router:DistanceYards(curMap, px, py, stop.routeX or stop.x, stop.routeY or stop.y)
     end
-    local facing = GetPlayerFacing and GetPlayerFacing() or 0
+    local facing = self:ReadPlayerFacing()
+    self.facingAvailable = facing ~= nil
     local dx = (stop.x - px)
     local dy = (stop.y - py)
     -- WoW facing: 0=North, +pi/2=West, pi=South, -pi/2=East; map x=East, y=South
     local targetAngle = math.atan2(-dx, -dy)
-    local relAngle = targetAngle - facing
+    local relAngle = targetAngle - (facing or 0)
 
     self.arrowTex:SetRotation(relAngle)
 
@@ -569,18 +598,145 @@ function Arrow:UpdateNavigation()
     local distColor = (dist < 28) and "|cFF40EE55" or "|cFFFFE8A3"
     self.distText:SetText(string.format("%s%d yds|r  |cFFCCCCCC%s|r  (%.1f, %.1f)", distColor, math.floor(dist + 0.5), badge, stop.x, stop.y))
     self:UpdateIndoorLine()
+    local straight = areaDist or ZC.Router:DistanceYards(curMap, px, py, stop.x, stop.y)
+    self:UpdateWrongLevelHint(stop, false, straight)
+end
+
+function Arrow:ReadPlayerFacing()
+    if type(GetPlayerFacing) ~= "function" then return nil end
+    local ok, facing = pcall(GetPlayerFacing)
+    if not ok or type(facing) ~= "number" then return nil end
+    return facing
 end
 
 function Arrow:UpdateIndoorLine()
     if not self.indoorText then return end
+    self.facingAvailable = self:ReadPlayerFacing() ~= nil
     local hint = ZC.lastScan and ZC.lastScan.indoorHint
     local exit = self.currentStop and self.currentStop.exitStop
     if hint or exit then
-        self.indoorText:SetText("|cFFFFAA33Indoors: follow the arrow to the exit|r")
+        if self.facingAvailable == false then
+            self.indoorText:SetText("|cFFFFAA33Indoors: find the exit|r")
+        else
+            self.indoorText:SetText("|cFFFFAA33Indoors: follow the arrow to the exit|r")
+        end
         self.indoorText:Show()
     else
         self.indoorText:SetText("")
         self.indoorText:Hide()
+    end
+    self:LayoutLines()
+end
+
+Arrow.WRONG_LEVEL_SECONDS = 8
+Arrow.WRONG_LEVEL_TEXT = "Not here? Check above or below you."
+
+function Arrow:ResetWrongLevelHint()
+    self.wrongLevelElapsed = 0
+    self.wrongLevelStopID = nil
+    self.wrongLevelInteracted = false
+    if self.wrongLevelText then
+        self.wrongLevelText:SetText("")
+        self.wrongLevelText:Hide()
+    end
+end
+
+function Arrow:IsAreaObjective(stop)
+    if not stop then return false end
+    if stop.kind == "OBJECTIVE" then return true end
+    if type(stop.areaPoints) == "table" and #stop.areaPoints > 1 then return true end
+    if stop.areaHull then return true end
+    return false
+end
+
+function Arrow:WrongLevelPaused()
+    if type(UnitAffectingCombat) == "function" then
+        local ok, combat = pcall(UnitAffectingCombat, "player")
+        if ok and combat then return true end
+    end
+    if type(UnitIsDeadOrGhost) == "function" then
+        local ok, dead = pcall(UnitIsDeadOrGhost, "player")
+        if ok and dead then return true end
+    end
+    if type(UnitOnTaxi) == "function" then
+        local ok, taxi = pcall(UnitOnTaxi, "player")
+        if ok and taxi then return true end
+    end
+    return false
+end
+
+function Arrow:WrongLevelWindowOpen()
+    local frames = { QuestFrame, GossipFrame, BankFrame, ClassTrainerFrame }
+    for i = 1, #frames do
+        local frame = frames[i]
+        if frame and type(frame.IsShown) == "function" then
+            local ok, shown = pcall(frame.IsShown, frame)
+            if ok and shown then return true end
+        end
+    end
+    return false
+end
+
+function Arrow:IndoorHintShowing()
+    if self.indoorText and self.indoorText.IsShown and self.indoorText:IsShown() then
+        return true
+    end
+    local hint = ZC.lastScan and ZC.lastScan.indoorHint
+    local exit = self.currentStop and self.currentStop.exitStop
+    return (hint or exit) and true or false
+end
+
+function Arrow:UpdateWrongLevelHint(stop, insideArea, dist)
+    if not self.wrongLevelText then return end
+    local now = (GetTime and GetTime()) or 0
+    local last = self.wrongLevelLastTick or now
+    local dt = now - last
+    if dt < 0 then dt = 0 end
+    if dt > 1 then dt = 1 end
+    self.wrongLevelLastTick = now
+
+    local stopID = stop and stop.id
+    if stopID ~= self.wrongLevelStopID then
+        self.wrongLevelElapsed = 0
+        self.wrongLevelInteracted = false
+        self.wrongLevelStopID = stopID
+    end
+
+    local radius = tonumber(stop and stop.areaRadius) or 35
+    local inRadius = type(dist) == "number" and dist <= radius
+    if not stop or stop.kind == "CORPSE" or stop.exitStop or self:IsAreaObjective(stop) or not inRadius then
+        self.wrongLevelElapsed = 0
+        self.wrongLevelInteracted = false
+        self.wrongLevelText:SetText("")
+        self.wrongLevelText:Hide()
+        self:LayoutLines()
+        return
+    end
+
+    if self:WrongLevelWindowOpen() then
+        self.wrongLevelInteracted = true
+    end
+    if self:IndoorHintShowing() then
+        self.wrongLevelElapsed = 0
+        self.wrongLevelText:SetText("")
+        self.wrongLevelText:Hide()
+        self:LayoutLines()
+        return
+    end
+    if self.wrongLevelInteracted or self:WrongLevelPaused() then
+        self.wrongLevelText:SetText("")
+        self.wrongLevelText:Hide()
+        self:LayoutLines()
+        return
+    end
+
+    self.wrongLevelElapsed = (self.wrongLevelElapsed or 0) + dt
+    if self.wrongLevelElapsed >= self.WRONG_LEVEL_SECONDS then
+        self.wrongLevelText:SetText("|cFFFFAA33" .. self.WRONG_LEVEL_TEXT .. "|r")
+        self.wrongLevelText:Show()
+    else
+        self.wrongLevelText:SetText("")
+        self.wrongLevelText:Hide()
     end
     self:LayoutLines()
 end
@@ -808,12 +964,19 @@ function Arrow:LayoutLines()
     local timerShown = self.timerShown and true or false
     local hintShown = self.flightHint and self.flightHint ~= "" and true or false
     local indoorShown = self.indoorText and self.indoorText.IsShown and self.indoorText:IsShown()
+    local wrongShown = self.wrongLevelText and self.wrongLevelText.IsShown and self.wrongLevelText:IsShown()
     local below = self.distText
     if indoorShown then
         self.indoorText:ClearAllPoints()
         self.indoorText:SetPoint("TOPLEFT", self.distText, "BOTTOMLEFT", 0, -3)
         self.indoorText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
         below = self.indoorText
+    end
+    if self.wrongLevelText then
+        self.wrongLevelText:ClearAllPoints()
+        self.wrongLevelText:SetPoint("TOPLEFT", below, "BOTTOMLEFT", 0, -3)
+        self.wrongLevelText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
+        if wrongShown then below = self.wrongLevelText end
     end
     if self.timerText then
         self.timerText:ClearAllPoints()
@@ -826,6 +989,7 @@ function Arrow:LayoutLines()
     self.hintText:SetPoint("RIGHT", self.frame, "RIGHT", -8, 0)
     local h = 78
     if indoorShown then h = h + 14 end
+    if wrongShown then h = h + 14 end
     if hintShown then h = h + 14 end
     if timerShown then h = h + self.TIMER_LINE_HEIGHT end
     self.frame:SetHeight(h)
