@@ -1120,6 +1120,7 @@ function QuestData:GetActiveQuestLog()
                                     numFulfilled = fulfilled,
                                     numRequired = required,
                                     type = ro.type,
+                                    itemID = tonumber(ro.itemID),
                                 }
                             end
                             if #rawObjs > 0 then
@@ -2622,6 +2623,215 @@ function QuestData:GetObjectiveDestination(questID, targetMapID)
     return self:GetDestinationZone(questID, targetMapID)
 end
 
+local function ItemDisplayName(itemID)
+    if itemID and _G.ItemDB and _G.ItemDB.Get then
+        local name = _G.ItemDB.Get(itemID, "name")
+        if type(name) == "string" and name ~= "" then return name end
+    end
+    return nil
+end
+
+local function BagCount(itemID)
+    if ZC.RecipesData and ZC.RecipesData.BagCount then
+        return ZC.RecipesData:BagCount(itemID)
+    end
+    return 0
+end
+
+local function BankCount(itemID)
+    if ZC.RecipesData and ZC.RecipesData.BankCount then
+        return ZC.RecipesData:BankCount(itemID)
+    end
+    return 0
+end
+
+function QuestData:QuestMattersToZone(questID, targetMapID, candidateSet)
+    if candidateSet and candidateSet[questID] then return true end
+    if not targetMapID then return false end
+    local sx = self:GetStarterInMap(questID, targetMapID)
+    if sx then return true end
+    local fx = self:GetFinisherInMap(questID, targetMapID)
+    if fx then return true end
+    local objs = self:GetObjectiveStopsInMap(questID, targetMapID, nil, nil, nil)
+    return objs and #objs > 0
+end
+
+function QuestData:FindLogItemObjective(qInfo, itemID, itemName)
+    if type(qInfo) ~= "table" or type(qInfo.objectives) ~= "table" then return nil end
+    local want = itemName and string.lower(itemName) or nil
+    for i = 1, #qInfo.objectives do
+        local obj = qInfo.objectives[i]
+        if obj then
+            if itemID and obj.itemID == itemID then return obj end
+            if want and type(obj.text) == "string" and string.find(string.lower(obj.text), want, 1, true) then
+                return obj
+            end
+        end
+    end
+    return nil
+end
+
+-- Quest items, carry items, and quest starters sitting in the bank.
+-- Objective progress on Forever counts bags, not the bank, so bank counts are
+-- added only for what the bags still lack.
+function QuestData:CollectQuestBankItems(activeLog, targetMapID, candidateSet, ctx, opts)
+    local needed, starters = {}, {}
+    local notesByQuest, notesByItem = {}, {}
+    activeLog = activeLog or {}
+    ctx = ctx or self:GetPlayerContext()
+    opts = opts or {}
+    if not self:IsQuestieDBReady() then
+        return needed, starters, notesByQuest, notesByItem
+    end
+
+    local function Note(questID, itemID, line)
+        if questID then
+            notesByQuest[questID] = notesByQuest[questID] or {}
+            notesByQuest[questID][#notesByQuest[questID] + 1] = line
+        end
+        if itemID then
+            notesByItem[itemID] = notesByItem[itemID] or {}
+            notesByItem[itemID][#notesByItem[itemID] + 1] = line
+        end
+    end
+
+    local function AddNeeded(questID, qName, itemID, needQty, collect)
+        itemID = tonumber(itemID)
+        if not itemID then return end
+        local bankQty = BankCount(itemID)
+        if bankQty <= 0 then return end
+        local bags = BagCount(itemID)
+        needQty = tonumber(needQty) or 1
+        local stillNeed = needQty
+        if not collect then
+            if bags >= needQty then return end
+            stillNeed = needQty - bags
+            if stillNeed < 1 then stillNeed = 1 end
+        elseif bags >= needQty then
+            return
+        end
+        local name = ItemDisplayName(itemID) or "Quest item"
+        local localZone = self:QuestMattersToZone(questID, targetMapID, candidateSet)
+        local finishes = bankQty >= stillNeed
+        local line
+        if collect then
+            line = string.format("%s: %d in bank, need %d (%s)", name, bankQty, stillNeed, qName)
+        else
+            line = string.format("%s: needed for %s", name, qName)
+        end
+        needed[#needed + 1] = {
+            kind = "quest",
+            itemID = itemID,
+            name = name,
+            qty = bankQty,
+            needQty = collect and stillNeed or nil,
+            questID = questID,
+            questName = qName,
+            finishes = finishes,
+            localZone = localZone,
+            line = line,
+        }
+        Note(questID, itemID, finishes and "This item is in the bank" or line)
+    end
+
+    for qid, qInfo in pairs(activeLog) do
+        if not qInfo.isComplete and not self:IsQuestCompleted(qid) then
+            local qName = (_G.QuestDB.Get and _G.QuestDB.Get(qid, "name")) or qInfo.title or ("Quest #" .. tostring(qid))
+            local seen = {}
+            local obj = _G.QuestDB.Get(qid, "objectives")
+            if type(obj) == "table" and type(obj[3]) == "table" then
+                for i = 1, #obj[3] do
+                    local entry = obj[3][i]
+                    local itemID = type(entry) == "table" and entry[1] or entry
+                    local label = type(entry) == "table" and entry[2] or nil
+                    local itemName = ItemDisplayName(itemID) or label
+                    local logObj = self:FindLogItemObjective(qInfo, itemID, itemName)
+                    if not (logObj and logObj.finished) then
+                        local required = logObj and tonumber(logObj.numRequired) or 1
+                        local fulfilled = logObj and tonumber(logObj.numFulfilled) or 0
+                        local still = required - (fulfilled or 0)
+                        if still < 1 then still = required end
+                        -- Log progress already counts bags. Bags covering the remainder means no bank trip.
+                        if BagCount(itemID) < still then
+                            AddNeeded(qid, qName, itemID, still, true)
+                            seen[itemID] = true
+                        end
+                    end
+                end
+            end
+            if type(obj) == "table" and type(obj[6]) == "table" then
+                for i = 1, #obj[6] do
+                    local entry = obj[6][i]
+                    local itemID = type(entry) == "table" and entry[3] or nil
+                    if itemID and not seen[itemID] then
+                        AddNeeded(qid, qName, itemID, 1, false)
+                        seen[itemID] = true
+                    end
+                end
+            end
+            local sourceItem = tonumber(_G.QuestDB.Get(qid, "sourceItemId"))
+            if sourceItem and sourceItem > 0 and not seen[sourceItem] then
+                AddNeeded(qid, qName, sourceItem, 1, false)
+                seen[sourceItem] = true
+            end
+            local requiredItems = _G.QuestDB.Get(qid, "requiredSourceItems")
+            if type(requiredItems) == "table" then
+                for i = 1, #requiredItems do
+                    local itemID = requiredItems[i]
+                    if itemID and not seen[itemID] then
+                        AddNeeded(qid, qName, itemID, 1, false)
+                        seen[itemID] = true
+                    end
+                end
+            end
+        end
+    end
+
+    local cache = ZC.RecipesData and ZC.RecipesData.BankCache and ZC.RecipesData:BankCache() or {}
+    local seenStarter = {}
+    for key, count in pairs(cache) do
+        local itemID = tonumber(key)
+        if itemID and not seenStarter[itemID] and (tonumber(count) or 0) > 0 then
+            seenStarter[itemID] = true
+            local startQuest = _G.ItemDB.Get and tonumber(_G.ItemDB.Get(itemID, "startQuest"))
+            if (not startQuest or startQuest == 0) then
+                -- Questie also lists the item on the quest starter table.
+            end
+            if startQuest and startQuest > 0 and not activeLog[startQuest] and not self:IsQuestCompleted(startQuest) then
+                local qName = _G.QuestDB.Get(startQuest, "name") or ("Quest #" .. tostring(startQuest))
+                local reqLevel = tonumber(_G.QuestDB.Get(startQuest, "requiredLevel")) or 0
+                local eligible = self:IsQuestEligibleForPlayer(startQuest, ctx, opts, activeLog)
+                local hide = (not eligible) and self:GetQuestHideReason(startQuest, ctx, opts, activeLog) or nil
+                local lowLevel = hide == "your level is too low"
+                if eligible or lowLevel then
+                    local name = ItemDisplayName(itemID) or "Quest item"
+                    local localZone = self:QuestMattersToZone(startQuest, targetMapID, candidateSet)
+                    local line = string.format("%s: starts %s", name, qName)
+                    if lowLevel then
+                        line = line .. ". Requires level " .. tostring(reqLevel)
+                    end
+                    starters[#starters + 1] = {
+                        kind = "starter",
+                        itemID = itemID,
+                        name = name,
+                        qty = tonumber(count) or 1,
+                        questID = startQuest,
+                        questName = qName,
+                        usableNow = eligible and true or false,
+                        lowLevel = lowLevel and true or false,
+                        reqLevel = reqLevel,
+                        localZone = localZone,
+                        line = line,
+                    }
+                    Note(startQuest, itemID, line)
+                end
+            end
+        end
+    end
+
+    return needed, starters, notesByQuest, notesByItem
+end
+
 function QuestData:ScanZone(targetMapID, opts, preloadedLog)
     self:Init()
     opts = opts or {}
@@ -3171,34 +3381,85 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
         end
     end
 
-    -- Bank run: several tracked recipes or pets sitting in the bank.
+    -- Bank run: quest items, quest starters, recipes, or pets sitting in the bank.
     do
-        local bankCount = 0
-        for i = 1, #result.recipesList do
-            if result.recipesList[i].status == "BANK" and not result.recipesList[i].skipped then
-                bankCount = bankCount + 1
+        local RD = ZC.RecipesData
+        local recipePets = (RD and RD.CollectBankItems) and RD:CollectBankItems(result.recipesList, result.petsList) or {}
+        local candidateSet = {}
+        if result.dbReady then
+            local candidateIDs = self:GetCandidateQuestIDsForZone(targetMapID)
+            for i = 1, #candidateIDs do candidateSet[candidateIDs[i]] = true end
+        end
+        local needed, starters, notesByQuest, notesByItem = self:CollectQuestBankItems(activeLog, targetMapID, candidateSet, ctx, opts)
+        result.bankQuestNotes = notesByQuest
+        result.bankItemNotes = notesByItem
+
+        local localNeeded, localStarters = {}, {}
+        local finishOne = false
+        for i = 1, #needed do
+            if needed[i].localZone then
+                localNeeded[#localNeeded + 1] = needed[i]
+                if needed[i].finishes or not needed[i].needQty then finishOne = true end
             end
         end
-        for i = 1, #result.petsList do
-            if result.petsList[i].status == "BANK" and not result.petsList[i].skipped then
-                bankCount = bankCount + 1
+        for i = 1, #starters do
+            if starters[i].usableNow and starters[i].localZone then
+                localStarters[#localStarters + 1] = starters[i]
             end
         end
-        result.bankWaiting = bankCount
-        if bankCount >= 2 then
-            local spot = self.BANK_SPOTS[targetMapID]
-            if spot then
-                result.stops[#result.stops + 1] = {
-                    id = "bank_run",
-                    kind = "BANK",
-                    name = spot.name,
-                    sublabel = string.format("%d tracked items are in the bank", bankCount),
-                    x = spot.x, y = spot.y,
-                    mapID = targetMapID,
-                    bankCount = bankCount,
-                }
+
+        local createStop = (#recipePets >= 2) or (#localNeeded >= 2) or (#localStarters >= 1) or finishOne
+        local bankItems = {}
+        local function Push(list)
+            for i = 1, #list do bankItems[#bankItems + 1] = list[i] end
+        end
+        if createStop then
+            Push(needed)
+            for i = 1, #starters do
+                bankItems[#bankItems + 1] = starters[i]
+            end
+            Push(recipePets)
+        end
+
+        local unique = {}
+        local uniqueCount = 0
+        for i = 1, #bankItems do
+            local id = bankItems[i].itemID or bankItems[i].name
+            if id and not unique[id] then
+                unique[id] = true
+                uniqueCount = uniqueCount + 1
             end
         end
+        result.bankWaiting = uniqueCount
+        result.bankItems = bankItems
+
+        local spot = self.BANK_SPOTS[targetMapID]
+        if createStop and spot then
+            result.stops[#result.stops + 1] = {
+                id = "bank_run",
+                kind = "BANK",
+                name = spot.name,
+                sublabel = string.format("%d useful items are in the bank", uniqueCount),
+                x = spot.x, y = spot.y,
+                mapID = targetMapID,
+                bankCount = uniqueCount,
+                bankItems = bankItems,
+                bankFromLastVisit = not (RD and RD.bankOpen),
+            }
+        end
+
+        local function ApplyBankNote(stop)
+            if not stop then return end
+            local line
+            if stop.questID and notesByQuest[stop.questID] then
+                line = notesByQuest[stop.questID][1]
+            elseif stop.itemID and notesByItem[stop.itemID] then
+                line = notesByItem[stop.itemID][1]
+            end
+            if line then stop.bankNote = line end
+        end
+        for i = 1, #result.stops do ApplyBankNote(result.stops[i]) end
+        for i = 1, #result.outboundStops do ApplyBankNote(result.outboundStops[i]) end
     end
 
     for i = 1, #result.stops do

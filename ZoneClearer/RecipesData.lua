@@ -279,21 +279,6 @@ function RecipesData:BankCache()
     return ZoneClearerDB.bankItems
 end
 
-local function TrackedItemIDs()
-    local ids = {}
-    for i = 1, #RecipesData.ENTRIES do
-        local id = RecipesData.ENTRIES[i].itemID
-        if id then ids[id] = true end
-    end
-    if ZC.PetsData and ZC.PetsData.ENTRIES then
-        for i = 1, #ZC.PetsData.ENTRIES do
-            local id = ZC.PetsData.ENTRIES[i].itemID
-            if id then ids[id] = true end
-        end
-    end
-    return ids
-end
-
 local function ContainerItemID(bag, slot)
     if C_Container and type(C_Container.GetContainerItemID) == "function" then
         local ok, itemID = pcall(C_Container.GetContainerItemID, bag, slot)
@@ -322,7 +307,7 @@ local function ScanBagSlots(bag, counts)
     local slots = ContainerNumSlots(bag)
     for slot = 1, slots do
         local itemID = ContainerItemID(bag, slot)
-        if itemID and counts[itemID] ~= nil then
+        if itemID then
             local stack = 1
             if C_Container and type(C_Container.GetContainerItemInfo) == "function" then
                 local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
@@ -336,6 +321,40 @@ local function ScanBagSlots(bag, counts)
             counts[itemID] = (counts[itemID] or 0) + stack
         end
     end
+    return slots
+end
+
+-- Forever uses character bank tabs (containers 6-14). Classic uses the vault
+-- plus bank bags. Account-wide bank tabs are left out.
+function RecipesData:BankContainers()
+    local bags = {}
+    local bagIndex = _G.Enum and _G.Enum.BagIndex
+    if bagIndex and bagIndex.CharacterBankTab_1 then
+        for i = 1, 9 do
+            local id = bagIndex["CharacterBankTab_" .. i]
+            if type(id) == "number" then bags[#bags + 1] = id end
+        end
+        return bags
+    end
+    if _G.C_Bank and type(_G.C_Bank.FetchPurchasedBankTabData) == "function"
+        and _G.Enum and _G.Enum.BankType and _G.Enum.BankType.Character then
+        local ok, tabs = pcall(_G.C_Bank.FetchPurchasedBankTabData, _G.Enum.BankType.Character)
+        if ok and type(tabs) == "table" then
+            for i = 1, #tabs do
+                local tab = tabs[i]
+                local id = type(tab) == "table" and (tab.ID or tab.bagIndex or tab.containerID) or tab
+                if type(id) == "number" then bags[#bags + 1] = id end
+            end
+            if #bags > 0 then return bags end
+        end
+    end
+    bags[1] = _G.BANK_CONTAINER or -1
+    local firstBankBag = (_G.NUM_BAG_SLOTS or 4) + 1
+    local lastBankBag = firstBankBag + (_G.NUM_BANKBAGSLOTS or 6) - 1
+    for bag = firstBankBag, lastBankBag do
+        bags[#bags + 1] = bag
+    end
+    return bags
 end
 
 function RecipesData:SetBankOpen(open)
@@ -345,26 +364,28 @@ end
 
 function RecipesData:ScanBank()
     if not self.bankOpen then return false end
-    local tracked = TrackedItemIDs()
+    if ZC.inCombat or (InCombatLockdown and InCombatLockdown()) then return false end
     local counts = {}
-    for itemID in pairs(tracked) do counts[itemID] = 0 end
-    local bankBag = _G.BANK_CONTAINER or -1
-    ScanBagSlots(bankBag, counts)
-    -- Classic bank bags are containers 5-10 (NUM_BAG_SLOTS + 1 .. + NUM_BANKBAGSLOTS).
-    local firstBankBag = (_G.NUM_BAG_SLOTS or 4) + 1
-    local lastBankBag = firstBankBag + (_G.NUM_BANKBAGSLOTS or 6) - 1
-    for bag = firstBankBag, lastBankBag do
-        ScanBagSlots(bag, counts)
+    local sawSlots = false
+    local containers = self:BankContainers()
+    for i = 1, #containers do
+        local slots = ScanBagSlots(containers[i], counts)
+        if slots and slots > 0 then sawSlots = true end
     end
-    local cache = self:BankCache()
+    -- Tabs can report no slots when the bank is out of sight. Keep the last visit.
+    if not sawSlots then
+        self._bankScanFresh = true
+        return false
+    end
+    local fresh = {}
     for itemID, count in pairs(counts) do
         if count > 0 then
-            cache[itemID] = count
-            cache[tostring(itemID)] = count
-        else
-            cache[itemID] = nil
-            cache[tostring(itemID)] = nil
+            fresh[itemID] = count
+            fresh[tostring(itemID)] = count
         end
+    end
+    if ZoneClearerDB then
+        ZoneClearerDB.bankItems = fresh
     end
     self._bankScanFresh = true
     return true
@@ -384,7 +405,7 @@ function RecipesData:BankCount(itemID)
     local total = RawItemCount(itemID, true)
     local liveBank = total - bags
     if liveBank < 0 then liveBank = 0 end
-    local cache = ZoneClearerDB and ZoneClearerDB.bankItems
+    local cache = self:BankCache()
     local cached = 0
     if type(cache) == "table" then
         cached = tonumber(cache[itemID] or cache[tostring(itemID)]) or 0
@@ -769,4 +790,186 @@ function RecipesData:CountForZone(mapID, faction, opts)
         end
     end
     return known, total, unknown
+end
+
+local BANK_TIP_CAP = 8
+local pendingItemLoads = {}
+
+local function QualityColor(quality)
+    quality = tonumber(quality) or 1
+    if ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality] then
+        local c = ITEM_QUALITY_COLORS[quality]
+        if c.hex then return c.hex end
+        if c.r then
+            return string.format("|cff%02x%02x%02x", (c.r or 1) * 255, (c.g or 1) * 255, (c.b or 1) * 255)
+        end
+    end
+    if quality >= 4 then return "|cffa335ee" end
+    if quality == 3 then return "|cff0070dd" end
+    if quality == 2 then return "|cff1eff00" end
+    return "|cffffffff"
+end
+
+function RecipesData:RequestItem(itemID)
+    itemID = tonumber(itemID)
+    if not itemID then return end
+    pendingItemLoads[itemID] = true
+    if C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
+        pcall(C_Item.RequestLoadItemDataByID, itemID)
+    end
+end
+
+function RecipesData:ItemInfo(itemID, fallbackName)
+    itemID = tonumber(itemID)
+    local name, quality, icon
+    if itemID and C_Item and type(C_Item.GetItemInfo) == "function" then
+        local ok, n, _, q, _, _, _, _, _, _, tex = pcall(C_Item.GetItemInfo, itemID)
+        if ok then name, quality, icon = n, q, tex end
+    end
+    if (not name or name == "") and itemID and type(GetItemInfo) == "function" then
+        local ok, n, _, q, _, _, _, _, _, _, tex = pcall(GetItemInfo, itemID)
+        if ok then name, quality, icon = n, q, tex end
+    end
+    if (not name or name == "") and itemID and C_Item and type(C_Item.GetItemNameByID) == "function" then
+        local ok, n = pcall(C_Item.GetItemNameByID, itemID)
+        if ok then name = n end
+    end
+    if (not icon or icon == "") and itemID then
+        if C_Item and type(C_Item.GetItemIconByID) == "function" then
+            local ok, tex = pcall(C_Item.GetItemIconByID, itemID)
+            if ok then icon = tex end
+        elseif type(GetItemIcon) == "function" then
+            local ok, tex = pcall(GetItemIcon, itemID)
+            if ok then icon = tex end
+        end
+    end
+    if type(name) ~= "string" or name == "" then
+        self:RequestItem(itemID)
+        name = fallbackName
+    end
+    if type(name) ~= "string" or name == "" or name:match("^%d+$") then
+        name = (type(fallbackName) == "string" and fallbackName ~= "" and not fallbackName:match("^%d+$")) and fallbackName or "Unknown item"
+    end
+    return name, quality, icon
+end
+
+function RecipesData:CollectBankItems(recipesList, petsList)
+    local items = {}
+    recipesList = recipesList or {}
+    petsList = petsList or {}
+    for i = 1, #recipesList do
+        local row = recipesList[i]
+        if row and row.status == "BANK" and not row.skipped and row.entry then
+            local e = row.entry
+            items[#items + 1] = {
+                kind = "recipe",
+                entry = e,
+                itemID = e.itemID,
+                name = e.name,
+                qty = e.itemID and self:BankCount(e.itemID) or 1,
+            }
+        end
+    end
+    local PD = ZC.PetsData
+    for i = 1, #petsList do
+        local row = petsList[i]
+        if row and row.status == "BANK" and not row.skipped and row.entry then
+            local e = row.entry
+            local qty = 1
+            if e.itemID and PD and PD.BankCount then
+                qty = PD:BankCount(e.itemID)
+            elseif e.itemID then
+                qty = self:BankCount(e.itemID)
+            end
+            items[#items + 1] = {
+                kind = "pet",
+                entry = e,
+                itemID = e.itemID,
+                name = e.name,
+                qty = qty,
+            }
+        end
+    end
+    return items
+end
+
+function RecipesData:BankItemReason(item)
+    if not item then return nil end
+    if item.kind == "quest" then
+        if item.needQty then
+            return string.format("%d in bank, need %d (%s)", item.qty or 0, item.needQty, item.questName or "Quest")
+        end
+        return "needed for " .. (item.questName or "Quest")
+    end
+    if item.kind == "starter" then
+        local text = "starts " .. (item.questName or "Quest")
+        if item.reqLevel and item.lowLevel then
+            text = text .. ". Requires level " .. tostring(item.reqLevel)
+        end
+        return text
+    end
+    if item.kind == "pet" then
+        return "Pet"
+    end
+    local e = item.entry
+    if not e then return "Recipe" end
+    local reason = "Teaches " .. (e.profession or "a profession")
+    local rank = e.profession and self:GetProfessionRank(e.profession)
+    if e.skillReq and type(rank) == "number" and rank < e.skillReq then
+        reason = reason .. ". Needs " .. e.profession .. " " .. tostring(e.skillReq)
+    elseif e.profession and rank == 0 then
+        reason = reason .. ". You do not have " .. e.profession .. " yet"
+    end
+    return reason
+end
+
+function RecipesData:BankItemLine(item)
+    local name, quality, icon = self:ItemInfo(item.itemID, item.name)
+    local label = QualityColor(quality) .. name .. "|r"
+    if item.kind ~= "quest" and item.kind ~= "starter" and item.qty and item.qty > 1 then
+        label = label .. " x" .. tostring(item.qty)
+    end
+    if icon then
+        label = "|T" .. tostring(icon) .. ":14|t " .. label
+    end
+    local reason = self:BankItemReason(item)
+    if reason then
+        if item.kind == "quest" or item.kind == "starter" then
+            label = label .. ": " .. reason
+        else
+            label = label .. "  |cFFB8B0A0" .. reason .. "|r"
+        end
+    end
+    return label
+end
+
+function RecipesData:AddBankTooltip(stop)
+    if not GameTooltip or type(stop) ~= "table" or stop.kind ~= "BANK" then return end
+    local items = stop.bankItems
+    if type(items) ~= "table" or #items == 0 then return end
+    self._bankTipStop = stop
+    if stop.bankFromLastVisit then
+        GameTooltip:AddLine("As of your last bank visit", 0.75, 0.75, 0.75, true)
+    end
+    local shown = math.min(BANK_TIP_CAP, #items)
+    for i = 1, shown do
+        GameTooltip:AddLine(self:BankItemLine(items[i]), 1, 1, 1, true)
+    end
+    if #items > shown then
+        GameTooltip:AddLine("+" .. tostring(#items - shown) .. " more", 0.75, 0.75, 0.75)
+    end
+end
+
+function RecipesData:OnItemInfoReceived(itemID)
+    itemID = tonumber(itemID)
+    if not itemID or not pendingItemLoads[itemID] then return end
+    pendingItemLoads[itemID] = nil
+    if not GameTooltip or not GameTooltip.IsShown or not GameTooltip:IsShown() then return end
+    local stop = self._bankTipStop
+    if not stop then return end
+    if ZC.UI and ZC.UI.RefreshBankTooltip then
+        ZC.UI:RefreshBankTooltip(stop)
+    elseif ZC.Arrow and ZC.Arrow.RefreshTooltip then
+        ZC.Arrow:RefreshTooltip()
+    end
 end

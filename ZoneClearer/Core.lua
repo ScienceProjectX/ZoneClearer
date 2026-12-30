@@ -837,6 +837,7 @@ pcall(eventFrame.RegisterEvent, eventFrame, "QUEST_GREETING")
 pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_LEVEL_UP")
 pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_REGEN_DISABLED")
 pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_REGEN_ENABLED")
+pcall(eventFrame.RegisterEvent, eventFrame, "GET_ITEM_INFO_RECEIVED")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     if event == "ADDON_LOADED" and arg1 == addonName then
@@ -980,7 +981,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     elseif event == "BAG_UPDATE_DELAYED" then
         if ZC.SecretsData and ZC.SecretsData.MarkBagsDirty then ZC.SecretsData:MarkBagsDirty() end
         if ZC.Arrow and ZC.Arrow.MarkBagTimersDirty then ZC.Arrow:MarkBagTimersDirty() end
-        if ZC.RecipesData and ZC.RecipesData.bankOpen and ZC.RecipesData.ScanBank then
+        if ZC.RecipesData and ZC.RecipesData.bankOpen and ZC.RecipesData.ScanBank and not ZC.inCombat then
             pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
         end
         -- Collecting items is not a quest pickup or turn-in.
@@ -989,7 +990,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     elseif event == "BANKFRAME_OPENED" then
         if ZC.RecipesData and ZC.RecipesData.SetBankOpen then
             ZC.RecipesData:SetBankOpen(true)
-            pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
+            if not ZC.inCombat then
+                pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
+            end
         end
         ScheduleRefresh(0.2)
     elseif event == "BANKFRAME_CLOSED" then
@@ -999,10 +1002,14 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         end
         ScheduleRefresh(0.2)
     elseif event == "PLAYERBANKSLOTS_CHANGED" then
-        if ZC.RecipesData and ZC.RecipesData.bankOpen and ZC.RecipesData.ScanBank then
+        if ZC.RecipesData and ZC.RecipesData.bankOpen and ZC.RecipesData.ScanBank and not ZC.inCombat then
             pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
         end
         ScheduleRefresh(0.25)
+    elseif event == "GET_ITEM_INFO_RECEIVED" then
+        if ZC.RecipesData and ZC.RecipesData.OnItemInfoReceived then
+            pcall(ZC.RecipesData.OnItemInfoReceived, ZC.RecipesData, arg1)
+        end
     elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE" or event == "TRADE_SKILL_DATA_SOURCE_CHANGED" or event == "TRADE_SKILL_LIST_UPDATE" then
         if ZC.RecipesData and ZC.RecipesData.ScanTradeSkillWindow then
             pcall(ZC.RecipesData.ScanTradeSkillWindow, ZC.RecipesData)

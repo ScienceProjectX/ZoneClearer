@@ -369,6 +369,19 @@ function UI:BindCategoryBar(bar, cat, label)
     end)
 end
 
+function UI:RefreshBankTooltip(stop)
+    if not GameTooltip or not GameTooltip.IsShown or not GameTooltip:IsShown() then return end
+    local owner = GameTooltip.GetOwner and GameTooltip:GetOwner()
+    if owner and owner.stop and owner.stop.kind == "BANK" then
+        local onEnter = owner.GetScript and owner:GetScript("OnEnter")
+        if onEnter then onEnter(owner) end
+        return
+    end
+    if ZC.Arrow and ZC.Arrow.currentStop and ZC.Arrow.currentStop.kind == "BANK" then
+        ZC.Arrow:RefreshTooltip()
+    end
+end
+
 function UI:CreateTracker()
     if self.tracker then return self.tracker end
     if ZoneClearerTrackerFrame then
@@ -693,6 +706,12 @@ function UI:CreateTracker()
             if ZC.SpawnInfo and ZC.SpawnInfo.LinesForStop then
                 local spawnLines = ZC.SpawnInfo:LinesForStop(stop)
                 if spawnLines then ZC.SpawnInfo:AddToTooltip(spawnLines) end
+            end
+            if stop.kind == "BANK" and ZC.RecipesData and ZC.RecipesData.AddBankTooltip then
+                ZC.RecipesData:AddBankTooltip(stop)
+            end
+            if stop.bankNote then
+                GameTooltip:AddLine(stop.bankNote, 0.45, 0.9, 0.85, true)
             end
             if stop.kind == "RECIPE" and stop.recipeEntry then
                 local e = stop.recipeEntry
