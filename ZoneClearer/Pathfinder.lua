@@ -314,6 +314,7 @@ local function ClusterState(self, continent)
         val = {},
         moves = {},
         road = {},
+        floors = {},
     }
     self.states[continent] = st
     return st
@@ -322,7 +323,7 @@ end
 function Pathfinder:DropDecodedContinent(continent)
     local st = self.states and self.states[continent]
     if not st then return end
-    st.val, st.moves, st.road = {}, {}, {}
+    st.val, st.moves, st.road, st.floors = {}, {}, {}, {}
     st.decoded, st.decodedN = {}, 0
 end
 
@@ -359,6 +360,10 @@ local function DecodeCluster(self, st, k)
     local roads = ZC.RoadCells and ZC.RoadCells[st.continent]
     local packed = roads and roads[k + 1]
     st.road[k] = packed and DecodeRoadCells(packed, st.C) or false
+    if ZC.Floors and ZC.Floors.Decode then
+        local ok, info = pcall(ZC.Floors.Decode, st, k, val, UnpackField)
+        st.floors[k] = ok and info or false
+    end
     st.decoded = st.decoded or {}
     st.decodedN = (st.decodedN or 0) + 1
     st.decoded[st.decodedN] = k
@@ -371,6 +376,7 @@ local function DecodeCluster(self, st, k)
             st.val[drop] = nil
             st.moves[drop] = nil
             st.road[drop] = nil
+            st.floors[drop] = nil
         end
     end
     return val
@@ -565,12 +571,18 @@ local function HeapPop()
     return rootK, rootF
 end
 
-local function KeyOf(x, y)
-    return x * 4096 + y
+local LAYER_SPAN = 16777216
+
+local function KeyOf(x, y, layer)
+    return (layer or 0) * LAYER_SPAN + x * 4096 + y
+end
+
+local function KeyLayer(key)
+    return floor(key / LAYER_SPAN)
 end
 
 local function KeyX(key)
-    return floor(key / 4096)
+    return floor((key % LAYER_SPAN) / 4096)
 end
 
 local function KeyY(key)
@@ -587,10 +599,11 @@ local function BeginSearch(opts)
     ScratchReset()
     local sx, sy, gx, gy = opts.sx, opts.sy, opts.gx, opts.gy
     local walkable = opts.walkable
-    if not walkable(sx, sy) or not walkable(gx, gy) then
+    local standable = opts.standable or function(x, y) return walkable(x, y) end
+    if not standable(sx, sy, opts.sl or 0) or not standable(gx, gy, opts.gl or 0) then
         return nil
     end
-    local startKey, goalKey = KeyOf(sx, sy), KeyOf(gx, gy)
+    local startKey, goalKey = KeyOf(sx, sy, opts.sl or 0), KeyOf(gx, gy, opts.gl or 0)
     local gen = scratch.gen
     scratch.gScore[startKey] = 0
     scratch.gGen[startKey] = gen
@@ -615,7 +628,7 @@ local function ReconstructKeys(goalKey, gen)
     while key do
         guard = guard + 1
         if guard > 200000 then break end
-        cells[#cells + 1] = { x = KeyX(key), y = KeyY(key) }
+        cells[#cells + 1] = { x = KeyX(key), y = KeyY(key), layer = KeyLayer(key) }
         if scratch.cGen[key] ~= gen then break end
         key = scratch.came[key]
     end
@@ -684,24 +697,50 @@ local function StepSearch(job, nodeBudget, deadlineMs)
                 return "fail"
             end
             local cx, cy = KeyX(curKey), KeyY(curKey)
+            local clayer = KeyLayer(curKey)
             local gCur = gScore[curKey]
             if st then
                 local a, moves, lc, road = FastWorldCell(pf, st, cx, cy)
-                if a ~= 0 and moves then
-                    local bits = moves[lc + 1] or 0
+                if (a ~= 0 or clayer > 0) and moves then
+                    local bits = (clayer == 0 and moves[lc + 1]) or 0
                     local covA = (road and road[lc]) or 0
                     for d = 0, 7 do
                         local dir = d
-                        if floor(bits / DIRBIT[dir]) % 2 == 1 then
+                        if clayer == 0 and floor(bits / DIRBIT[dir]) % 2 == 1 then
                             local nx, ny = cx + DX[d], cy + DY[d]
                             local b, _, lcB, roadB = FastWorldCell(pf, st, nx, ny)
                             if b ~= 0 then
-                                local nk = KeyOf(nx, ny)
+                                local nk = KeyOf(nx, ny, 0)
                                 if clGen[nk] ~= gen then
                                     local dist = ((DX[d] ~= 0 and DY[d] ~= 0) and 1.41421356237 or 1) * cellYards
                                     local cov = (covA + ((roadB and roadB[lcB]) or 0)) / 2
                                     local step = dist * (1 + (offroad - 1) * (1 - cov))
                                     if a == 2 or b == 2 then step = step * swim end
+                                    local tentative = gCur + step
+                                    if gGen[nk] ~= gen or tentative < gScore[nk] then
+                                        came[nk] = curKey
+                                        cGen[nk] = gen
+                                        gScore[nk] = tentative
+                                        gGen[nk] = gen
+                                        HeapPush(nk, tentative + Octile(nx, ny, gx, gy, cellYards))
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    if opts.layered and ZC.Floors and lc then
+                        local info = st.floors[floor(cx / st.C) * st.ny + floor(cy / st.C)]
+                        local links = info and ZC.Floors.Links(info, lc, clayer, st.C)
+                        for li = 1, links and #links or 0 do
+                            local link = links[li]
+                            local nx, ny = cx + link.dx, cy + link.dy
+                            local nlayer = link.layer or 0
+                            if opts.standable and opts.standable(nx, ny, nlayer) then
+                                local nk = KeyOf(nx, ny, nlayer)
+                                if clGen[nk] ~= gen then
+                                    local dist = ((link.dx ~= 0 and link.dy ~= 0) and 1.41421356237 or 1) * cellYards
+                                    if link.dx == 0 and link.dy == 0 then dist = cellYards end
+                                    local step = dist + (link.cost or 0)
                                     local tentative = gCur + step
                                     if gGen[nk] ~= gen or tentative < gScore[nk] then
                                         came[nk] = curKey
@@ -759,7 +798,7 @@ end
 ---------------------------------------------------------------------------
 -- Line of sight / string pulling
 ---------------------------------------------------------------------------
-function Pathfinder:LineClear(walkable, x0, y0, x1, y1, roadAt, keepRoad)
+function Pathfinder:LineClear(walkable, x0, y0, x1, y1, roadAt, keepRoad, layerAt, layer)
     local dx, dy = x1 - x0, y1 - y0
     local steps = max(abs(dx), abs(dy))
     if steps <= 1 then return walkable(x1, y1) end
@@ -769,6 +808,9 @@ function Pathfinder:LineClear(walkable, x0, y0, x1, y1, roadAt, keepRoad)
         if not walkable(x, y) then return false end
         -- A road route must not be pulled onto open ground beside the road.
         if keepRoad and roadAt and (roadAt(x, y) or 0) < 0.15 then return false end
+        -- A straight pull must stay on the same floor. Stairs, lifts, and cave
+        -- mouths are turns the walking line has to keep.
+        if layerAt and layer ~= nil and layerAt(x, y) ~= layer then return false end
     end
     return true
 end
@@ -789,11 +831,18 @@ function Pathfinder:SmoothCells(cells, walkable, roadAt)
     local i = 1
     while i < #cells do
         local best = i + 1
+        local layer = cells[i].layer or 0
         for j = #cells, i + 2, -1 do
-            local keepRoad = SegmentKeepsRoad(cells, i, j, roadAt)
-            if self:LineClear(walkable, cells[i].x, cells[i].y, cells[j].x, cells[j].y, roadAt, keepRoad) then
-                best = j
-                break
+            local same = true
+            for k = i, j do
+                if (cells[k].layer or 0) ~= layer then same = false break end
+            end
+            if same then
+                local keepRoad = SegmentKeepsRoad(cells, i, j, roadAt)
+                if self:LineClear(walkable, cells[i].x, cells[i].y, cells[j].x, cells[j].y, roadAt, keepRoad) then
+                    best = j
+                    break
+                end
             end
         end
         out[#out + 1] = cells[best]
@@ -825,7 +874,9 @@ local function StraightPath(mapID, x1, y1, x2, y2, reason)
 end
 
 local function CacheKey(mapID, x1, y1, x2, y2)
-    return string.format("%s:%.2f:%.2f:%.2f:%.2f", tostring(mapID), x1, y1, x2, y2)
+    local floor = Pathfinder.knownFloor and Pathfinder.knownFloor.layer or "-"
+    local height = Pathfinder.goalHeight or "-"
+    return string.format("%s:%.2f:%.2f:%.2f:%.2f:%s:%s", tostring(mapID), x1, y1, x2, y2, tostring(floor), tostring(height))
 end
 
 local function EstimateYards(mapID, x1, y1, x2, y2)
@@ -964,7 +1015,72 @@ local function PrepareWorldSearch(self, mapID, x1, y1, x2, y2)
     sgx, sgy, startCands = SnapCell(self, st, sgx, sgy)
     ggx, ggy, goalCands = SnapCell(self, st, ggx, ggy)
     if not sgx or not ggx then return nil end
+    -- A cave door can sit under a hill. Snap to a nearby cell that actually
+    -- has the door's height, instead of the ground above it.
+    if self.goalHeight and ZC.Floors then
+        local best, bestD
+        for r = 0, self.SNAP do
+            for dx = -r, r do
+                for dy = -r, r do
+                    if r == 0 or abs(dx) == r or abs(dy) == r then
+                        local nx, ny = ggx + dx, ggy + dy
+                        local k = floor(nx / st.C) * st.ny + floor(ny / st.C)
+                        DecodeCluster(self, st, k)
+                        local info = st.floors[k]
+                        local lc = (nx % st.C) * st.C + (ny % st.C)
+                        local base = CellValue(self, st, nx, ny) ~= 0
+                        local layer = info and ZC.Floors.LayerForHeight(info, lc, base, self.goalHeight)
+                        if layer and (base or layer > 0) then
+                            local d = dx * dx + dy * dy
+                            if not bestD or d < bestD then
+                                best, bestD = { x = nx, y = ny, layer = layer }, d
+                            end
+                        end
+                    end
+                end
+            end
+            if best then break end
+        end
+        if best then
+            ggx, ggy = best.x, best.y
+            goalCands = { { x = ggx, y = ggy } }
+            self.goalLayer = best.layer
+        end
+    end
     local walkable, roadAt, waterAt, stepOpen = BuildWorldAccessors(self, st)
+    local sl, gl, layered = 0, 0, false
+    if ZC.Floors then
+        local function cellInfo(gx, gy)
+            local k = floor(gx / st.C) * st.ny + floor(gy / st.C)
+            DecodeCluster(self, st, k)
+            local lc = (gx % st.C) * st.C + (gy % st.C)
+            return st.floors[k], lc, CellValue(self, st, gx, gy) ~= 0
+        end
+        local sInfo, sLc, sBase = cellInfo(sgx, sgy)
+        local gInfo, gLc, gBase = cellInfo(ggx, ggy)
+        local goalH = self.goalHeight
+        local goalLayer = self.goalLayer or (goalH and ZC.Floors.LayerForHeight(gInfo, gLc, gBase, goalH))
+        if goalLayer then gl = goalLayer end
+        -- Player height from the client is not usable. Use the followed floor
+        -- only when the walk so far has narrowed it to one surface.
+        local known = self.knownFloor
+        if known and known.mapID == mapID and known.layer then
+            sl = known.layer
+        end
+        layered = (sInfo and sInfo.floors or 0) > 0 or (gInfo and gInfo.floors or 0) > 0 or sl > 0 or gl > 0
+        if layered and sl > 0 and not ZC.Floors.Node(sInfo, sLc, sl, st.C) and not (sl == 0 and sBase) then
+            sl = 0
+        end
+    end
+    local function standable(x, y, layer)
+        layer = layer or 0
+        if layer == 0 then return walkable(x, y) end
+        local k = floor(x / st.C) * st.ny + floor(y / st.C)
+        DecodeCluster(self, st, k)
+        local info = st.floors[k]
+        local lc = (x % st.C) * st.C + (y % st.C)
+        return info and ZC.Floors.Node(info, lc, layer, st.C) ~= nil
+    end
     return {
         mapID = mapID,
         x1 = x1, y1 = y1, x2 = x2, y2 = y2,
@@ -974,6 +1090,9 @@ local function PrepareWorldSearch(self, mapID, x1, y1, x2, y2)
         roadAt = roadAt,
         waterAt = waterAt,
         stepOpen = stepOpen,
+        standable = standable,
+        layered = layered,
+        sl = sl, gl = gl,
         sgx = sgx, sgy = sgy, ggx = ggx, ggy = ggy,
         startCands = startCands or {},
         goalCands = goalCands or {},
@@ -1001,12 +1120,15 @@ local function SearchDirectedSnapped(self, prep, sync)
             local goal = goals[gi]
             local cells, cost = SearchGrid({
                 sx = start.x, sy = start.y, gx = goal.x, gy = goal.y,
+                sl = prep.sl, gl = prep.gl,
                 walkable = prep.walkable,
+                standable = prep.standable,
+                layered = prep.layered,
                 roadAt = prep.roadAt,
                 waterAt = prep.waterAt,
                 stepOpen = prep.stepOpen,
                 cellYards = prep.st.cs,
-                maxExpand = self.MAX_EXPAND,
+                maxExpand = prep.layered and 60000 or self.MAX_EXPAND,
                 st = prep.st,
                 pf = self,
             })
@@ -1030,6 +1152,12 @@ end
 local function FinishWorldPath(prep, cells, cost)
     local self = Pathfinder
     local st = prep.st
+    local floorChanges = 0
+    for i = 2, #cells do
+        if (cells[i].layer or 0) ~= (cells[i - 1].layer or 0) then
+            floorChanges = floorChanges + 1
+        end
+    end
     local smooth = self:SmoothCells(cells, prep.walkable, prep.roadAt)
     local points = { { x = prep.x1, y = prep.y1 } }
     for i = 1, #smooth do
@@ -1052,6 +1180,8 @@ local function FinishWorldPath(prep, cells, cost)
         costYards = cost,
         fallback = false,
         continent = prep.continent,
+        floorChanges = floorChanges,
+        cells = cells,
     }
 end
 
@@ -1130,6 +1260,8 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
         return StraightPath(mapID, x1, y1, x2, y2, "nav data is not loaded")
     end
 
+    self.goalHeight = opts.goalHeight or self:StopHeight(mapID, x2, y2)
+    self.goalLayer = nil
     local prep = PrepareWorldSearch(self, mapID, x1, y1, x2, y2)
     if not prep then
         return StraightPath(mapID, x1, y1, x2, y2, "could not place the start or goal on the nav grid")
@@ -1141,14 +1273,19 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
     if not cells then
         cells, cost = SearchGrid({
             sx = prep.sgx, sy = prep.sgy, gx = prep.ggx, gy = prep.ggy,
+            sl = prep.sl, gl = prep.gl,
             walkable = prep.walkable,
+            standable = prep.standable,
+            layered = prep.layered,
             roadAt = prep.roadAt,
             waterAt = prep.waterAt,
             cellYards = prep.st.cs,
-            maxExpand = self.MAX_EXPAND,
+            maxExpand = prep.layered and 60000 or self.MAX_EXPAND,
+            st = prep.st,
+            pf = self,
         })
     end
-    if not cells then
+    if not cells and not (prep.layered and self.goalHeight) then
         local coarse = self.COARSE
         local function cwalk(x, y)
             return prep.walkable(x * coarse, y * coarse)
@@ -1290,10 +1427,97 @@ function Pathfinder:WalkYards(mapID, x1, y1, x2, y2)
     return walk, fallback
 end
 
+function Pathfinder:DescribeCell(mapID, x, y)
+    local continent, wx, wy = MapToWorld(mapID, x, y)
+    if not continent or not wx then return nil end
+    self:SetActiveContinent(continent)
+    local st = ClusterState(self, continent)
+    if not st then return nil end
+    local k, lc, gx, gy = Locate(st, wx, wy)
+    if not k then return nil end
+    DecodeCluster(self, st, k)
+    local info = st.floors[k]
+    local base = (st.val[k] and st.val[k][lc + 1]) or 0
+    local surfaces = ZC.Floors and ZC.Floors.Surfaces(info, lc, base ~= 0) or {}
+    local links = 0
+    if info and info.links then
+        for _ in pairs(info.links) do links = links + 1 end
+    end
+    return {
+        continent = continent, wx = wx, wy = wy, gx = gx, gy = gy,
+        base = base, floors = info and info.floors or 0,
+        surfaces = surfaces, linkNodes = links,
+        height = self:StopHeight(mapID, x, y),
+    }
+end
+
+function Pathfinder:StopHeight(mapID, x, y)
+    if not ZC.Floors or not mapID or not x or not y then return nil end
+    local continent, wx, wy = MapToWorld(mapID, x, y)
+    if not continent or not wx then return nil end
+    local st = ClusterState(self, continent)
+    local k = st and select(1, Locate(st, wx, wy))
+    return ZC.Floors.SpawnHeight(continent, wx, wy, k and (k + 1) or nil)
+end
+
+-- Follow the surfaces the player can still be on. A cell with one surface
+-- settles the floor. When more than one surface remains possible, the floor
+-- stays unknown and routing keeps the ground layer.
+function Pathfinder:FollowFloor(mapID, px, py)
+    if not ZC.Floors or not self:HasNavData() or self.mock then
+        self.knownFloor = nil
+        return nil
+    end
+    local continent, wx, wy = MapToWorld(mapID, px, py)
+    if not continent or not wx then
+        self.knownFloor = nil
+        return nil
+    end
+    self:SetActiveContinent(continent)
+    local st = ClusterState(self, continent)
+    if not st then return nil end
+    local _, _, gx, gy = Locate(st, wx, wy)
+    if not gx then
+        self.knownFloor = nil
+        return nil
+    end
+    local k = floor(gx / st.C) * st.ny + floor(gy / st.C)
+    DecodeCluster(self, st, k)
+    local lc = (gx % st.C) * st.C + (gy % st.C)
+    local info = st.floors[k]
+    local base = CellValue(self, st, gx, gy) ~= 0
+    local surfaces = ZC.Floors.Surfaces(info, lc, base)
+    local prev = self.knownFloor
+    local chosen
+    if #surfaces == 1 then
+        chosen = surfaces[1].layer
+    elseif prev and prev.mapID == mapID and prev.layer then
+        local still = false
+        for i = 1, #surfaces do
+            if surfaces[i].layer == prev.layer then still = true end
+        end
+        -- Keep the last settled floor only while this cell still has that surface
+        -- and the player has not jumped far enough to lose the trail.
+        local dgx, dgy = (prev.gx or gx) - gx, (prev.gy or gy) - gy
+        if still and prev.gx and (dgx * dgx + dgy * dgy) <= 36 then
+            chosen = prev.layer
+        end
+    end
+    if chosen == nil then
+        self.knownFloor = { mapID = mapID, gx = gx, gy = gy }
+        return nil
+    end
+    self.knownFloor = { mapID = mapID, layer = chosen, gx = gx, gy = gy }
+    return chosen
+end
+
 function Pathfinder:RequestActivePath(mapID, px, py, stop)
     if not stop then return nil end
     local tx, ty = stop.routeX or stop.x, stop.routeY or stop.y
     if type(tx) ~= "number" or type(ty) ~= "number" then return nil end
+    self:FollowFloor(mapID, px, py)
+    self.goalHeight = stop.z or self:StopHeight(mapID, tx, ty)
+    self.goalLayer = nil
     self.active = self.active or {}
     local active = self.active
     local sameStop = active.stopID == stop.id and active.tx == tx and active.ty == ty and active.mapID == mapID
@@ -1415,12 +1639,15 @@ local function StartJob(self, spec)
     else
         search = BeginSearch({
             sx = prep.sgx, sy = prep.sgy, gx = prep.ggx, gy = prep.ggy,
+            sl = prep.sl, gl = prep.gl,
             walkable = prep.walkable,
+            standable = prep.standable,
+            layered = prep.layered,
             roadAt = prep.roadAt,
             waterAt = prep.waterAt,
             stepOpen = prep.stepOpen,
             cellYards = prep.st.cs,
-            maxExpand = self.MAX_EXPAND,
+            maxExpand = prep.layered and 60000 or self.MAX_EXPAND,
             st = prep.st,
             pf = self,
         })
@@ -1479,12 +1706,15 @@ local function FinishJob(self, job)
             prep.ggx, prep.ggy = goals[gi].x, goals[gi].y
             local search = BeginSearch({
                 sx = prep.sgx, sy = prep.sgy, gx = prep.ggx, gy = prep.ggy,
+                sl = prep.sl, gl = prep.gl,
                 walkable = prep.walkable,
+                standable = prep.standable,
+                layered = prep.layered,
                 roadAt = prep.roadAt,
                 waterAt = prep.waterAt,
                 stepOpen = prep.stepOpen,
                 cellYards = prep.st.cs,
-                maxExpand = self.MAX_EXPAND,
+                maxExpand = prep.layered and 60000 or self.MAX_EXPAND,
                 st = prep.st,
                 pf = self,
             })
@@ -1498,11 +1728,16 @@ local function FinishJob(self, job)
         job.walkableRetry = true
         local search = BeginSearch({
             sx = prep.sgx, sy = prep.sgy, gx = prep.ggx, gy = prep.ggy,
+            sl = prep.sl, gl = prep.gl,
             walkable = prep.walkable,
+            standable = prep.standable,
+            layered = prep.layered,
             roadAt = prep.roadAt,
             waterAt = prep.waterAt,
             cellYards = prep.st.cs,
-            maxExpand = self.MAX_EXPAND,
+            maxExpand = prep.layered and 60000 or self.MAX_EXPAND,
+            st = prep.st,
+            pf = self,
         })
         if search then
             job.search = search

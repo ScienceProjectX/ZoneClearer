@@ -14,6 +14,8 @@ Release packages include:
 - WoW: Forever walkable terrain nav grids (`Nav/*.lua`)
 - Painted road coverage (`Data/RoadCells.lua`)
 - Baked road-edge ratios (`Data/RoadEdges.lua`)
+- Spawn heights near another surface (`Data/Heights.lua`)
+- Dungeon and raid door positions (`Data/Portals.lua`)
 
 ZoneClearer's pathfinder also adapts Shortest Path Forever's format 4 grid
 layout, road-cost model, and string-pulling approach so World Map and Minimap

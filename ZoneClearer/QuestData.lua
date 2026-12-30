@@ -1226,6 +1226,58 @@ function QuestData:IsDungeonQuest(questID)
     return type(zos) == "number" and self.DUNGEON_AREAS[zos] == true
 end
 
+-- Questie Forever uiMapIDs used by dungeon entity spawns, paired with the
+-- instance map Shortest Path Forever stores for that door.
+QuestData.DUNGEON_UIMAP_INSTANCE = {
+    [310] = 33, [225] = 34, [291] = 36, [279] = 43, [301] = 47, [221] = 48,
+    [230] = 70, [226] = 90, [220] = 109, [300] = 129, [302] = 189, [219] = 209,
+    [253] = 229, [242] = 230, [243] = 230, [248] = 249, [306] = 289, [233] = 309,
+    [317] = 329, [280] = 349, [213] = 389, [232] = 409, [234] = 429, [287] = 469,
+    [247] = 509, [320] = 531, [166] = 533,
+}
+
+local function WorldOnMap(mapID, continent, wx, wy)
+    if not (C_Map and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil, nil end
+    local ok, _, pos = pcall(C_Map.GetMapPosFromWorldPos, continent, CreateVector2D(wx, wy), mapID)
+    if not ok or not pos or not pos.GetXY then return nil, nil end
+    local okXY, x, y = pcall(pos.GetXY, pos)
+    if not okXY or type(x) ~= "number" or type(y) ~= "number" then return nil, nil end
+    if x < 0 or y < 0 or x > 1 or y > 1 then return nil, nil end
+    return x * 100, y * 100
+end
+
+-- A dungeon or raid stop ends at the outside door. There is no walking map inside.
+function QuestData:DungeonEntranceStop(stop, preferMapID)
+    if not stop then return stop end
+    local instance = stop.instanceMap or self.DUNGEON_UIMAP_INSTANCE[stop.mapID]
+    if not instance and stop.questID and (self:IsDungeonQuest(stop.questID) or self:IsRaidQuest(stop.questID)) then
+        instance = self.DUNGEON_UIMAP_INSTANCE[stop.mapID]
+    end
+    local entrance = instance and ZC.Entrances and ZC.Entrances[instance]
+    if not entrance then return stop end
+    local maps = {}
+    if preferMapID then maps[#maps + 1] = preferMapID end
+    for i = 1, #(entrance.zones or {}) do
+        maps[#maps + 1] = entrance.zones[i]
+    end
+    for i = 1, #maps do
+        local mapID = maps[i]
+        local x, y = WorldOnMap(mapID, entrance.map, entrance.x, entrance.y)
+        if x and y then
+            local placed = {}
+            for k, v in pairs(stop) do placed[k] = v end
+            placed.mapID = mapID
+            placed.x, placed.y = x, y
+            placed.routeX, placed.routeY = x, y
+            placed.z = entrance.z
+            placed.entranceStop = true
+            placed.sublabel = "Enter " .. (entrance.name or "the dungeon")
+            return placed
+        end
+    end
+    return stop
+end
+
 local function EliteRank(npcID)
     if not npcID or not _G.NpcDB or not _G.NpcDB.Get then return false end
     local ok, rank = pcall(_G.NpcDB.Get, npcID, "rank")
@@ -2858,6 +2910,19 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
     if opts.includeQuests == false then
         self:StripQuestRouteStops(result)
     end
+
+    local function placeDoors(list)
+        for i = 1, #(list or {}) do
+            local stop = list[i]
+            if stop and stop.questID and (self:IsDungeonQuest(stop.questID) or self:IsRaidQuest(stop.questID)) then
+                list[i] = self:DungeonEntranceStop(stop, targetMapID)
+            elseif stop and self.DUNGEON_UIMAP_INSTANCE[stop.mapID] then
+                list[i] = self:DungeonEntranceStop(stop, targetMapID)
+            end
+        end
+    end
+    placeDoors(result.stops)
+    placeDoors(result.outboundStops)
 
     self:EndSkillScan()
     return result

@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.8
+- Walking routes now follow stairs, lifts, and cave mouths when the map data knows about the extra floors. The arrow and the trail lead you to the lift or the cave entrance instead of pointing through the floor or the hill. If the addon cannot tell which floor you are on, it keeps the earlier route and still says to check above or below you.
+- Dungeon and raid stops lead to the outside door, including doors inside caves such as Wailing Caverns and the Deadmines. The route ends at the door, because there is no walking map inside.
+- Spawn heights from the walking map data put a stop on the floor where that person or object actually stands, when that height is known.
+
 ## v1.15.7
 - Walking trails now stay on the road for long trips such as Crossroads to Ratchet. The route still follows the road after the search finishes, instead of being pulled into a straight line across open ground. If a trail does fall back to a straight line, the diagnostics report says why.
 
