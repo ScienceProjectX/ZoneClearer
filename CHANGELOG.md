@@ -3,39 +3,42 @@
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
 ## v1.12.0
-- Unavailable pickups stay off the route and out of zone quest counts. That includes Collector's Edition and employee-gift quests such as `Your Reward has Arrived!` (Forever 60860), Landro's `A Special Gift` (60870), `Welcome!` voucher quests, and Forever `Legacy Reward:` quests.
-- QuestieDB has no hidden-quest or holiday-active API of its own. ZoneClearer now hides placeholder names, inactive holiday and Children's Week sorts, and Questie hidden quests when Questie is loaded. If Questie reports a holiday is active, those event quests can appear again.
-- Prerequisite checks now treat a completed exclusive alternative as satisfying the missing branch, honor negative prerequisite IDs, and hide a quest while one of its breadcrumbs is already in the log. Required spells and alternate profession ranks are checked when the client can read them.
-- After `GOSSIP_SHOW` or `QUEST_GREETING`, ZoneClearer compares the NPC's live quest IDs with the pickups it expected. A missing offer is suppressed for this character only when the NPC ID, gossip frame, and quest IDs can be read, the quest log is not full, and the quest is an NPC pickup. Temporary suppressions clear on level-up, quest turn-in, or when that NPC later offers the quest. `/zc suppressed` lists them, `/zc unsuppress` clears them, and Restore Skipped clears them too.
+- This update is all about cutting down on wasted trips to pick up quests you can't actually take.
+- Filtered out unavailable Collector's Edition, promotional, and gift quests (like Your Reward has Arrived!, Landro's A Special Gift, Welcome! vouchers, and Legacy Reward quests) so they no longer clutter your route or zone quest counts.
+- Removed quests with placeholder names, along with holiday and Children's Week quests while those events aren't running. If you use Questie, quests it marks as hidden won't show up either, and holiday quests will appear again automatically when Questie says the event is active.
+- Improved how ZoneClearer figures out which quests you're ready to take. If you completed a different version of a required earlier quest, the follow-up will now show up, and a few previously overlooked requirements are now checked. ZoneClearer also checks for required spells and profession skills whenever the game provides that information.
+- If you're already carrying a quest that sends you to another quest giver, ZoneClearer won't also show the quest that NPC will give you, saving you a duplicate stop.
+- When you talk to an NPC, ZoneClearer now checks which quests they're actually offering. If an expected quest isn't available, it temporarily hides that quest for your current character only. It won't hide anything this way if your quest log is full or if it can't tell what the NPC is offering, and it leaves quests that start from items or objects alone.
+- Temporarily hidden quests can come back when you level up, turn in a quest, or find that the NPC is offering them again. Type /zc suppressed to see which quests are hidden, or /zc unsuppress to bring them all back. Restore Skipped brings them back too.
 
 ## v1.11.3
 - Collapsed tracker height now follows the visible progress bars. The frame border stays outside Quests, Books & Secrets, Recipes, Pets, Trainers, and the all-off Filters note for 0 through 5 categories.
 - Collapsed bars sit directly under the title row instead of leaving the expanded header gap, and expanding, category toggles, zone changes, and reload recompute the bar stack and frame height.
 
 ## v1.11.2
-- Recipes and Pets checklist rows now show `[Known]`, `[In Bag]`, or `[In Bank]`. Known wins when you already learned the recipe or companion and still have a spare item. Bag and bank items still count as obtained, so the route does not send you back to farm or buy them.
-- Bank counts for tracked recipe and companion items are cached per character when the bank is open, so `[In Bank]` stays accurate after `/reload` or login until the bank is opened again.
-- `Recipe: Tasty Lion Steak` is the Alliance Costly Menace reward in Southshore (quest 564, item 3736). The recipe item stays 3736; 3735 is Recipe: Hot Lion Chops.
+- Recipes and Pets checklist rows now show [Known], [In Bag], or [In Bank]. Known wins when you already learned the recipe or companion and still have a spare item. Bag and bank items still count as obtained, so the route does not send you back to farm or buy them.
+- Bank counts for tracked recipe and companion items are cached per character when the bank is open, so [In Bank] stays accurate after /reload or login until the bank is opened again.
+- Recipe: Tasty Lion Steak is the Alliance Costly Menace reward in Southshore (quest 564, item 3736). The recipe item stays 3736; 3735 is Recipe: Hot Lion Chops.
 - Alliance Soothing Turtle Bisque (Chef Jessen, quest 555) is listed beside the Horde Tarren Mill quest.
 - Alliance Triage is in Theramore Isle, not Refuge Pointe. Wild Leather and Moonglow Vest skill requirements match the Forever patterns. Plans: Dark Iron Destroyer uses item 17060 and spell 20897.
 - Companion sources were corrected: Sprite Darter Egg ends in the Hinterlands, Worg Pup and Smolderweb Hatchling come from Kibler, Black Tabby drops from Dalaran mages, Green Wing Macaw drops in the Deadmines, Azure Whelpling drops in Winterspring, Wood Frog is sold by Flik at the Darkmoon Faire, and Prairie Wolf Pup is a Mayhoa Skyhoof vendor item. The Hillsbrad Captured Firefly entry was removed.
 
 ## v1.11.1
-- Toggled-off categories no longer stay on the tracker as dimmed `off` bars. The remaining progress bars pack together, and Party Sync, Next Stops, Outbound, and the footer move up with the shorter stack.
+- Toggled-off categories no longer stay on the tracker as dimmed off bars. The remaining progress bars pack together, and Party Sync, Next Stops, Outbound, and the footer move up with the shorter stack.
 - Left-click a visible bar to hide and disable that category. Turn it back on in Filters & Settings. Right-click still solos a category, and right-clicking the soloed bar restores the previous mix.
-- If every category is off, the tracker shows `No categories enabled — open Filters` in place of the bar stack.
+- If every category is off, the tracker shows No categories enabled — open Filters in place of the bar stack.
 
 ## v1.11.0
 - The five tracker progress bars are route filters. Left-click toggles Quests, Books & Secrets, Recipes, Pets, or Trainers in the route. Right-click solos that category, left-click adds another category into the mix, and right-clicking the soloed bar restores the previous mix.
-- Off bars stay visible and readable, with a dimmed fill and an `off` cue, so a category can be turned back on from the tracker.
+- Off bars stay visible and readable, with a dimmed fill and an off cue, so a category can be turned back on from the tracker.
 - Filters & Settings has a top-level Quests toggle. Turning Quests off keeps quest progress on the bar and checklist, and routes the arrow, trail, and Next Stops to the remaining categories.
 - Zone-Unique Recipes and Profession Trainers use a Profession selector: My Professions, All Professions, or one profession from the addon data. Existing My Professions Only checkboxes migrate to the matching selector value.
 
 ## v1.10.0
 - Tracker buttons size to their labels, so Set Zone, Checklist, and the other header buttons keep padding inside the red borders.
-- A progress bar with nothing to collect in the zone, such as `Recipes: None in this zone`, draws empty and muted instead of a full gold bar.
+- A progress bar with nothing to collect in the zone, such as Recipes: None in this zone, draws empty and muted instead of a full gold bar.
 - Orgrimmar trails stay on the Valley of Strength road from the gate toward Thatog. The nearest linked cell beside Thatog can sit in an unreachable canyon pocket; the pathfinder tries the next linked cells, and the live time-sliced search uses that same directed path instead of the coarse cliff shortcut.
-- Zone-unique companions are tracked from vendors, rare drops, and quest rewards. Ownership uses the pet journal, companion list, learned spells, bags, and completed quests when those APIs exist. Filters, the Pets checklist tab, `/zc pets`, and `/zc diag` cover the new stops.
+- Zone-unique companions are tracked from vendors, rare drops, and quest rewards. Ownership uses the pet journal, companion list, learned spells, bags, and completed quests when those APIs exist. Filters, the Pets checklist tab, /zc pets, and /zc diag cover the new stops.
 - Profession trainers and specializations are listed on the Trainers checklist tab, with faction and My Professions Only filters. Trainer routing stays off until Profession Trainers is enabled, and trainers the character has already outgrown stay off the route.
 - Checklist tabs are Quests, Secrets, Recipes, Pets, and Trainers, with Flights and Outbound on a second row so the labels fit.
 
@@ -43,19 +46,19 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 - Zone-unique profession recipes are tracked and routed. Vendor, drop, and quest-reward recipes for Alchemy, Blacksmithing, Cooking, Enchanting, Engineering, First Aid, Leatherworking, and Tailoring appear as recipe stops, with faction, profession, and source filters.
 - Known recipes are detected from learned spells, recipe items in bags or bank, completed reward quests, and an opened profession window. Right-click still skips a stop; the Recipes checklist can mark a recipe known.
 - The tracker is slimmer: filter checkboxes moved into a pop-out Filters panel, progress bars cover quests, books & secrets, and recipes, and Next Stops rows are tagged Quest, Book, Secret, or Recipe (Vendor / Drop / Quest).
-- The Zone Checklist now has Quests, Secrets, and Recipes tabs with live counts, plus the existing Flights and Outbound tabs. `/zc recipes` and `/zc filters` open those views, and `/zc diag` reports recipe counts and filter state.
+- The Zone Checklist now has Quests, Secrets, and Recipes tabs with live counts, plus the existing Flights and Outbound tabs. /zc recipes and /zc filters open those views, and /zc diag reports recipe counts and filter state.
 - Recipe routing reuses the v1.8.1/v1.8.2 time-sliced pathfinder, so adding recipe stops does not run a synchronous A* search on the game thread.
 - Orgrimmar trails stay on the Valley of Strength road. A walkable nav cell with no directed links, such as the cell under Thatog, no longer makes the route fall back to a coarse path that jumps east into the canyon wall. The pathfinder snaps to a linked cell and, if the directed search still fails, retries on the walkable grid before any coarse fallback.
 
 ## v1.8.2
 - World Map and Minimap breadcrumb trails draw again. Each pip is a circular bright-red texture with a dark outline, instead of a 0.1px line the client culled as invisible.
 - The World Map trail frame sits above map tiles and pins, and changing maps while the World Map is open refreshes or hides the trail immediately. The Minimap trail sits above minimap terrain.
-- Auto-zone routing still draws a trail when `targetMapID` is unset, using the stop map, current zone, or player map. A finishing A* search refreshes the trail, and `/zc diag` reports trail state, path point count, and visible dot counts.
+- Auto-zone routing still draws a trail when targetMapID is unset, using the stop map, current zone, or player map. A finishing A* search refreshes the trail, and /zc diag reports trail state, path point count, and visible dot counts.
 - v1.8.1 frame-budget work is unchanged: A* stays time-sliced, World Map trails skip work while the map is hidden, and Minimap trails skip redraws when position, facing, and zoom have not changed.
 
 ## v1.8.1
 - Walking, routing, and the arrow no longer hitch the game. A* is sliced to about 1.8 ms per frame, the previous path stays on screen while a new one computes, and walking along the current polyline only trims the trail instead of re-running A*.
-- The arrow distance, including with `/zc trail` off, reads the active path instead of starting a new Barrens-length search every 50 ms.
+- The arrow distance, including with /zc trail off, reads the active path instead of starting a new Barrens-length search every 50 ms.
 - Route refreshes return immediately from cached walking costs or straight-line estimates. Missing pairwise costs fill in across later frames, then 2-opt and relocation run again only when the order actually improves.
 - World Map trails do no work while the map is hidden. Minimap trails reuse pooled textures and skip redraws when position, facing, and zoom have not changed. Decoded nav clusters stay limited to the active continent.
 
@@ -63,25 +66,25 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 - Walking routes now follow real terrain. ZoneClearer uses Shortest Path Forever's WoW: Forever nav grids and road data to path around mountains, cliffs, rivers, and walls, prefer roads, and cache pairwise stop costs so route refreshes stay snappy.
 - Thank you to **cjber** and [Shortest Path Forever](https://github.com/cjber/shortest-path-forever) for the walkable terrain nav grids, road network data, and pathfinding foundation this release builds on. Thank you also to [QuestieDB](https://github.com/Questie/QuestieDB) for the quest database ZoneClearer depends on.
 - The route solver now combines nearest-neighbor construction with 2-opt and single-stop relocation, keeps pickup → objective → turn-in order, uses intra-zone flights when they beat walking, and enters multi-spawn objectives at the cheapest walkable spawn.
-- World Map and Minimap dotted breadcrumb trails follow the smoothed walking path to the current stop. Toggle them with the Map Trail checkbox or `/zc trail`. Trails hide in instances, with no active stop, and while you are already in the objective area.
+- World Map and Minimap dotted breadcrumb trails follow the smoothed walking path to the current stop. Toggle them with the Map Trail checkbox or /zc trail. Trails hide in instances, with no active stop, and while you are already in the objective area.
 - The arrow and flight-hint distances show walking yards when a nav path is available, and fall back to straight-line yards when nav data is missing.
 - Release zips fetch and bundle Shortest Path Forever nav/road data at package time. Local git checkouts stay small and still load, using straight-line fallback until those files are present.
-- ZoneClearer is now GPL-3.0-or-later. `/zc help` lists commands and credits Shortest Path Forever.
+- ZoneClearer is now GPL-3.0-or-later. /zc help lists commands and credits Shortest Path Forever.
 
 ## v1.7.24
-- Looting a Library Book no longer marks it completed while it is still in your bags. Carried books stay marked `(in bags)`, add an outbound turn-in stop to Garion Wendell in Stormwind City or Owen Thadd in Undercity, and route directly to the Librarian as a local stop once you enter your capital.
-- Stormwind City and Undercity no longer list the faction Librarian as an uncompletable `0/1` secret or play nearby-secret chimes when you are not carrying any books.
-- Dungeon Library Books inside Blackrock Depths and Stratholme now follow the `Dungeon/Raid/PvP` checkbox instead of appearing on open-world Burning Steppes and Eastern Plaguelands routes.
-- Multi-objective quests with overlapping target names—such as `Night Web Spider` alongside `Young Night Web Spider`, or `Gordunni Ogre` alongside `Gordunni Ogre Mage`—no longer drop the shorter-named objective stop when the longer-named objective finishes first.
+- Looting a Library Book no longer marks it completed while it is still in your bags. Carried books stay marked (in bags), add an outbound turn-in stop to Garion Wendell in Stormwind City or Owen Thadd in Undercity, and route directly to the Librarian as a local stop once you enter your capital.
+- Stormwind City and Undercity no longer list the faction Librarian as an uncompletable 0/1 secret or play nearby-secret chimes when you are not carrying any books.
+- Dungeon Library Books inside Blackrock Depths and Stratholme now follow the Dungeon/Raid/PvP checkbox instead of appearing on open-world Burning Steppes and Eastern Plaguelands routes.
+- Multi-objective quests with overlapping target names—such as Night Web Spider alongside Young Night Web Spider, or Gordunni Ogre alongside Gordunni Ogre Mage—no longer drop the shorter-named objective stop when the longer-named objective finishes first.
 - Multi-NPC kill-credit objectives now include all credit spawns in the objective drop area, so standing inside a wide kill-credit area switches the arrow to the green in-area orb.
 - Route 2-opt refinement now considers swapping the final stop of an open tour (including 2-stop routes), and the top-stop anti-flicker hold releases if keeping an old stop would add more than 140 yards to the total route.
-- `Zone Cleared!` next-zone suggestions now filter candidate quests by faction, race, class, learned professions, repeatability, and the `Dungeon/Raid/PvP` toggle, and Darkspear Islands is flagged as a battleground.
-- Left-clicking an `Outbound / Leaving Zone` row now pins the arrow to that outbound stop even while local stops remain, marks the pinned outbound row with `[PIN]`, and unpins when clicked again.
-- Right-clicking the arrow or tracker no longer skips `Your corpse` or a party leader's synthesized stop.
-- `/zc flights` now switches an already-open Zone Checklist to the `Flight Points` tab instead of closing the window.
-- The Zone Checklist now highlights the active tab, shows full quest/book details and notes on row hover tooltips, and closes (along with the Zone Picker) when pressing `Esc`.
-- Party Sync no longer matches two-word WoW: Forever character names that only share a first word (such as `Sir Reginald` and `Sir Gawain`), computes yard distances on leader-adjusted and leader-synthesized follower stops, and handles low-ID `QUEST_ACCEPTED` events cleanly across Classic and `C_QuestLog` clients.
-- Profession checks read `C_SkillInfo` without expanding skill headers unless a collapsed header hides the skill (re-collapsing any header opened), stationary 1-second route scans and clean bag/timer/share scans are skipped until needed, and unintended global variable leaks (`UI_LAYOUT`, `ScheduleRefresh`, `UI_INFO_MESSAGE_ARG2`, `_`) have been removed.
+- Zone Cleared! next-zone suggestions now filter candidate quests by faction, race, class, learned professions, repeatability, and the Dungeon/Raid/PvP toggle, and Darkspear Islands is flagged as a battleground.
+- Left-clicking an Outbound / Leaving Zone row now pins the arrow to that outbound stop even while local stops remain, marks the pinned outbound row with [PIN], and unpins when clicked again.
+- Right-clicking the arrow or tracker no longer skips Your corpse or a party leader's synthesized stop.
+- /zc flights now switches an already-open Zone Checklist to the Flight Points tab instead of closing the window.
+- The Zone Checklist now highlights the active tab, shows full quest/book details and notes on row hover tooltips, and closes (along with the Zone Picker) when pressing Esc.
+- Party Sync no longer matches two-word WoW: Forever character names that only share a first word (such as Sir Reginald and Sir Gawain), computes yard distances on leader-adjusted and leader-synthesized follower stops, and handles low-ID QUEST_ACCEPTED events cleanly across Classic and C_QuestLog clients.
+- Profession checks read C_SkillInfo without expanding skill headers unless a collapsed header hides the skill (re-collapsing any header opened), stationary 1-second route scans and clean bag/timer/share scans are skipped until needed, and unintended global variable leaks (UI_LAYOUT, ScheduleRefresh, UI_INFO_MESSAGE_ARG2, _) have been removed.
 
 ## v1.7.23
 - If a quest is ready for turn-in, the route no longer sends you back to a completed objective of that quest. After The Longwalkers escort is done, the arrow no longer points at the camp outside Palemane Rock.
@@ -116,7 +119,7 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 
 ## v1.7.18
 - After you and a synced party member both turn in a quest, the route drops that quest.
-- A catch-up stop for a party member who still has the quest uses that member's objective progress. A finished collect, such as `1/1`, points at the turn-in. An unfinished collect still points at the collection spot so the party can clear that step together.
+- A catch-up stop for a party member who still has the quest uses that member's objective progress. A finished collect, such as 1/1, points at the turn-in. An unfinished collect still points at the collection spot so the party can clear that step together.
 - Party state sends the latest snapshot and replaces older queued state, so a loot or turn-in reaches the other player promptly. The send queue no longer piles up stale progress snapshots.
 - Objective counts from a party member update the Party Progress panel as soon as those counts arrive.
 
@@ -141,21 +144,21 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 - The objective frame uses the same border and background as the arrow box, and it stays hidden when only one objective is unfinished.
 
 ## v1.7.13
-- A quest objective that shows full progress, such as `7/7`, now counts as finished even if the client leaves the finished flag unset. The quest can then become ready to turn in.
+- A quest objective that shows full progress, such as 7/7, now counts as finished even if the client leaves the finished flag unset. The quest can then become ready to turn in.
 - The route chooses the first stop of the lowest-yard route it finds, instead of letting a nearby turn-in or pickup discount start a longer tour.
 - From the Barrens position in the report, about 49.0, 81.0, finishing the keep objectives before turning in Field to Clear is the shorter overall route. The turn-in at Sulhasa is about 88 yards away, and the Bael Modan objectives are about 77 yards away.
 - The anti-flicker hold on the current top stop is unchanged.
 
 ## v1.7.12
-- When the quest the arrow is heading to has more than one unfinished objective, the arrow box grows downward and lists each unfinished objective on its own line, with progress such as `4/7` when it is known.
+- When the quest the arrow is heading to has more than one unfinished objective, the arrow box grows downward and lists each unfinished objective on its own line, with progress such as 4/7 when it is known.
 - Finished objectives are left out. If only one objective is unfinished, the arrow box keeps its current single-objective label.
 - The arrow still points at the same stop it chooses now. This is a label change only.
 
 ## v1.7.11
 - The Party Progress box shows the quest the tracking arrow is currently heading to, and lists every synced party member with a clear status for that step.
-- A member who has not picked the quest up and has not completed it shows Needs quest. Active progress uses a fraction such as `3/8 collected` when counts are known, or in progress when counts are unknown. A finished member shows Complete.
+- A member who has not picked the quest up and has not completed it shows Needs quest. Active progress uses a fraction such as 3/8 collected when counts are known, or in progress when counts are unknown. A finished member shows Complete.
 - The box stays visible even when every member has the same status, and even when only one member has accepted the quest. It hides only when party sync rules fail or the arrow is not on a quest.
-- If objective counts are delayed or dropped by send throttling, the panel still shows each member's status without the fraction. State packets, including `2|Q` counts, retry longer before they are dropped.
+- If objective counts are delayed or dropped by send throttling, the panel still shows each member's status without the fraction. State packets, including 2|Q counts, retry longer before they are dropped.
 
 ## v1.7.10
 - The tracking arrow keeps the current top stop while you move, instead of switching back and forth between two nearby stops such as Field to Clear and the Cozy Sleeping Bag in The Barrens.
@@ -169,9 +172,9 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 ## v1.7.9
 - When you are in a party and Sync Group is on, a Party Progress box appears directly under the tracker.
 - The box lists you and each synced party member, grouped by quest, with one line per member.
-- Members who have finished a quest show Complete. Members still on it show a fraction such as `3/8 collected`.
+- Members who have finished a quest show Complete. Members still on it show a fraction such as 3/8 collected.
 - Quests appear when at least two members have the quest active or completed and their progress differs.
-- Party state messages now include objective counts for active quests (`2|Q|seq|questID|index:fulfilled:required`). Older peers that do not send counts still show Complete or in progress, without a fraction.
+- Party state messages now include objective counts for active quests (2|Q|seq|questID|index:fulfilled:required). Older peers that do not send counts still show Complete or in progress, without a fraction.
 - The box moves with the tracker, hides when the tracker is collapsed or closed, and stays hidden while solo, while Sync Group is off, and in a raid.
 
 ## v1.7.8
@@ -249,22 +252,22 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 
 ## v1.6.4
 
-- The in-area indicator is now a slowly pulsing green orb. The previous ring used textures that are not present in WoW Forever 1.60.1, so the arrow box showed up blank. It now uses the built-in `Interface\COMMON\Indicator-Green` orb with a soft additive halo that breathes gently.
+- The in-area indicator is now a slowly pulsing green orb. The previous ring used textures that are not present in WoW Forever 1.60.1, so the arrow box showed up blank. It now uses the built-in Interface\COMMON\Indicator-Green orb with a soft additive halo that breathes gently.
 
 ## v1.6.3
 
 - Fixed the Zone Checklist's Outbound tab extending past the right edge of the frame by widening the checklist window.
-- Bag detection for books and secrets now also checks bag item IDs (`GetContainerItemID`), supports `C_Item.GetItemCount`, ignores punctuation and singular/plural "Secret(s)" differences in item names, and rescans bags when the checklist is drawn.
+- Bag detection for books and secrets now also checks bag item IDs (GetContainerItemID), supports C_Item.GetItemCount, ignores punctuation and singular/plural "Secret(s)" differences in item names, and rescans bags when the checklist is drawn.
 
 ## v1.6.2
 
-- Right-clicking a Library Book or Secret in Next Stops (or on the arrow) now skips it instead of marking it found, so it appears in `Restore Skipped (N)` and comes back when skipped stops are restored. Marking a book or secret found stays available in the Checklist.
+- Right-clicking a Library Book or Secret in Next Stops (or on the arrow) now skips it instead of marking it found, so it appears in Restore Skipped (N) and comes back when skipped stops are restored. Marking a book or secret found stays available in the Checklist.
 - A book or secret that was right-clicked before this version was saved as found; unmark it with the Checklist's Found button if it should come back.
 
 ## v1.6.1
 
 - Library books and secrets that are in your bags now count as collected, so the route no longer sends you back to their spawn point. Bags are checked by item name and by item ID.
-- Bag changes (`BAG_UPDATE_DELAYED`) refresh the route.
+- Bag changes (BAG_UPDATE_DELAYED) refresh the route.
 
 ## v1.6.0
 
@@ -274,10 +277,10 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 
 ## v1.5.0
 
-- Left-click a Next Stops row to focus the arrow on that stop; click it again to unpin. The focused row shows a `[PIN]` tag.
+- Left-click a Next Stops row to focus the arrow on that stop; click it again to unpin. The focused row shows a [PIN] tag.
 - Nearby notice and soft chime when you come within 60 yards of an uncollected book or secret, with a 5-minute cooldown per entry.
 - When a zone is cleared, a "Zone Cleared!" banner suggests up to 4 next zones for your level. Click one to switch.
-- A `-` / `+` button on the title bar collapses the tracker to its title and progress bars. The state is saved per character.
+- A - / + button on the title bar collapses the tracker to its title and progress bars. The state is saved per character.
 
 ## v1.4.3
 
@@ -296,7 +299,7 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 ## v1.4.0
 
 - Added a classic draggable minimap button. Left-click toggles the tracker, right-click toggles the zone checklist, Shift-click toggles the compass arrow, and dragging moves it around the minimap.
-- `/zc minimap` hides or shows the button.
+- /zc minimap hides or shows the button.
 
 ## v1.3.1
 
@@ -305,7 +308,7 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 ## v1.3.0
 
 - Fixed a malformed string pattern error in the party leader's target broadcast.
-- Added party quest sharing: a `Share (N)` button on the Party Sync row, `/zc share`, and automatic sharing when you pick up a pushable quest a synced party member is missing.
+- Added party quest sharing: a Share (N) button on the Party Sync row, /zc share, and automatic sharing when you pick up a pushable quest a synced party member is missing.
 
 ## v1.2.5
 
@@ -322,11 +325,11 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 
 - Fixed the Outbound / Leaving Zone section clipping into the footer.
 - Fixed a startup error caused by a call to a renamed sync function.
-- Diagnostics escape `|` so packet tags display literally.
+- Diagnostics escape | so packet tags display literally.
 
 ## v1.2.2
 
-- Fixed party sync never linking: WoW: Forever reports two-word character names in addon messages, while `UnitName` returns only the first word. The addon treated its own messages as a partner's and dropped the real partner from the roster.
+- Fixed party sync never linking: WoW: Forever reports two-word character names in addon messages, while UnitName returns only the first word. The addon treated its own messages as a partner's and dropped the real partner from the roster.
 - Self and party checks now use the player GUID when available, then the full name, then the first word.
 - Throttled sends are retried instead of dropped, outgoing messages are paced, and ping replies are rate-limited.
 
@@ -341,7 +344,7 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 
 - Shortened the Flight Points label so it no longer runs past the right border.
 - Added opt-in **Sync Group** (off by default, per character) to share zone progress with party members.
-- Added the `/zc bug` diagnostics popup.
+- Added the /zc bug diagnostics popup.
 
 ## v1.1.0
 
