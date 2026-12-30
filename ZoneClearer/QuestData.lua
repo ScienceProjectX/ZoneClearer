@@ -2645,6 +2645,32 @@ local function BankCount(itemID)
     return 0
 end
 
+-- Forever's item table leaves startQuest empty. Quest starters live on startedBy[3].
+function QuestData:QuestStartedByItem(itemID)
+    itemID = tonumber(itemID)
+    if not itemID or not self:IsQuestieDBReady() then return nil end
+    if _G.ItemDB and _G.ItemDB.Get then
+        local startQuest = tonumber(_G.ItemDB.Get(itemID, "startQuest"))
+        if startQuest and startQuest > 0 then return startQuest end
+    end
+    if not self._itemStartQuest then
+        local map = {}
+        local ids = _G.QuestDB.GetAllIds and _G.QuestDB.GetAllIds() or {}
+        for i = 1, #ids do
+            local qid = ids[i]
+            local startedBy = _G.QuestDB.Get(qid, "startedBy")
+            if type(startedBy) == "table" and type(startedBy[3]) == "table" then
+                for j = 1, #startedBy[3] do
+                    local sid = tonumber(startedBy[3][j])
+                    if sid and not map[sid] then map[sid] = qid end
+                end
+            end
+        end
+        self._itemStartQuest = map
+    end
+    return self._itemStartQuest[itemID]
+end
+
 function QuestData:QuestMattersToZone(questID, targetMapID, candidateSet)
     if candidateSet and candidateSet[questID] then return true end
     if not targetMapID then return false end
@@ -2695,20 +2721,32 @@ function QuestData:CollectQuestBankItems(activeLog, targetMapID, candidateSet, c
         end
     end
 
-    local function AddNeeded(questID, qName, itemID, needQty, collect)
+    local bankLeft, bagLeft = {}, {}
+    local function RemainingBank(itemID)
+        if bankLeft[itemID] == nil then bankLeft[itemID] = BankCount(itemID) end
+        return bankLeft[itemID]
+    end
+    local function RemainingBags(itemID)
+        if bagLeft[itemID] == nil then bagLeft[itemID] = BagCount(itemID) end
+        return bagLeft[itemID]
+    end
+
+    local function AddNeeded(questID, qName, itemID, stillNeed, collect)
         itemID = tonumber(itemID)
         if not itemID then return end
-        local bankQty = BankCount(itemID)
+        stillNeed = tonumber(stillNeed) or 1
+        if stillNeed < 1 then return end
+        local bankQty = RemainingBank(itemID)
         if bankQty <= 0 then return end
-        local bags = BagCount(itemID)
-        needQty = tonumber(needQty) or 1
-        local stillNeed = needQty
         if not collect then
-            if bags >= needQty then return end
-            stillNeed = needQty - bags
-            if stillNeed < 1 then stillNeed = 1 end
-        elseif bags >= needQty then
-            return
+            local bags = RemainingBags(itemID)
+            if bags >= stillNeed then
+                bagLeft[itemID] = bags - stillNeed
+                return
+            end
+            stillNeed = stillNeed - bags
+            bagLeft[itemID] = 0
+            if stillNeed < 1 then return end
         end
         local name = ItemDisplayName(itemID) or "Quest item"
         local localZone = self:QuestMattersToZone(questID, targetMapID, candidateSet)
@@ -2732,10 +2770,16 @@ function QuestData:CollectQuestBankItems(activeLog, targetMapID, candidateSet, c
             line = line,
         }
         Note(questID, itemID, finishes and "This item is in the bank" or line)
+        bankLeft[itemID] = math.max(0, bankQty - stillNeed)
     end
 
-    for qid, qInfo in pairs(activeLog) do
-        if not qInfo.isComplete and not self:IsQuestCompleted(qid) then
+    local questIDs = {}
+    for qid in pairs(activeLog) do questIDs[#questIDs + 1] = qid end
+    table.sort(questIDs, function(a, b) return (tonumber(a) or 0) < (tonumber(b) or 0) end)
+    for qi = 1, #questIDs do
+        local qid = questIDs[qi]
+        local qInfo = activeLog[qid]
+        if qInfo and not qInfo.isComplete and not self:IsQuestCompleted(qid) then
             local qName = (_G.QuestDB.Get and _G.QuestDB.Get(qid, "name")) or qInfo.title or ("Quest #" .. tostring(qid))
             local seen = {}
             local obj = _G.QuestDB.Get(qid, "objectives")
@@ -2747,12 +2791,30 @@ function QuestData:CollectQuestBankItems(activeLog, targetMapID, candidateSet, c
                     local itemName = ItemDisplayName(itemID) or label
                     local logObj = self:FindLogItemObjective(qInfo, itemID, itemName)
                     if not (logObj and logObj.finished) then
-                        local required = logObj and tonumber(logObj.numRequired) or 1
-                        local fulfilled = logObj and tonumber(logObj.numFulfilled) or 0
-                        local still = required - (fulfilled or 0)
-                        if still < 1 then still = required end
-                        -- Log progress already counts bags. Bags covering the remainder means no bank trip.
-                        if BagCount(itemID) < still then
+                        local required = (logObj and tonumber(logObj.numRequired)) or 1
+                        local fulfilled = logObj and tonumber(logObj.numFulfilled)
+                        local still
+                        if fulfilled ~= nil and logObj.numRequired ~= nil then
+                            -- Log progress already counts bags. A full count is done even if the flag lags.
+                            if fulfilled >= required then
+                                still = 0
+                            else
+                                still = required - fulfilled
+                                -- If the log has not caught up and bags already cover the full need, skip.
+                                if BagCount(itemID) >= required then still = 0 end
+                            end
+                        else
+                            -- No usable log counts: compare bags with the full required amount.
+                            local bags = RemainingBags(itemID)
+                            if bags >= required then
+                                bagLeft[itemID] = bags - required
+                                still = 0
+                            else
+                                still = required - bags
+                                bagLeft[itemID] = 0
+                            end
+                        end
+                        if still > 0 then
                             AddNeeded(qid, qName, itemID, still, true)
                             seen[itemID] = true
                         end
@@ -2793,10 +2855,7 @@ function QuestData:CollectQuestBankItems(activeLog, targetMapID, candidateSet, c
         local itemID = tonumber(key)
         if itemID and not seenStarter[itemID] and (tonumber(count) or 0) > 0 then
             seenStarter[itemID] = true
-            local startQuest = _G.ItemDB.Get and tonumber(_G.ItemDB.Get(itemID, "startQuest"))
-            if (not startQuest or startQuest == 0) then
-                -- Questie also lists the item on the quest starter table.
-            end
+            local startQuest = self:QuestStartedByItem(itemID)
             if startQuest and startQuest > 0 and not activeLog[startQuest] and not self:IsQuestCompleted(startQuest) then
                 local qName = _G.QuestDB.Get(startQuest, "name") or ("Quest #" .. tostring(startQuest))
                 local reqLevel = tonumber(_G.QuestDB.Get(startQuest, "requiredLevel")) or 0

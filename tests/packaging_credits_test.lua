@@ -37,7 +37,7 @@ ok(readme:find("https://github.com/Questie/QuestieDB", 1, true), "README links Q
 ok(readme:find("https://github.com/cmangos/classic-db", 1, true), "README links CMaNGOS classic-db")
 
 local toc = read("ZoneClearer/ZoneClearer.toc")
-ok(toc:find("## Version: 1.15.14", 1, true), "TOC version is 1.15.14")
+ok(toc:find("## Version: 1.15.15", 1, true), "TOC version is 1.15.15")
 ok(toc:find("Exits.lua", 1, true), "TOC loads Exits.lua")
 ok(toc:find("Polish.lua", 1, true), "TOC loads Polish.lua")
 ok(toc:find("SavedVariables: ZoneClearerAccount", 1, true), "TOC saves account-wide progress")
