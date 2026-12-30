@@ -27,17 +27,24 @@ function Polish:RestoreFrame(frame, key)
     if not frame or type(p) ~= "table" then return end
     frame:ClearAllPoints()
     frame:SetPoint(p.point or "CENTER", UIParent, p.relPoint or "CENTER", p.x or 0, p.y or 0)
-    if p.w and p.h and frame.SetSize then frame:SetSize(p.w, p.h) end
+    if p.w and p.h and frame.SetSize then
+        local w, h = p.w, p.h
+        if frame._zcMinW and w < frame._zcMinW then w = frame._zcMinW end
+        if frame._zcMinH and h < frame._zcMinH then h = frame._zcMinH end
+        frame:SetSize(w, h)
+    end
 end
 
 function Polish:MakeResizable(frame, key, minW, minH)
     if not frame or not frame.SetResizable then return end
     frame:SetResizable(true)
+    frame._zcMinW = minW or 280
+    frame._zcMinH = minH or 180
     if frame.SetResizeBounds then
-        frame:SetResizeBounds(minW or 280, minH or 180, 900, 800)
+        frame:SetResizeBounds(frame._zcMinW, frame._zcMinH, 900, 800)
     elseif frame.SetMinResize then
-        frame:SetMinResize(minW or 280, minH or 180)
-        frame:SetMaxResize(900, 800)
+        frame:SetMinResize(frame._zcMinW, frame._zcMinH)
+        if frame.SetMaxResize then frame:SetMaxResize(900, 800) end
     end
     local grip = CreateFrame("Button", nil, frame)
     grip:SetSize(16, 16)
@@ -370,7 +377,7 @@ function Polish:ApplyChrome()
     local UI = ZC.UI
     if not UI then return end
     if UI.tracker then
-        self:MakeResizable(UI.tracker, "trackerPos", 300, 220)
+        self:MakeResizable(UI.tracker, "trackerPos", 340, 240)
         self:RestoreFrame(UI.tracker, "trackerPos")
         self:AddHelpButton(UI.tracker, UI.collapseBtn)
         local buttons = {
@@ -390,17 +397,17 @@ function Polish:ApplyChrome()
         end
     end
     if UI.checklist then
-        self:MakeResizable(UI.checklist, "checklistPos", 420, 280)
+        self:MakeResizable(UI.checklist, "checklistPos", 520, 280)
         self:RestoreFrame(UI.checklist, "checklistPos")
         self:AddHelpButton(UI.checklist)
     end
     if UI.overview then
-        self:MakeResizable(UI.overview, "overviewPos", 320, 240)
+        self:MakeResizable(UI.overview, "overviewPos", 300, 240)
         self:RestoreFrame(UI.overview, "overviewPos")
         self:AddHelpButton(UI.overview)
     end
     if UI.filtersFrame then
-        self:MakeResizable(UI.filtersFrame, "filtersPos", 280, 240)
+        self:MakeResizable(UI.filtersFrame, "filtersPos", 260, 420)
         self:RestoreFrame(UI.filtersFrame, "filtersPos")
         self:AddHelpButton(UI.filtersFrame)
     end

@@ -32,6 +32,33 @@ local function RegisterSpecialFrame(name)
     table.insert(UISpecialFrames, name)
 end
 
+local function Ellipsize(fs)
+    if not fs or not fs.GetText or not fs.SetText or not fs.GetStringWidth or not fs.GetWidth then return end
+    local text = fs:GetText()
+    if type(text) ~= "string" or text == "" then return end
+    local maxW = fs:GetWidth()
+    if type(maxW) ~= "number" or maxW <= 8 then return end
+    if fs.fullText == nil or fs:GetText() ~= fs.shownText then
+        fs.fullText = text
+    end
+    text = fs.fullText
+    fs:SetText(text)
+    if fs:GetStringWidth() <= maxW then
+        fs.shownText = text
+        return
+    end
+    local cut = text
+    while #cut > 1 and fs:GetStringWidth() > maxW do
+        cut = cut:sub(1, #cut - 1)
+        fs:SetText(cut .. "...")
+    end
+    fs.shownText = fs:GetText()
+end
+
+function UI:Ellipsize(fs)
+    Ellipsize(fs)
+end
+
 local function CreateClassicStatusBar(parent, width, height, r, g, b)
     local holder = CreateFrame("Button", nil, parent, "BackdropTemplate")
     holder:SetSize(width, height)
@@ -196,6 +223,7 @@ function UI:LayoutCategoryBars()
                 else
                     holder:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -UI_LAYOUT.BAR_GAP)
                 end
+                holder:SetPoint("RIGHT", self.tracker, "RIGHT", -UI_LAYOUT.MARGIN, 0)
                 holder:Show()
                 prev = holder
                 last = holder
@@ -402,22 +430,27 @@ function UI:CreateTracker()
     -- Progress bars (Quests + Books & Secrets + Recipes + Pets + Trainers)
     self.questBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.22, 0.65, 0.26)
     self.questBar.holder:SetPoint("TOPLEFT", zoneBtn, "BOTTOMLEFT", 0, -6)
+    self.questBar.holder:SetPoint("RIGHT", f, "RIGHT", -UI_LAYOUT.MARGIN, 0)
     self:BindCategoryBar(self.questBar, "quests", "Quests")
 
     self.secretBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.26, 0.50, 0.85)
     self.secretBar.holder:SetPoint("TOPLEFT", self.questBar.holder, "BOTTOMLEFT", 0, -3)
+    self.secretBar.holder:SetPoint("RIGHT", f, "RIGHT", -UI_LAYOUT.MARGIN, 0)
     self:BindCategoryBar(self.secretBar, "secrets", "Books & Secrets")
 
     self.recipeBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.78, 0.58, 0.18)
     self.recipeBar.holder:SetPoint("TOPLEFT", self.secretBar.holder, "BOTTOMLEFT", 0, -3)
+    self.recipeBar.holder:SetPoint("RIGHT", f, "RIGHT", -UI_LAYOUT.MARGIN, 0)
     self:BindCategoryBar(self.recipeBar, "recipes", "Recipes")
 
     self.petBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.42, 0.72, 0.38)
     self.petBar.holder:SetPoint("TOPLEFT", self.recipeBar.holder, "BOTTOMLEFT", 0, -3)
+    self.petBar.holder:SetPoint("RIGHT", f, "RIGHT", -UI_LAYOUT.MARGIN, 0)
     self:BindCategoryBar(self.petBar, "pets", "Pets")
 
     self.trainerBar = CreateClassicStatusBar(f, UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16, 0.62, 0.52, 0.86)
     self.trainerBar.holder:SetPoint("TOPLEFT", self.petBar.holder, "BOTTOMLEFT", 0, -3)
+    self.trainerBar.holder:SetPoint("RIGHT", f, "RIGHT", -UI_LAYOUT.MARGIN, 0)
     self:BindCategoryBar(self.trainerBar, "trainers", "Trainers")
 
     local noCategoriesNote = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -478,6 +511,10 @@ function UI:CreateTracker()
 
     local routeHeader = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     routeHeader:SetPoint("TOPLEFT", div1, "BOTTOMLEFT", 0, -5)
+    routeHeader:SetPoint("RIGHT", f, "RIGHT", -UI_LAYOUT.MARGIN, 0)
+    routeHeader:SetJustifyH("LEFT")
+    routeHeader:SetWordWrap(false)
+    if routeHeader.SetMaxLines then routeHeader:SetMaxLines(1) end
     routeHeader:SetText("Next Stops (L-Click: Focus | R-Click: Skip/Done)")
     self.routeHeader = routeHeader
 
@@ -485,12 +522,13 @@ function UI:CreateTracker()
     self.stopRows = {}
     for i = 1, MAX_VISIBLE_STOPS do
         local row = CreateFrame("Button", nil, f)
-        row:SetSize(UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 22)
+        row:SetHeight(22)
         if i == 1 then
             row:SetPoint("TOPLEFT", routeHeader, "BOTTOMLEFT", 0, -4)
         else
             row:SetPoint("TOPLEFT", self.stopRows[i - 1], "BOTTOMLEFT", 0, -2)
         end
+        row:SetPoint("RIGHT", f, "RIGHT", -UI_LAYOUT.MARGIN, 0)
         row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
         local skipBtn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
@@ -527,6 +565,7 @@ function UI:CreateTracker()
         text:SetPoint("RIGHT", skipBtn, "LEFT", -4, 0)
         text:SetJustifyH("LEFT")
         text:SetWordWrap(false)
+        if text.SetMaxLines then text:SetMaxLines(1) end
         row.text = text
 
         row:SetScript("OnClick", function(selfRow, button)
@@ -612,12 +651,13 @@ function UI:CreateTracker()
     self.outboundRows = {}
     for i = 1, MAX_OUTBOUND_ROWS do
         local row = CreateFrame("Button", nil, f)
-        row:SetSize(UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 18)
+        row:SetHeight(18)
         if i == 1 then
             row:SetPoint("TOPLEFT", obHeader, "BOTTOMLEFT", 0, -3)
         else
             row:SetPoint("TOPLEFT", self.outboundRows[i - 1], "BOTTOMLEFT", 0, -1)
         end
+        row:SetPoint("RIGHT", f, "RIGHT", -UI_LAYOUT.MARGIN, 0)
 
         local hl = row:CreateTexture(nil, "HIGHLIGHT")
         hl:SetAllPoints(row)
@@ -671,16 +711,18 @@ function UI:CreateTracker()
 
     -- v1.5.0 Zone Cleared banner with next-zone suggestions (shown in the stops area)
     local cleared = CreateFrame("Frame", nil, f)
-    cleared:SetSize(UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 24 + 4 * 20)
+    cleared:SetHeight(24 + 4 * 20)
     cleared:SetPoint("TOPLEFT", self.routeHeader, "BOTTOMLEFT", 0, -4)
+    cleared:SetPoint("RIGHT", f, "RIGHT", -UI_LAYOUT.MARGIN, 0)
     local ct = cleared:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     ct:SetPoint("TOPLEFT", cleared, "TOPLEFT", 2, -2)
     ct:SetText("|cFF40EE55Zone Cleared!|r |cFFCCCCCCNext zones for your level:|r")
     cleared.buttons = {}
     for i = 1, 4 do
         local zb = CreateFrame("Button", nil, cleared, "UIPanelButtonTemplate")
-        zb:SetSize(UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN - 4, 18)
+        zb:SetHeight(18)
         zb:SetPoint("TOPLEFT", cleared, "TOPLEFT", 2, -22 - (i - 1) * 20)
+        zb:SetPoint("RIGHT", cleared, "RIGHT", -2, 0)
         zb:SetScript("OnClick", function(b) if b.mapID then ZC:SetTargetZone(b.mapID) end end)
         zb:Hide()
         cleared.buttons[i] = zb
@@ -703,6 +745,12 @@ function UI:CreateTracker()
     self.restoreBtn = restoreBtn
 
     self.tracker = f
+    if f.SetScript then
+        f:SetScript("OnSizeChanged", function()
+            UI:FitTrackerWidth()
+        end)
+    end
+    self:FitTrackerWidth()
     self:CreatePartyPanel()
     self:CreateFiltersPanel()
     if UI.IsTrackerCollapsed() then
@@ -746,7 +794,8 @@ function UI:CreatePartyPanel()
     self.partyMemberRows = {}
     for i = 1, MAX_PARTY_MEMBER_ROWS do
         local row = CreateFrame("Frame", nil, f)
-        row:SetSize(UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN, 16)
+        row:SetHeight(16)
+        row:SetPoint("RIGHT", f, "RIGHT", -UI_LAYOUT.MARGIN, 0)
         local name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         name:SetPoint("LEFT", row, "LEFT", 8, 0)
         name:SetWidth(110)
@@ -813,6 +862,7 @@ function UI:UpdatePartyPanel()
         if row then
             row:ClearAllPoints()
             row:SetPoint("TOPLEFT", panel, "TOPLEFT", UI_LAYOUT.MARGIN, y)
+            row:SetPoint("RIGHT", panel, "RIGHT", -UI_LAYOUT.MARGIN, 0)
             local label = member.display or member.name or "?"
             if member.self then
                 row.name:SetText("|cFFFFD100" .. label .. "|r")
@@ -946,8 +996,74 @@ function UI.ComputeTrackerHeight(visibleStops, hintShown, outboundShown)
     return y + L.FOOTER
 end
 
+function UI:FitTrackerWidth()
+    local f = self.tracker
+    if not f then return end
+    local width = (f.GetWidth and f:GetWidth()) or UI_LAYOUT.WIDTH
+    if width < 340 and f.SetWidth then
+        f:SetWidth(340)
+        width = 340
+    end
+    local contentW = width - 2 * UI_LAYOUT.MARGIN
+    local gap = 4
+    local widths = { 72, 46, 84, 52, 54 }
+    local used = widths[1] + widths[2] + widths[3] + widths[4] + widths[5] + 4 * gap
+    if used < contentW then
+        widths[5] = widths[5] + (contentW - used)
+    elseif used > contentW then
+        local scale = contentW / used
+        for i = 1, 5 do widths[i] = math.max(36, math.floor(widths[i] * scale)) end
+    end
+    if self.zoneBtn then self.zoneBtn:SetWidth(widths[1]) end
+    if self.hereBtn then self.hereBtn:SetWidth(widths[2]) end
+    if self.listBtn then self.listBtn:SetWidth(widths[3]) end
+    if self.arrowBtn then self.arrowBtn:SetWidth(widths[4]) end
+    if self.filtersBtn then self.filtersBtn:SetWidth(widths[5]) end
+
+    local half = math.floor((contentW - 6) / 2)
+    if self.refreshBtn then
+        self.refreshBtn:ClearAllPoints()
+        self.refreshBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", UI_LAYOUT.MARGIN, 12)
+        self.refreshBtn:SetSize(math.min(90, half), 20)
+    end
+    if self.restoreBtn then
+        self.restoreBtn:ClearAllPoints()
+        self.restoreBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -UI_LAYOUT.MARGIN, 12)
+        self.restoreBtn:SetSize(math.max(90, math.min(160, contentW - math.min(90, half) - 6)), 20)
+    end
+    self:LayoutCategoryBars()
+    Ellipsize(self.routeHeader)
+    Ellipsize(self.zoneText)
+    Ellipsize(self.paceText)
+    for i = 1, #(self.stopRows or {}) do
+        if self.stopRows[i] and self.stopRows[i].text then Ellipsize(self.stopRows[i].text) end
+    end
+    for i = 1, #CATEGORY_BAR_ORDER do
+        local bar = self[CATEGORY_BAR_ORDER[i].key]
+        if bar and bar.text then Ellipsize(bar.text) end
+    end
+end
+
+function UI:FitChecklistWidth()
+    local f = self.checklist
+    if not f then return end
+    local width = (f.GetWidth and f:GetWidth()) or 640
+    if width < 520 and f.SetWidth then
+        f:SetWidth(520)
+        width = 520
+    end
+    if self.clContent and self.clContent.SetWidth then
+        self.clContent:SetWidth(math.max(200, width - 56))
+    end
+    for i = 1, #(self.clRows or {}) do
+        local row = self.clRows[i]
+        if row and row.text then Ellipsize(row.text) end
+    end
+end
+
 function UI:LayoutTracker(visibleStops, hintShown, outboundShown)
     if not self.tracker then return end
+    self:FitTrackerWidth()
     if UI.IsTrackerCollapsed() then
         self:LayoutCategoryBars()
         self:SizeCollapsedTracker()
@@ -1146,6 +1262,14 @@ function UI:UpdateTracker(scan, route, deferredPickups)
             if bar.SetStatusBarColor then bar:SetStatusBarColor(0.22, 0.20, 0.16, 0.80) end
         end
         bar.text:SetText(label)
+        if bar.text.SetPoint then
+            bar.text:ClearAllPoints()
+            bar.text:SetPoint("LEFT", bar, "LEFT", 4, 0)
+            bar.text:SetPoint("RIGHT", bar, "RIGHT", -4, 0)
+            bar.text:SetJustifyH("CENTER")
+            if bar.text.SetWordWrap then bar.text:SetWordWrap(false) end
+        end
+        Ellipsize(bar.text)
         if bar.holder then
             if enabled then
                 bar.holder:Show()
@@ -1279,6 +1403,7 @@ function UI:UpdateTracker(scan, route, deferredPickups)
             if stop.tag == "ELITE" then extraTag = "|cFFFF6666[Elite]|r "
             elseif stop.tag == "GROUP" then extraTag = "|cFFFFAA33[Group]|r " end
             row.text:SetText(tagPrefix .. pinPrefix .. catTag .. extraTag .. (stop.name or "Stop"))
+            Ellipsize(row.text)
             if row.skipBtn then
                 if ZC.CanSkipStop and ZC:CanSkipStop(stop) then row.skipBtn:Show() else row.skipBtn:Hide() end
             end
@@ -2004,6 +2129,12 @@ function UI:CreateChecklist()
 
     f:Hide()
     self.checklist = f
+    if f.SetScript then
+        f:SetScript("OnSizeChanged", function()
+            UI:FitChecklistWidth()
+        end)
+    end
+    self:FitChecklistWidth()
     if ZC.Polish and ZC.Polish.ApplyChrome then ZC.Polish:ApplyChrome() end
     return f
 end
@@ -2249,7 +2380,7 @@ function UI:PopulateChecklist(scan)
         local row = self.clRows[i]
         if not row then
             row = CreateFrame("Frame", nil, self.clContent)
-            row:SetSize(436, 22)
+            row:SetHeight(22)
             row:EnableMouse(true)
             local icon = row:CreateTexture(nil, "ARTWORK")
             icon:SetSize(16, 16)
@@ -2325,6 +2456,9 @@ function UI:PopulateChecklist(scan)
         row.item = it
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", self.clContent, "TOPLEFT", 0, -y)
+        row:SetPoint("RIGHT", self.clContent, "RIGHT", 0, 0)
+        row:SetHeight(22)
+        Ellipsize(row.text)
         if it.icon then
             row.icon:SetTexture(it.icon)
             row.icon:Show()
@@ -2615,6 +2749,7 @@ function UI:CreateOverview()
     body:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -16, 16)
     body:SetJustifyH("LEFT")
     body:SetJustifyV("TOP")
+    if body.SetWordWrap then body:SetWordWrap(true) end
     self.overviewBody = body
     f:Hide()
     self.overview = f
