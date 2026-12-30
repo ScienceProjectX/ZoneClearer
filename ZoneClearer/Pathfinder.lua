@@ -741,6 +741,12 @@ local function StepSearch(job, nodeBudget, deadlineMs)
                                     local dist = ((link.dx ~= 0 and link.dy ~= 0) and 1.41421356237 or 1) * cellYards
                                     if link.dx == 0 and link.dy == 0 then dist = cellYards end
                                     local step = dist + (link.cost or 0)
+                                    -- A floor link that stays on the ground still prefers the road.
+                                    if clayer == 0 and nlayer == 0 then
+                                        local _, _, _, roadB = FastWorldCell(pf, st, nx, ny)
+                                        local cov = (covA + ((roadB and roadB[(nx % st.C) * st.C + (ny % st.C)]) or 0)) / 2
+                                        step = step * (1 + (offroad - 1) * (1 - cov))
+                                    end
                                     local tentative = gCur + step
                                     if gGen[nk] ~= gen or tentative < gScore[nk] then
                                         came[nk] = curKey
@@ -1067,7 +1073,13 @@ local function PrepareWorldSearch(self, mapID, x1, y1, x2, y2)
         if known and known.mapID == mapID and known.layer then
             sl = known.layer
         end
-        layered = (sInfo and sInfo.floors or 0) > 0 or (gInfo and gInfo.floors or 0) > 0 or sl > 0 or gl > 0
+        -- A cluster can contain floors far from this trip. Use layered search
+        -- only when this start or goal cell itself has more than one surface,
+        -- or a known floor or height already picked a layer. Otherwise the
+        -- ground search keeps the road discount.
+        local sSurfaces = ZC.Floors.Surfaces(sInfo, sLc, sBase)
+        local gSurfaces = ZC.Floors.Surfaces(gInfo, gLc, gBase)
+        layered = #sSurfaces > 1 or #gSurfaces > 1 or sl > 0 or gl > 0
         if layered and sl > 0 and not ZC.Floors.Node(sInfo, sLc, sl, st.C) and not (sl == 0 and sBase) then
             sl = 0
         end
@@ -1182,6 +1194,9 @@ local function FinishWorldPath(prep, cells, cost)
         continent = prep.continent,
         floorChanges = floorChanges,
         cells = cells,
+        layered = prep.layered and true or false,
+        rawCount = #cells,
+        smoothCount = #smooth,
     }
 end
 
@@ -1308,8 +1323,33 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
         cost = nil
     end
     local result = FinishWorldPath(prep, cells, cost)
+    result.roadShare = self:PathRoadShare(result)
+    self.lastSearch = {
+        expanded = self.lastSearch and self.lastSearch.expanded or 0,
+        status = "done",
+        fallback = false,
+        layered = result.layered,
+        roadShare = result.roadShare,
+    }
     if not result.fallback then self.pathCache[key] = result end
     return result
+end
+
+function Pathfinder:PathRoadShare(path)
+    if not path or type(path.cells) ~= "table" or #path.cells == 0 or not path.continent then return nil end
+    local st = self.states and self.states[path.continent]
+    if not st then return nil end
+    local hits, n = 0, 0
+    for i = 1, #path.cells do
+        local c = path.cells[i]
+        n = n + 1
+        local k = floor(c.x / st.C) * st.ny + floor(c.y / st.C)
+        local road = st.road[k]
+        local lc = (c.x % st.C) * st.C + (c.y % st.C)
+        if road and (road[lc] or 0) >= 0.20 then hits = hits + 1 end
+    end
+    if n == 0 then return nil end
+    return hits / n
 end
 
 local function CostQueueLen(self)
@@ -1778,11 +1818,16 @@ local function FinishJob(self, job)
     else
         self.lastFallbackReason = nil
     end
+    if path and not path.fallback then
+        path.roadShare = self:PathRoadShare(path)
+    end
     self.lastSearch = {
         expanded = job.search and job.search.expand or 0,
         status = job.status,
         fallback = path.fallback and true or false,
         reason = path.fallbackReason,
+        layered = path and path.layered,
+        roadShare = path and path.roadShare,
     }
     local key = spec.key or CacheKey(spec.mapID, spec.x1, spec.y1, spec.x2, spec.y2)
     if path.fallback then

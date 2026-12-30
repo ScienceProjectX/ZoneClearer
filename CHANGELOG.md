@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.12
+- Long walking trails stay on the road again, including the trip from the Crossroads inn to Ratchet. Stairs, lifts, and cave mouths still use the extra floors when the start or the stop is on one of them.
+
 ## v1.15.11
 - The dungeon checklist no longer reads the whole quest database every time the tracker refreshes inside an instance. It builds that dungeon's list once, then only updates progress. A quest already in your log is also listed when its objective is inside the dungeon, even if the quest is sorted under an outdoor zone.
 

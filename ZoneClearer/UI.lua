@@ -2840,6 +2840,10 @@ function UI:BuildDiagnosticsText()
         local search = ZC.Pathfinder.lastSearch
         if search then
             add(string.format("Nav search: %s, nodes %s, fallback %s", tostring(search.status or "?"), tostring(search.expanded or 0), search.fallback and "yes" or "no"))
+            add("Layered search: " .. ((search.layered and "yes") or "no"))
+            if type(search.roadShare) == "number" then
+                add(string.format("Trail on road: %d%%", math.floor(search.roadShare * 100 + 0.5)))
+            end
         end
         if ZC.Pathfinder.lastFallbackReason then
             add("Trail fallback: " .. tostring(ZC.Pathfinder.lastFallbackReason))
