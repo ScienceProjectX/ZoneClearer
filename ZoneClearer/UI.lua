@@ -3127,7 +3127,9 @@ function UI:FitOverviewWidth()
         f:SetWidth(520)
         width = 520
     end
-    self.ovContent:SetWidth(math.max(200, width - 56))
+    local contentW = math.max(200, width - 56)
+    self.ovContent:SetWidth(contentW)
+    if self.ovColBar then self.ovColBar:SetWidth(contentW) end
 end
 
 function UI:CreateOverview()
@@ -3221,6 +3223,12 @@ function UI:CreateOverview()
     scroll:SetScrollChild(content)
     self.ovScroll = scroll
     self.ovContent = content
+    -- Header icons sit on this bar. It matches the scrolling list's width and
+    -- right edge, and it does not move when the list scrolls.
+    local colBar = CreateFrame("Frame", nil, f)
+    colBar:SetHeight(18)
+    colBar:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 22)
+    self.ovColBar = colBar
     self.ovRows = {}
 
     f:Hide()
@@ -3240,6 +3248,7 @@ end
 
 function UI:PopulateOverview()
     self:CreateOverview()
+    self:FitOverviewWidth()
     if self.ovHideCleared and self.ovHideCleared.SetChecked then
         self.ovHideCleared:SetChecked(ZoneClearerDB and ZoneClearerDB.overviewHideCleared == true)
     end
@@ -3250,10 +3259,10 @@ function UI:PopulateOverview()
     for i = 1, #self.ovColHeads do
         local btn = self.ovColHeads[i]
         btn:ClearAllPoints()
-        -- Same right edge as the count columns, so the icon stays centered
-        -- over its numbers after a resize.
-        btn:SetPoint("RIGHT", self.ovContent, "RIGHT", self:OverviewHeaderRight(i), 0)
-        btn:SetPoint("TOP", self.ovZoneHead, "TOP", 0, 2)
+        -- One anchor, on a bar that does not scroll. The bar's right edge
+        -- matches the count columns, so the icon stays centered over them.
+        local center = self:OverviewHeaderRight(i) - (self.OVERVIEW_ICON_SIZE / 2)
+        btn:SetPoint("CENTER", self.ovColBar, "RIGHT", center, 0)
     end
 
     local entries = self:BuildOverviewEntries()
