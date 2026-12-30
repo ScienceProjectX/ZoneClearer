@@ -14,6 +14,7 @@ Arrow.ICONS = {
     TRAINER   = "Interface\\Icons\\INV_Misc_Note_01",
     FLIGHT    = "Interface\\MINIMAP\\TRACKING\\FlightMaster",
     CORPSE    = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
+    EXIT      = "Interface\\Icons\\INV_Misc_Map_01",
 }
 
 Arrow.COLORS = {
@@ -28,6 +29,7 @@ Arrow.COLORS = {
     FLIGHT    = { 0.40, 0.90, 0.85 }, -- Flight Path Teal
     CLOSE     = { 0.25, 0.92, 0.35 }, -- Arrived / Close Green
     CORPSE    = { 0.75, 0.85, 1.00 }, -- Corpse / ghost run
+    EXIT      = { 0.95, 0.82, 0.35 },
 }
 
 Arrow.BADGES = {
@@ -41,6 +43,7 @@ Arrow.BADGES = {
     TRAINER   = "TRAINER",
     FLIGHT    = "FLIGHT",
     CORPSE    = "RESURRECT",
+    EXIT      = "EXIT",
 }
 
 function Arrow:Create()
@@ -549,7 +552,9 @@ function Arrow:UpdateNavigation()
     self.arrowTex:SetVertexColor(col[1], col[2], col[3], 1.0)
 
     local distColor = (dist < 28) and "|cFF40EE55" or "|cFFFFE8A3"
-    self.distText:SetText(string.format("%s%d yds|r  |cFFCCCCCC%s|r  (%.1f, %.1f)", distColor, math.floor(dist + 0.5), badge, stop.x, stop.y))
+    local hint = ZC.lastScan and ZC.lastScan.indoorHint
+    local hintText = hint and ("  |cFFFFAA33" .. hint .. "|r") or ""
+    self.distText:SetText(string.format("%s%d yds|r  |cFFCCCCCC%s|r  (%.1f, %.1f)%s", distColor, math.floor(dist + 0.5), badge, stop.x, stop.y, hintText))
 end
 
 

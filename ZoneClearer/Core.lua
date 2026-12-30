@@ -605,6 +605,15 @@ function ZC:Refresh()
     if not arrowTarget and #(scan.outboundStops or {}) > 0 and #(deferred or {}) == 0 then
         arrowTarget = scan.outboundStops[1]
     end
+    scan.indoorHint = nil
+    if arrowTarget and arrowTarget.kind ~= "CORPSE" and self.Exits and self.Exits.Guide then
+        local guided, hint = self.Exits:Guide(arrowTarget, curMap or targetMapID, px, py)
+        if guided then arrowTarget = guided end
+        scan.indoorHint = hint
+        if guided and guided.exitStop and route[1] and guided.distYards then
+            route[1].exitYards = guided.distYards
+        end
+    end
 
     if route[1] and not pinnedLocal then
         self.lockedTopID = route[1].id

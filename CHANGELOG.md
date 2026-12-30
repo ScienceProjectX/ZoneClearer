@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.1
+- If you are indoors and the next stop is outside, the arrow now points to the way out first. After you leave, it goes back to the real stop. This covers the Deathknell crypt, Northshire Abbey, Anvilmar, Aldrassil, the Valley of Trials, Camp Narache, and several mines, caves, and inns.
+- If you are indoors and ZoneClearer does not know the exit, the tracker says so next to the distance so the straight-line number is not taken as a short walk.
+- The tracker, checklist, and other resizable windows now keep their bars, rows, and buttons inside the frame when you make the window narrower. Long names end with an ellipsis, and each window has a minimum size so the header buttons cannot spill out.
+- On the ZoneClearer settings page, Show Advanced sits beside the title and no longer covers a checkbox. Extra settings appear under an Advanced heading, and the list scrolls if it is taller than the page.
+
 ## v1.15.0
 - The tracker, checklist, overview, and settings now share one cleaner look, and those windows can be resized. Each character keeps the window positions and sizes.
 - A short tour explains the arrow, Next Stops, the checklist, Skip, and settings the first time you play. The question mark button and /zc help can open that help again.

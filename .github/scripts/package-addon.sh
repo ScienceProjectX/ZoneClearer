@@ -22,6 +22,7 @@ CORE_FILES=(
   Pathfinder.lua
   Router.lua
   Arrow.lua
+  Exits.lua
   Trail.lua
   UI.lua
   Polish.lua
@@ -122,6 +123,7 @@ cp -p "${ROOT}/THIRD_PARTY_LICENSES.md" "${STAGE}/ZoneClearer/THIRD_PARTY_LICENS
   echo "Pathfinder.lua"
   echo "Router.lua"
   echo "Arrow.lua"
+  echo "Exits.lua"
   echo "Trail.lua"
   echo "UI.lua"
   echo "Polish.lua"

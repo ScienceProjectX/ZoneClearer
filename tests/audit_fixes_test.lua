@@ -37,6 +37,7 @@ do
         "ZoneClearer/Pathfinder.lua",
         "ZoneClearer/Router.lua",
         "ZoneClearer/Arrow.lua",
+        "ZoneClearer/Exits.lua",
         "ZoneClearer/Trail.lua",
         "ZoneClearer/UI.lua",
         "ZoneClearer/Polish.lua",
