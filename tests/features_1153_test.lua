@@ -1,4 +1,4 @@
--- v1.15.3 tracker creation and resize fallback.
+-- v1.15.4 tracker creation and resize fallback.
 -- Run from the repo root: lua5.1 tests/features_1153_test.lua
 
 local failed, passed = 0, 0
@@ -135,9 +135,9 @@ ZC.Polish:MakeResizable(frame, "trackerPos", 340, 240)
 eq(frame.minW, 340, "missing SetResizeBounds falls back to SetMinResize")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.15.3", 1, true), "TOC version is 1.15.3")
+ok(toc:find("## Version: 1.15.4", 1, true), "TOC version is 1.15.4")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.15.3", 1, true), "CHANGELOG has a 1.15.3 section")
+ok(changelog:find("## v1.15.4", 1, true), "CHANGELOG has a 1.15.4 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 
 print(string.format("features_1153_test: %d passed, %d failed", passed, failed))

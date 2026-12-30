@@ -1,4 +1,4 @@
--- v1.15.3 saved pace, nearly-done text, and rough estimates.
+-- v1.15.4 saved pace, nearly-done text, and rough estimates.
 -- Run from the repo root: lua5.1 tests/features_1152_test.lua
 
 local failed, passed = 0, 0
@@ -41,9 +41,9 @@ ok(rough and rough:find("rough", 1, true), "missing pace data shows a rough esti
 eq(rough and rough:find("still learning", 1, true), nil, "rough estimate replaces the still-learning line")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.15.3", 1, true), "TOC version is 1.15.3")
+ok(toc:find("## Version: 1.15.4", 1, true), "TOC version is 1.15.4")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.15.3", 1, true), "CHANGELOG has a 1.15.3 section")
+ok(changelog:find("## v1.15.4", 1, true), "CHANGELOG has a 1.15.4 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 local core = assert(io.open("ZoneClearer/Core.lua", "r")):read("*a")
 ok(core:find("Loaded v", 1, true) and core:find("GetAddonVersion", 1, true), "Loaded message still reads the TOC version")

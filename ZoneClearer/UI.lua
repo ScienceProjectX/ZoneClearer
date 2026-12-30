@@ -546,9 +546,34 @@ function UI:CreateTracker()
         row:SetPoint("RIGHT", f, "RIGHT", -UI_LAYOUT.MARGIN, 0)
         row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
+        local dist = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        dist:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+        dist:SetJustifyH("RIGHT")
+        dist:SetWidth(48)
+        dist:SetWordWrap(false)
+        if dist.SetMaxLines then dist:SetMaxLines(1) end
+        row.dist = dist
+
+        local door = CreateFrame("Button", nil, row)
+        door:SetSize(14, 14)
+        door:SetPoint("RIGHT", dist, "LEFT", -2, 0)
+        local doorTex = door:CreateTexture(nil, "ARTWORK")
+        doorTex:SetAllPoints()
+        doorTex:SetTexture("Interface\\Icons\\INV_Misc_Key_03")
+        door.icon = doorTex
+        door:SetScript("OnEnter", function(btn)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("You're indoors. The arrow leads to the exit first.", 1, 0.82, 0, true)
+            GameTooltip:Show()
+        end)
+        door:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        door:Hide()
+        row.door = door
+
         local skipBtn = CreateFrame("Button", nil, row, "UIPanelButtonTemplate")
         skipBtn:SetSize(36, 16)
-        skipBtn:SetPoint("RIGHT", row, "RIGHT", -54, 0)
+        skipBtn:SetPoint("RIGHT", dist, "LEFT", -4, 0)
         skipBtn:SetText("Skip")
         skipBtn:SetScript("OnClick", function()
             if row.stop then ZC:SkipStop(row.stop) end
@@ -568,12 +593,6 @@ function UI:CreateTracker()
         icon:SetSize(16, 16)
         icon:SetPoint("LEFT", row, "LEFT", 3, 0)
         row.icon = icon
-
-        local dist = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        dist:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-        dist:SetJustifyH("RIGHT")
-        dist:SetWidth(52)
-        row.dist = dist
 
         local text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         text:SetPoint("LEFT", icon, "RIGHT", 5, 0)
@@ -1054,8 +1073,15 @@ function UI:FitTrackerWidth()
     Ellipsize(self.zoneText)
     Ellipsize(self.paceText)
     for i = 1, #(self.stopRows or {}) do
-        if self.stopRows[i] and self.stopRows[i].text then Ellipsize(self.stopRows[i].text) end
+        local row = self.stopRows[i]
+        if row and row.text then Ellipsize(row.text) end
+        if row and row.dist then Ellipsize(row.dist) end
     end
+    for i = 1, #(self.outboundRows or {}) do
+        if self.outboundRows[i] and self.outboundRows[i].text then Ellipsize(self.outboundRows[i].text) end
+    end
+    Ellipsize(self.flightHintText)
+    Ellipsize(self.partyStatus)
     for i = 1, #CATEGORY_BAR_ORDER do
         local bar = self[CATEGORY_BAR_ORDER[i].key]
         if bar and bar.text then Ellipsize(bar.text) end
@@ -1346,12 +1372,15 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         pace:SetPoint("BOTTOMLEFT", self.tracker, "BOTTOMLEFT", 14, 36)
         pace:SetPoint("RIGHT", self.tracker, "RIGHT", -14, 0)
         pace:SetJustifyH("LEFT")
+        pace:SetWordWrap(false)
+        if pace.SetMaxLines then pace:SetMaxLines(1) end
         self.paceText = pace
     end
     if self.paceText then
         local eta = ZC.Polish and ZC.Polish.EtaText and ZC.Polish:EtaText(route, scan)
         local hint = scan.trainerHint
         self.paceText:SetText((hint and (hint .. "  ") or "") .. (eta or ""))
+        Ellipsize(self.paceText)
     end
 
     self:LayoutCategoryBars()
@@ -1434,15 +1463,32 @@ function UI:UpdateTracker(scan, route, deferredPickups)
             end
             local yards = stop.exitYards or stop.distYards
             local distText = yards and (tostring(math.floor(yards + 0.5)) .. "y") or ""
-            if i == 1 and stop.exitYards then
-                distText = distText .. " exit"
-            elseif i == 1 and scan.indoorHint then
-                distText = distText .. " " .. scan.indoorHint
-            end
-            if row.dist.SetWidth then
-                row.dist:SetWidth((i == 1 and (stop.exitYards or scan.indoorHint)) and 150 or 52)
-            end
+            if row.dist.SetWidth then row.dist:SetWidth(48) end
             row.dist:SetText(distText)
+            local showDoor = i == 1 and (scan.indoorHint or stop.exitYards or (ZC.lastArrowTarget and ZC.lastArrowTarget.exitStop))
+            if row.door then
+                if showDoor then row.door:Show() else row.door:Hide() end
+            end
+            if row.skipBtn then
+                row.skipBtn:ClearAllPoints()
+                if showDoor and row.door then
+                    row.skipBtn:SetPoint("RIGHT", row.door, "LEFT", -2, 0)
+                else
+                    row.skipBtn:SetPoint("RIGHT", row.dist, "LEFT", -4, 0)
+                end
+            end
+            if row.text then
+                row.text:ClearAllPoints()
+                row.text:SetPoint("LEFT", row.icon, "RIGHT", 5, 0)
+                if row.skipBtn and row.skipBtn.IsShown and row.skipBtn:IsShown() then
+                    row.text:SetPoint("RIGHT", row.skipBtn, "LEFT", -4, 0)
+                elseif showDoor and row.door then
+                    row.text:SetPoint("RIGHT", row.door, "LEFT", -4, 0)
+                else
+                    row.text:SetPoint("RIGHT", row.dist, "LEFT", -4, 0)
+                end
+            end
+            Ellipsize(row.text)
             row:Show()
         else
             row.stop = nil
@@ -2420,6 +2466,9 @@ function UI:PopulateChecklist(scan)
             local right = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             right:SetPoint("RIGHT", row, "RIGHT", -4, 0)
             right:SetJustifyH("RIGHT")
+            right:SetWidth(72)
+            right:SetWordWrap(false)
+            if right.SetMaxLines then right:SetMaxLines(1) end
             row.right = right
 
             local text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -2427,6 +2476,7 @@ function UI:PopulateChecklist(scan)
             text:SetPoint("RIGHT", btn, "LEFT", -6, 0)
             text:SetJustifyH("LEFT")
             text:SetWordWrap(false)
+            if text.SetMaxLines then text:SetMaxLines(1) end
             row.text = text
 
             if row.RegisterForClicks then row:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
