@@ -35,7 +35,7 @@ ok(readme:find("https://github.com/cjber/shortest-path-forever", 1, true), "READ
 ok(readme:find("https://github.com/Questie/QuestieDB", 1, true), "README links QuestieDB")
 
 local toc = read("ZoneClearer/ZoneClearer.toc")
-ok(toc:find("## Version: 1.15.9", 1, true), "TOC version is 1.15.9")
+ok(toc:find("## Version: 1.15.10", 1, true), "TOC version is 1.15.10")
 ok(toc:find("Exits.lua", 1, true), "TOC loads Exits.lua")
 ok(toc:find("Polish.lua", 1, true), "TOC loads Polish.lua")
 ok(toc:find("SavedVariables: ZoneClearerAccount", 1, true), "TOC saves account-wide progress")

@@ -1236,6 +1236,254 @@ QuestData.DUNGEON_UIMAP_INSTANCE = {
     [247] = 509, [320] = 531, [166] = 533,
 }
 
+-- Forever GetInstanceInfo returns the instance map ID as its eighth value.
+-- Area IDs are the Questie Forever dungeon sorts, including wing and alias sorts.
+QuestData.INSTANCE_AREAS = {
+    [33] = { 209, 10014, 10015, 10016, 10017, 10018, 10019 },
+    [34] = { 717 },
+    [36] = { 1581, 10029 },
+    [43] = { 718 },
+    [47] = { 491, 1717 },
+    [48] = { 719, 10020, 10021 },
+    [70] = { 1337, 1517, 10033 },
+    [90] = { 721, 133, 10030, 10031, 10032 },
+    [109] = { 1477, 1417 },
+    [129] = { 722 },
+    [189] = { 796, 6109, 6386, 10008, 10009, 10010 },
+    [209] = { 1176, 978 },
+    [229] = { 1583, 10003, 10004, 10005, 10006, 10007 },
+    [230] = { 1584, 1585 },
+    [249] = { 2159 },
+    [289] = { 2057, 10011, 10012, 10013 },
+    [309] = { 1977 },
+    [329] = { 2017 },
+    [349] = { 2100, 10000 },
+    [389] = { 2437 },
+    [409] = { 2717 },
+    [429] = { 2557 },
+    [469] = { 2677 },
+    [509] = { 3429 },
+    [531] = { 3428, 10040, 10041 },
+    [533] = { 3456, 10062, 10063, 10064, 10065, 10066 },
+    [2791] = { 15532 },
+    [2804] = { 15825 },
+    [2807] = { 15828 },
+    [2817] = { 15938 },
+    [2902] = { 16295 },
+    [2921] = { 16394 },
+    [2959] = { 16544 },
+    [2970] = { 16550 },
+    [2974] = { 16554 },
+    [2981] = { 16597 },
+    [2994] = { 16620 },
+    [2998] = { 16732 },
+    [2999] = { 16611 },
+    [3001] = { 16667 },
+    [3039] = { 16842 },
+    [3052] = { 16871 },
+    [3065] = { 16919 },
+    [3109] = { 17191 },
+}
+
+QuestData.INSTANCE_NAMES = {
+    [33] = "Shadowfang Keep", [34] = "Stormwind Stockade", [36] = "The Deadmines",
+    [43] = "Wailing Caverns", [47] = "Razorfen Kraul", [48] = "Blackfathom Deeps",
+    [70] = "Uldaman", [90] = "Gnomeregan", [109] = "Sunken Temple", [129] = "Razorfen Downs",
+    [189] = "Scarlet Monastery", [209] = "Zul'Farrak", [229] = "Blackrock Spire",
+    [230] = "Blackrock Depths", [249] = "Onyxia's Lair", [289] = "Scholomance",
+    [309] = "Zul'Gurub", [329] = "Stratholme", [349] = "Maraudon", [389] = "Ragefire Chasm",
+    [409] = "Molten Core", [429] = "Dire Maul", [469] = "Blackwing Lair",
+    [509] = "Ruins of Ahn'Qiraj", [531] = "Ahn'Qiraj", [533] = "Naxxramas",
+    [2981] = "Hyjal Summit", [3001] = "The Shaper's Terrace", [3052] = "The Barrow Deeps",
+}
+
+local function TextHas(hay, needle)
+    if type(hay) ~= "string" or type(needle) ~= "string" or needle == "" then return false end
+    return hay:lower():find(needle:lower(), 1, true) ~= nil
+end
+
+local function FactionOK(entryFaction, playerFaction)
+    if not entryFaction or entryFaction == "ALL" or entryFaction == "Both" then return true end
+    if not playerFaction then return true end
+    return entryFaction == playerFaction
+end
+
+-- party and raid only. Battlegrounds and arenas stay on the zone list.
+function QuestData:CurrentDungeon()
+    if type(IsInInstance) ~= "function" or type(GetInstanceInfo) ~= "function" then return nil end
+    local okIn, inInst, instType = pcall(IsInInstance)
+    if not okIn or not inInst then return nil end
+    local okInfo, name, infoType, _, _, _, _, _, instanceID = pcall(GetInstanceInfo)
+    if not okInfo then return nil end
+    local kind = infoType or instType
+    if kind ~= "party" and kind ~= "raid" then return nil end
+    if type(instanceID) ~= "number" or instanceID <= 0 then return nil end
+    local areas = self.INSTANCE_AREAS[instanceID]
+    local areaSet = {}
+    if areas then
+        for i = 1, #areas do areaSet[areas[i]] = true end
+    end
+    return {
+        id = instanceID,
+        name = (type(name) == "string" and name ~= "" and name) or self.INSTANCE_NAMES[instanceID] or "Dungeon",
+        kind = kind,
+        areas = areaSet,
+        known = areas ~= nil,
+    }
+end
+
+function QuestData:ScanDungeon(opts)
+    opts = opts or {}
+    local dungeon = self:CurrentDungeon()
+    if not dungeon then return nil end
+    self:Init()
+    local activeLog = self:GetActiveQuestLog()
+    local ctx = self:GetPlayerContext()
+    local scanOpts = {}
+    for k, v in pairs(opts) do scanOpts[k] = v end
+    -- The checklist inside does not turn dungeon routing on.
+    scanOpts.includeDungeons = true
+    scanOpts.includeGroup = true
+
+    local result = {
+        instanceChecklist = true,
+        instanceID = dungeon.id,
+        zoneName = dungeon.name,
+        mapID = nil,
+        dbReady = self:IsQuestieDBReady(),
+        stops = {},
+        outboundStops = {},
+        questsRemaining = {},
+        questsCompleted = {},
+        hiddenQuests = {},
+        secretsList = {},
+        recipesList = {},
+        petsList = {},
+        trainersList = {},
+        flightPoints = {},
+        activeLog = activeLog,
+        slotInfo = self:GetQuestLogSlotInfo(activeLog),
+        stats = {
+            questsDone = 0, questsTotal = 0,
+            secretsDone = 0, secretsTotal = 0,
+            recipesDone = 0, recipesTotal = 0,
+            petsDone = 0, petsTotal = 0,
+            trainersDone = 0, trainersTotal = 0,
+        },
+        emptyNote = nil,
+    }
+
+    local inLog, available, done = {}, {}, {}
+    if opts.includeQuests ~= false and result.dbReady and dungeon.known then
+        local ids = _G.QuestDB.GetAllIds and _G.QuestDB.GetAllIds() or {}
+        for i = 1, #ids do
+            local qid = ids[i]
+            local zos = _G.QuestDB.Get(qid, "zoneOrSort")
+            if type(zos) == "number" and dungeon.areas[zos] and not self:IsLibraryQuest(qid) then
+                local qName = _G.QuestDB.Get(qid, "name") or ("Quest #" .. qid)
+                local qLevel = _G.QuestDB.Get(qid, "questLevel") or 0
+                if self:IsQuestCompleted(qid) then
+                    if self:IsQuestTakeableByContext(qid, ctx) then
+                        done[#done + 1] = { questID = qid, id = qid, name = qName, level = qLevel, status = "DONE" }
+                    end
+                elseif activeLog[qid] then
+                    local status = activeLog[qid].isComplete and "TURNIN" or "ACTIVE"
+                    inLog[#inLog + 1] = { questID = qid, id = qid, name = qName, level = qLevel, status = status }
+                elseif self:IsQuestEligibleForPlayer(qid, ctx, scanOpts, activeLog) then
+                    available[#available + 1] = { questID = qid, id = qid, name = qName, level = qLevel, status = "AVAILABLE" }
+                end
+            end
+        end
+    end
+
+    local ignored = ZoneClearerDB and ZoneClearerDB.ignoredStops or {}
+    local function addQuest(q, group)
+        local stopID = "dungeon_q" .. q.questID
+        local skipped = ignored[stopID] == true
+        if q.status ~= "DONE" then
+            result.stats.questsTotal = result.stats.questsTotal + 1
+            if skipped then result.stats.questsDone = result.stats.questsDone + 1 end
+        else
+            result.stats.questsTotal = result.stats.questsTotal + 1
+            result.stats.questsDone = result.stats.questsDone + 1
+        end
+        if skipped and q.status ~= "DONE" then return end
+        local row = {
+            id = stopID,
+            kind = q.status == "TURNIN" and "TURNIN" or (q.status == "ACTIVE" and "OBJECTIVE" or "PICKUP"),
+            questID = q.questID,
+            name = q.name,
+            sublabel = group,
+            questLevel = q.level,
+            instanceRow = true,
+        }
+        if q.status == "DONE" then
+            result.questsCompleted[#result.questsCompleted + 1] = q
+        else
+            result.questsRemaining[#result.questsRemaining + 1] = q
+            result.stops[#result.stops + 1] = row
+        end
+    end
+    for i = 1, #inLog do addQuest(inLog[i], "In your log") end
+    for i = 1, #available do addQuest(available[i], "Can pick up") end
+    for i = 1, #done do addQuest(done[i], "Done") end
+
+    local faction = ctx and ctx.faction
+    local level = ctx and ctx.level or 1
+    if opts.includeSecrets ~= false and ZC.SecretsData and ZC.SecretsData.ENTRIES then
+        for i = 1, #ZC.SecretsData.ENTRIES do
+            local e = ZC.SecretsData.ENTRIES[i]
+            if e.inDungeon and e.kind == "BOOK" and FactionOK(e.faction, faction) and (not e.minLevel or level >= e.minLevel) then
+                if TextHas(e.subzone, dungeon.name) or TextHas(e.notes, dungeon.name) or TextHas(e.name, dungeon.name) then
+                    local collected = ZC.SecretsData.IsCollected and ZC.SecretsData:IsCollected(e)
+                    result.stats.secretsTotal = result.stats.secretsTotal + 1
+                    if collected then result.stats.secretsDone = result.stats.secretsDone + 1 end
+                    result.secretsList[#result.secretsList + 1] = { entry = e, collected = collected and true or false }
+                    local stopID = "secret_" .. e.id
+                    if not collected and not ignored[stopID] then
+                        result.stops[#result.stops + 1] = {
+                            id = stopID, kind = "BOOK", name = e.name, sublabel = "Book", instanceRow = true,
+                        }
+                    elseif not collected and ignored[stopID] then
+                        result.stats.secretsDone = result.stats.secretsDone + 1
+                    end
+                end
+            end
+        end
+    end
+
+    if opts.includeRecipes ~= false and ZC.RecipesData and ZC.RecipesData.ENTRIES then
+        local RD = ZC.RecipesData
+        for i = 1, #RD.ENTRIES do
+            local e = RD.ENTRIES[i]
+            if e.inDungeon and FactionOK(e.faction, faction) and (TextHas(e.notes, dungeon.name) or TextHas(e.sourceName, dungeon.name)) then
+                local profOK = not RD.ProfessionOK or RD:ProfessionOK(e, opts.recipesProfession or (opts.recipesMyProfOnly == false and "all" or "mine"))
+                local sourceOK = not RD.SourceOK or RD:SourceOK(e, opts)
+                if profOK and sourceOK then
+                    local status = RD.GetStatus and RD:GetStatus(e) or "MISSING"
+                    local known = status == "KNOWN" or status == "BAG" or status == "BANK"
+                    result.stats.recipesTotal = result.stats.recipesTotal + 1
+                    if known then result.stats.recipesDone = result.stats.recipesDone + 1 end
+                    result.recipesList[#result.recipesList + 1] = { entry = e, status = status, known = known }
+                    local stopID = RD.StopID and RD:StopID(e) or ("recipe_" .. e.id)
+                    if not known and not ignored[stopID] then
+                        result.stops[#result.stops + 1] = {
+                            id = stopID, kind = "RECIPE", name = e.name, sublabel = "Recipe", source = e.source, instanceRow = true,
+                        }
+                    elseif not known and ignored[stopID] then
+                        result.stats.recipesDone = result.stats.recipesDone + 1
+                    end
+                end
+            end
+        end
+    end
+
+    if not dungeon.known or (result.stats.questsTotal == 0 and result.stats.secretsTotal == 0 and result.stats.recipesTotal == 0) then
+        result.emptyNote = "No quest, book, or recipe data for this dungeon."
+    end
+    return result
+end
+
 local function WorldOnMap(mapID, continent, wx, wy)
     if not (C_Map and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil, nil end
     local ok, _, pos = pcall(C_Map.GetMapPosFromWorldPos, continent, CreateVector2D(wx, wy), mapID)

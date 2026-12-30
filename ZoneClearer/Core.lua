@@ -517,6 +517,37 @@ function ZC:Refresh()
     local zoneMap = self.QuestData.GetPlayerZoneMap and self.QuestData:GetPlayerZoneMap()
     if zoneMap then self.currentZoneMapID = zoneMap end
 
+    -- Inside a dungeon or raid, keep the hand-set zone and swap the tracker
+    -- for that instance. Do not write a new target zone from in here.
+    local dungeonScan = self.QuestData.ScanDungeon and self.QuestData:ScanDungeon({
+        includeQuests = ZoneClearerDB.includeQuests ~= false,
+        includeSecrets = ZoneClearerDB.includeSecrets,
+        includeGray = ZoneClearerDB.includeGray,
+        includeRecipes = ZoneClearerDB.includeRecipes ~= false,
+        recipesVendor = ZoneClearerDB.recipesVendor ~= false,
+        recipesDrops = ZoneClearerDB.recipesDrops ~= false,
+        recipesQuests = ZoneClearerDB.recipesQuests ~= false,
+        recipesMyProfOnly = ZoneClearerDB.recipesMyProfOnly ~= false,
+        recipesProfession = ZoneClearerDB.recipesProfession or ((ZoneClearerDB.recipesMyProfOnly == false) and "all" or "mine"),
+    })
+    if dungeonScan then
+        self.lastScan = dungeonScan
+        self.lastRoute = {}
+        self.lastDeferred = {}
+        self.lastArrowTarget = nil
+        local quiet = ZoneClearerDB.quietCombat ~= false and self.inCombat
+        local tracker = self.UI and self.UI.tracker
+        if not quiet and self.UI and self.UI.UpdateTracker and (not tracker or not tracker.IsShown or tracker:IsShown()) then
+            pcall(self.UI.UpdateTracker, self.UI, dungeonScan, {}, {})
+        end
+        if not quiet and self.UI and self.UI.checklist and self.UI.checklist:IsShown() then
+            self.UI:PopulateChecklist(dungeonScan)
+        end
+        if self.Arrow and self.Arrow.SetTarget then self.Arrow:SetTarget(nil) end
+        if self.Trail and self.Trail.Refresh then pcall(self.Trail.Refresh, self.Trail) end
+        return
+    end
+
     if not ZoneClearerDB.targetMapID then
         local curMap = zoneMap or self.QuestData:GetPlayerZoneMap()
         if curMap then ZoneClearerDB.targetMapID = curMap end
