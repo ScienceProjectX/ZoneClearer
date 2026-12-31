@@ -20,16 +20,30 @@ local addonName, ZC = ...
 local Pathfinder = {}
 ZC.Pathfinder = Pathfinder
 
-Pathfinder.OFFROAD = 1.5
-Pathfinder.SWIM = 3.0
+-- Nearby roads only nudge the direct route. A stronger pull would leave the
+-- direct line for a road that is not actually on the way.
+Pathfinder.OFFROAD = 1.45
+-- Water costs 2.5 times land, so the trail goes around unless the way around
+-- is more than about 2.5 times longer.
+Pathfinder.SWIM = 2.5
 Pathfinder.TILE = 1600 / 3
 Pathfinder.SNAP = 6
 Pathfinder.OFFPATH_YARDS = 38
 Pathfinder.PAIR_BUDGET = 12
-Pathfinder.MAX_EXPAND = 18000
+-- Long open-zone trips need more than the old 18000-node cap. The live search
+-- still spends only a short slice each frame.
+Pathfinder.MAX_EXPAND = 70000
+Pathfinder.ROAD_SNAP_YARDS = 36
+Pathfinder.ROAD_SNAP_FAR = 80
+Pathfinder.ROAD_DETOUR = 1.18
+Pathfinder.ROAD_MIN_YARDS = 70
+Pathfinder.ROAD_ALIGN = 0.62
+Pathfinder.CLEAR_YARDS = 16
+Pathfinder.SLOPE_FREE = 0.22
+Pathfinder.SLOPE_STEEP = 0.85
 Pathfinder.COARSE = 4
 Pathfinder.FRAME_MS = 1.8
-Pathfinder.FRAME_NODES = 48
+Pathfinder.FRAME_NODES = 220
 Pathfinder.REPATH_COOLDOWN = 1.5
 Pathfinder.DECODE_CLUSTER_CAP = 80
 
@@ -233,6 +247,12 @@ local function MockRoad(mock, gx, gy)
     return roads[MockIndex(mock, gx, gy)] or roads[gx .. "," .. gy] or 0
 end
 
+local function MockWater(mock, gx, gy)
+    local water = mock.water
+    if type(water) ~= "table" then return false end
+    return water[MockIndex(mock, gx, gy)] or water[gx .. "," .. gy] or false
+end
+
 local function MapToMock(mock, x, y)
     local gx = floor((x / 100) * mock.width)
     local gy = floor((y / 100) * mock.height)
@@ -323,7 +343,7 @@ end
 function Pathfinder:DropDecodedContinent(continent)
     local st = self.states and self.states[continent]
     if not st then return end
-    st.val, st.moves, st.road, st.floors = {}, {}, {}, {}
+    st.val, st.moves, st.road, st.floors, st.clear = {}, {}, {}, {}, {}
     st.decoded, st.decodedN = {}, 0
 end
 
@@ -377,6 +397,7 @@ local function DecodeCluster(self, st, k)
             st.moves[drop] = nil
             st.road[drop] = nil
             st.floors[drop] = nil
+            st.clear = {}
         end
     end
     return val
@@ -488,6 +509,87 @@ local function RoadCoverage(self, st, gx, gy)
     if not set then return 0 end
     local lc = (gx % C) * C + (gy % C)
     return set[lc] or 0
+end
+
+local function CellHeight(self, st, gx, gy)
+    if gx < 0 or gy < 0 or gx >= st.GX or gy >= st.GY then return nil end
+    local C = st.C
+    local k = floor(gx / C) * st.ny + floor(gy / C)
+    DecodeCluster(self, st, k)
+    local info = st.floors[k]
+    if not info or not ZC.Floors then return nil end
+    local lc = (gx % C) * C + (gy % C)
+    return ZC.Floors.Height(info, lc, 0)
+end
+
+local function SlopeGrade(self, st, x0, y0, x1, y1, dist)
+    local z0 = CellHeight(self, st, x0, y0)
+    local z1 = CellHeight(self, st, x1, y1)
+    if not z0 or not z1 or not dist or dist <= 0 then return 0 end
+    local rise = abs(z1 - z0)
+    -- A one-cell height jump this large is a bad sample or a cliff the mesh
+    -- should already have blocked. Do not let it invent a slope cost.
+    if rise > 18 then return 0 end
+    return rise / dist
+end
+
+-- Extra cost for walking close to water, a cliff, or a steep face, so the
+-- line sits a short way off the edge instead of clipping it.
+local function ClearanceFactor(self, st, gx, gy)
+    local cached = st.clear
+    if not cached then
+        cached = {}
+        st.clear = cached
+    end
+    local key = gx * 4096 + gy
+    local hit = cached[key]
+    if hit then return hit end
+    local radius = max(1, floor((self.CLEAR_YARDS or 16) / (st.cs or 8) + 0.5))
+    local near = false
+    for dx = -radius, radius do
+        for dy = -radius, radius do
+            if dx ~= 0 or dy ~= 0 then
+                local nx, ny = gx + dx, gy + dy
+                local v = CellValue(self, st, nx, ny)
+                if v == 0 or v == 2 then
+                    near = true
+                    break
+                end
+                local grade = SlopeGrade(self, st, gx, gy, nx, ny, sqrt(dx * dx + dy * dy) * st.cs)
+                if grade >= (self.SLOPE_STEEP or 0.85) then
+                    near = true
+                    break
+                end
+            end
+        end
+        if near then break end
+    end
+    local factor = near and 1.12 or 1
+    cached[key] = factor
+    return factor
+end
+
+local function TerrainFactor(self, st, x0, y0, x1, y1, dist, cov)
+    if not ZC.Floors then
+        local factor = 1 + ((self.OFFROAD or 1.15) - 1) * (1 - (cov or 0))
+        local a = CellValue(self, st, x0, y0)
+        local b = CellValue(self, st, x1, y1)
+        if a == 2 or b == 2 then factor = factor * (self.SWIM or 2.5) end
+        return factor
+    end
+    local factor = 1 + ((self.OFFROAD or 1.15) - 1) * (1 - (cov or 0))
+    local a = CellValue(self, st, x0, y0)
+    local b = CellValue(self, st, x1, y1)
+    if a == 2 or b == 2 then
+        factor = factor * (self.SWIM or 2.5)
+    end
+    local grade = SlopeGrade(self, st, x0, y0, x1, y1, dist)
+    local free = self.SLOPE_FREE or 0.22
+    if grade > free then
+        factor = factor * (1 + (grade - free) * 8)
+    end
+    factor = factor * ClearanceFactor(self, st, x1, y1)
+    return factor
 end
 
 ---------------------------------------------------------------------------
@@ -714,8 +816,7 @@ local function StepSearch(job, nodeBudget, deadlineMs)
                                 if clGen[nk] ~= gen then
                                     local dist = ((DX[d] ~= 0 and DY[d] ~= 0) and 1.41421356237 or 1) * cellYards
                                     local cov = (covA + ((roadB and roadB[lcB]) or 0)) / 2
-                                    local step = dist * (1 + (offroad - 1) * (1 - cov))
-                                    if a == 2 or b == 2 then step = step * swim end
+                                    local step = dist * TerrainFactor(pf, st, cx, cy, nx, ny, dist, cov)
                                     local tentative = gCur + step
                                     if gGen[nk] ~= gen or tentative < gScore[nk] then
                                         came[nk] = curKey
@@ -745,7 +846,7 @@ local function StepSearch(job, nodeBudget, deadlineMs)
                                     if clayer == 0 and nlayer == 0 then
                                         local _, _, _, roadB = FastWorldCell(pf, st, nx, ny)
                                         local cov = (covA + ((roadB and roadB[(nx % st.C) * st.C + (ny % st.C)]) or 0)) / 2
-                                        step = step * (1 + (offroad - 1) * (1 - cov))
+                                        step = step * TerrainFactor(pf, st, cx, cy, nx, ny, dist, cov)
                                     end
                                     local tentative = gCur + step
                                     if gGen[nk] ~= gen or tentative < gScore[nk] then
@@ -768,10 +869,15 @@ local function StepSearch(job, nodeBudget, deadlineMs)
                         if clGen[nk] ~= gen then
                             local dist = ((DX[d] ~= 0 and DY[d] ~= 0) and 1.41421356237 or 1) * cellYards
                             local cov = ((roadAt(cx, cy) or 0) + (roadAt(nx, ny) or 0)) / 2
-                            local factor = 1 + (offroad - 1) * (1 - cov)
-                            local step = dist * factor
-                            if waterAt and (waterAt(cx, cy) or waterAt(nx, ny)) then
-                                step = step * swim
+                            local step
+                            if st and pf then
+                                step = dist * TerrainFactor(pf, st, cx, cy, nx, ny, dist, cov)
+                            else
+                                local factor = 1 + (offroad - 1) * (1 - cov)
+                                step = dist * factor
+                                if waterAt and (waterAt(cx, cy) or waterAt(nx, ny)) then
+                                    step = step * swim
+                                end
                             end
                             local tentative = gCur + step
                             if gGen[nk] ~= gen or tentative < gScore[nk] then
@@ -793,18 +899,22 @@ end
 
 local function SearchGrid(opts)
     local job = BeginSearch(opts)
+    Pathfinder.searchHitLimit = false
     if not job then return nil end
     while true do
         local status = StepSearch(job, 1000000, nil)
         if status == "done" then return job.cells, job.cost end
-        if status ~= "running" then return nil end
+        if status ~= "running" then
+            Pathfinder.searchHitLimit = (job.expand or 0) >= (job.maxExpand or 0)
+            return nil
+        end
     end
 end
 
 ---------------------------------------------------------------------------
 -- Line of sight / string pulling
 ---------------------------------------------------------------------------
-function Pathfinder:LineClear(walkable, x0, y0, x1, y1, roadAt, keepRoad, layerAt, layer)
+function Pathfinder:LineClear(walkable, x0, y0, x1, y1, roadAt, keepRoad, layerAt, layer, safeAt)
     local dx, dy = x1 - x0, y1 - y0
     local steps = max(abs(dx), abs(dy))
     if steps <= 1 then return walkable(x1, y1) end
@@ -817,6 +927,8 @@ function Pathfinder:LineClear(walkable, x0, y0, x1, y1, roadAt, keepRoad, layerA
         -- A straight pull must stay on the same floor. Stairs, lifts, and cave
         -- mouths are turns the walking line has to keep.
         if layerAt and layer ~= nil and layerAt(x, y) ~= layer then return false end
+        -- Do not pull a land route through water or across a steep face.
+        if safeAt and not safeAt(x, y) then return false end
     end
     return true
 end
@@ -831,7 +943,7 @@ local function SegmentKeepsRoad(cells, i, j, roadAt)
     return n > 0 and (hits / n) >= 0.45
 end
 
-function Pathfinder:SmoothCells(cells, walkable, roadAt)
+function Pathfinder:SmoothCells(cells, walkable, roadAt, safeAt)
     if type(cells) ~= "table" or #cells <= 2 then return cells end
     local out = { cells[1] }
     local i = 1
@@ -845,7 +957,12 @@ function Pathfinder:SmoothCells(cells, walkable, roadAt)
             end
             if same then
                 local keepRoad = SegmentKeepsRoad(cells, i, j, roadAt)
-                if self:LineClear(walkable, cells[i].x, cells[i].y, cells[j].x, cells[j].y, roadAt, keepRoad) then
+                -- Road stretches keep their own cells so the drawn line follows the curve.
+                if keepRoad then
+                    best = i + 1
+                    break
+                end
+                if self:LineClear(walkable, cells[i].x, cells[i].y, cells[j].x, cells[j].y, roadAt, keepRoad, nil, nil, safeAt) then
                     best = j
                     break
                 end
@@ -854,6 +971,37 @@ function Pathfinder:SmoothCells(cells, walkable, roadAt)
         out[#out + 1] = cells[best]
         i = best
     end
+    return out
+end
+
+-- Round corners on open ground. A rounded corner is kept only when every
+-- sample stays on safe ground. Road cells stay on the road contour.
+local function CurveCells(cells, safeAt, roadAt)
+    if type(cells) ~= "table" or #cells < 3 then return cells end
+    local out = { cells[1] }
+    for i = 2, #cells - 1 do
+        local prev, cur, nxt = cells[i - 1], cells[i], cells[i + 1]
+        local onRoad = roadAt and (roadAt(cur.x, cur.y) or 0) >= 0.20
+        if onRoad or (cur.layer or 0) ~= (prev.layer or 0) or (cur.layer or 0) ~= (nxt.layer or 0) then
+            out[#out + 1] = cur
+        else
+            local ax = floor(prev.x * 0.25 + cur.x * 0.75 + 0.5)
+            local ay = floor(prev.y * 0.25 + cur.y * 0.75 + 0.5)
+            local bx = floor(cur.x * 0.75 + nxt.x * 0.25 + 0.5)
+            local by = floor(cur.y * 0.75 + nxt.y * 0.25 + 0.5)
+            local ok = true
+            if safeAt then
+                ok = safeAt(ax, ay) and safeAt(bx, by) and safeAt(cur.x, cur.y)
+            end
+            if ok then
+                out[#out + 1] = { x = ax, y = ay, layer = cur.layer }
+                out[#out + 1] = { x = bx, y = by, layer = cur.layer }
+            else
+                out[#out + 1] = cur
+            end
+        end
+    end
+    out[#out + 1] = cells[#cells]
     return out
 end
 
@@ -1066,20 +1214,17 @@ local function PrepareWorldSearch(self, mapID, x1, y1, x2, y2)
         local gInfo, gLc, gBase = cellInfo(ggx, ggy)
         local goalH = self.goalHeight
         local goalLayer = self.goalLayer or (goalH and ZC.Floors.LayerForHeight(gInfo, gLc, gBase, goalH))
-        if goalLayer then gl = goalLayer end
+        if goalLayer and goalLayer > 0 then gl = goalLayer end
         -- Player height from the client is not usable. Use the followed floor
         -- only when the walk so far has narrowed it to one surface.
         local known = self.knownFloor
         if known and known.mapID == mapID and known.layer then
             sl = known.layer
         end
-        -- A cluster can contain floors far from this trip. Use layered search
-        -- only when this start or goal cell itself has more than one surface,
-        -- or a known floor or height already picked a layer. Otherwise the
-        -- ground search keeps the road discount.
-        local sSurfaces = ZC.Floors.Surfaces(sInfo, sLc, sBase)
-        local gSurfaces = ZC.Floors.Surfaces(gInfo, gLc, gBase)
-        layered = #sSurfaces > 1 or #gSurfaces > 1 or sl > 0 or gl > 0
+        -- Stay on the ground unless the start or the stop is actually on
+        -- another floor. A nearby cave or bridge should not pull an outdoor
+        -- trail off the shoreline and onto another surface.
+        layered = sl > 0 or gl > 0
         if layered and sl > 0 and not ZC.Floors.Node(sInfo, sLc, sl, st.C) and not (sl == 0 and sBase) then
             sl = 0
         end
@@ -1161,6 +1306,120 @@ local function SearchDirectedSnapped(self, prep, sync)
     return nil
 end
 
+local function CellRoad(prep, x, y)
+    return (prep.roadAt(x, y) or 0) >= 0.20
+end
+
+local function NearestRoadCell(prep, x, y, maxCells)
+    local best, bestD
+    for r = 0, maxCells do
+        for dx = -r, r do
+            for dy = -r, r do
+                if r == 0 or abs(dx) == r or abs(dy) == r then
+                    local nx, ny = x + dx, y + dy
+                    if prep.walkable(nx, ny) and CellRoad(prep, nx, ny) then
+                        local d = dx * dx + dy * dy
+                        if not bestD or d < bestD then
+                            best, bestD = { x = nx, y = ny, layer = 0 }, d
+                        end
+                    end
+                end
+            end
+        end
+        if best then return best, sqrt(bestD) * prep.st.cs end
+    end
+    return nil, nil
+end
+
+local function RoadWalk(prep, sx, sy, gx, gy)
+    local cells = SearchGrid({
+        sx = sx, sy = sy, gx = gx, gy = gy,
+        walkable = function(x, y)
+            return prep.walkable(x, y) and CellRoad(prep, x, y)
+        end,
+        roadAt = prep.roadAt,
+        cellYards = prep.st.cs,
+        maxExpand = 8000,
+    })
+    return cells
+end
+
+local function StretchYards(cells, i, j, cs)
+    local yards = 0
+    for k = i + 1, j do
+        local dx, dy = cells[k].x - cells[k - 1].x, cells[k].y - cells[k - 1].y
+        yards = yards + sqrt(dx * dx + dy * dy) * cs
+    end
+    return yards
+end
+
+-- Where the direct route runs near a road heading the same way, replace that
+-- stretch with the road itself. A road farther away, or one that bends off,
+-- is left alone. Short touches are ignored so the line does not zig-zag.
+function Pathfinder:SnapRoadStretches(cells, prep, safeAt)
+    if type(cells) ~= "table" or #cells < 4 or not prep or not prep.roadAt then return cells end
+    local cs = prep.st.cs
+    local snapCells = max(2, floor((self.ROAD_SNAP_YARDS or 36) / cs + 0.5))
+    local mark = {}
+    for i = 1, #cells do
+        local c = cells[i]
+        if (c.layer or 0) == 0 then
+            local road, dist = NearestRoadCell(prep, c.x, c.y, snapCells)
+            if road and dist and dist <= (self.ROAD_SNAP_YARDS or 36) then
+                local i0 = max(1, i - 2)
+                local i1 = min(#cells, i + 2)
+                local px, py = cells[i1].x - cells[i0].x, cells[i1].y - cells[i0].y
+                local roadB = NearestRoadCell(prep, cells[i1].x, cells[i1].y, snapCells)
+                local rx, ry = 0, 0
+                if roadB then rx, ry = roadB.x - road.x, roadB.y - road.y end
+                local plen = sqrt(px * px + py * py)
+                local rlen = sqrt(rx * rx + ry * ry)
+                local align = 0
+                if plen > 0 and rlen > 0 then
+                    align = (px * rx + py * ry) / (plen * rlen)
+                end
+                if align >= (self.ROAD_ALIGN or 0.62) or CellRoad(prep, c.x, c.y) then
+                    mark[i] = road
+                end
+            end
+        end
+    end
+    local out = {}
+    local i = 1
+    while i <= #cells do
+        if not mark[i] then
+            out[#out + 1] = cells[i]
+            i = i + 1
+        else
+            local j = i
+            while j + 1 <= #cells and mark[j + 1] do j = j + 1 end
+            local stretch = StretchYards(cells, i, j, cs)
+            local replaced = false
+            if stretch >= (self.ROAD_MIN_YARDS or 70) and mark[i] and mark[j] then
+                local roadCells = RoadWalk(prep, mark[i].x, mark[i].y, mark[j].x, mark[j].y)
+                if roadCells and #roadCells >= 2 then
+                    local roadYards = StretchYards(roadCells, 1, #roadCells, cs)
+                    if roadYards <= stretch * (self.ROAD_DETOUR or 1.18) + (self.ROAD_SNAP_YARDS or 36) then
+                        if i > 1 then
+                            out[#out + 1] = cells[i]
+                        end
+                        for k = 1, #roadCells do
+                            out[#out + 1] = roadCells[k]
+                        end
+                        replaced = true
+                    end
+                end
+            end
+            if not replaced then
+                for k = i, j do out[#out + 1] = cells[k] end
+            end
+            i = j + 1
+        end
+    end
+    if #out < 2 then return cells end
+    return out
+end
+
 local function FinishWorldPath(prep, cells, cost)
     local self = Pathfinder
     local st = prep.st
@@ -1170,7 +1429,20 @@ local function FinishWorldPath(prep, cells, cost)
             floorChanges = floorChanges + 1
         end
     end
-    local smooth = self:SmoothCells(cells, prep.walkable, prep.roadAt)
+    local swam = false
+    for i = 1, #cells do
+        if prep.waterAt and prep.waterAt(cells[i].x, cells[i].y) then swam = true break end
+    end
+    local safeAt = function(x, y)
+        if not prep.walkable(x, y) then return false end
+        if not swam and prep.waterAt and prep.waterAt(x, y) then return false end
+        local grade = SlopeGrade(Pathfinder, st, x, y, x + 1, y, st.cs)
+        if grade >= (Pathfinder.SLOPE_STEEP or 0.85) then return false end
+        return true
+    end
+    cells = Pathfinder:SnapRoadStretches(cells, prep, safeAt)
+    local smooth = self:SmoothCells(cells, prep.walkable, prep.roadAt, safeAt)
+    smooth = CurveCells(smooth, safeAt, prep.roadAt)
     local points = { { x = prep.x1, y = prep.y1 } }
     for i = 1, #smooth do
         local wx = st.x0 + (smooth[i].x + 0.5) * st.cs
@@ -1258,6 +1530,7 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
             sx = sx, sy = sy, gx = gx, gy = gy,
             walkable = walkable,
             roadAt = function(x, y) return MockRoad(mock, x, y) end,
+            waterAt = function(x, y) return MockWater(mock, x, y) end,
             cellYards = mock.cellYards or 10,
             maxExpand = mock.maxExpand or 8000,
         })
@@ -1282,6 +1555,12 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
         return StraightPath(mapID, x1, y1, x2, y2, "could not place the start or goal on the nav grid")
     end
     local cells, cost = SearchDirectedSnapped(self, prep, true)
+    if not cells and self.searchHitLimit then
+        local saved = self.MAX_EXPAND
+        self.MAX_EXPAND = saved * 3
+        cells, cost = SearchDirectedSnapped(self, prep, true)
+        self.MAX_EXPAND = saved
+    end
     -- Directed links can isolate a walkable city cell. Only after every nearby
     -- linked snap fails, search the walkable grid. The coarse fallback samples
     -- every 4th cell and can leave the Valley of Strength road for the canyon.
@@ -1310,6 +1589,7 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
             gx = floor(prep.ggx / coarse), gy = floor(prep.ggy / coarse),
             walkable = cwalk,
             roadAt = function(x, y) return prep.roadAt(x * coarse, y * coarse) end,
+            waterAt = function(x, y) return prep.waterAt(x * coarse, y * coarse) end,
             cellYards = prep.st.cs * coarse,
             maxExpand = 12000,
         })
@@ -1672,6 +1952,7 @@ local function StartJob(self, spec)
             gx = floor(prep.ggx / coarse), gy = floor(prep.ggy / coarse),
             walkable = cwalk,
             roadAt = function(x, y) return prep.roadAt(x * coarse, y * coarse) end,
+            waterAt = function(x, y) return prep.waterAt(x * coarse, y * coarse) end,
             cellYards = prep.st.cs * coarse,
             maxExpand = 12000,
         })
@@ -1797,6 +2078,7 @@ local function FinishJob(self, job)
             gx = floor(prep.ggx / coarse), gy = floor(prep.ggy / coarse),
             walkable = cwalk,
             roadAt = function(x, y) return prep.roadAt(x * coarse, y * coarse) end,
+            waterAt = function(x, y) return prep.waterAt(x * coarse, y * coarse) end,
             cellYards = prep.st.cs * coarse,
             maxExpand = 12000,
         })
