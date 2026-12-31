@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.19
+- Walking no longer hitches the game. The arrow, the route refresh, and the shared route data used by other addons now reuse work already done, and path finding spreads its heavier steps across frames. Turning the map trail off still leaves the arrow guiding you. Quest count and bag updates no longer restart the background scan of every other zone.
+
 ## v1.15.18
 - The waypoint arrow shows the distance to your next stop again, and it turns to follow the walking trail instead of staying stuck a few yards away.
 

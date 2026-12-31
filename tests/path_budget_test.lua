@@ -84,7 +84,7 @@ eq(PF.job, nil, "TravelCost does not start A* on the calling frame")
 
 -- Arrow source must not call WalkYards / FindPath from OnUpdate.
 local arrow = assert(io.open("ZoneClearer/Arrow.lua", "r")):read("*a")
-ok(arrow:find("GetActiveWalkYards", 1, true), "Arrow reads GetActiveWalkYards")
+ok(arrow:find("GetActivePath", 1, true), "Arrow reads the active path once for distance and lookahead")
 eq(arrow:find("Router:WalkYards", 1, true), nil, "Arrow OnUpdate no longer calls Router:WalkYards")
 eq(arrow:find("FindPath", 1, true), nil, "Arrow.lua never calls FindPath")
 
