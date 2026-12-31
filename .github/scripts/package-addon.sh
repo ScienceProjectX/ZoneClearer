@@ -29,6 +29,7 @@ CORE_FILES=(
   Trail.lua
   UI.lua
   Polish.lua
+  API.lua
   Bindings.xml
   Core.lua
   ZoneClearerIcon.tga
@@ -139,6 +140,7 @@ cp -p "${ROOT}/THIRD_PARTY_LICENSES.md" "${STAGE}/ZoneClearer/THIRD_PARTY_LICENS
   echo "Trail.lua"
   echo "UI.lua"
   echo "Polish.lua"
+  echo "API.lua"
   echo "Core.lua"
 } > "${STAGE}/ZoneClearer/ZoneClearer.toc"
 
