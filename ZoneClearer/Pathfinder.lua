@@ -1923,11 +1923,24 @@ end
 
 function Pathfinder:GetActiveWalkYards(mapID, px, py, stop)
     local path = self:RequestActivePath(mapID, px, py, stop)
+    local tx = stop and (stop.routeX or stop.x)
+    local ty = stop and (stop.routeY or stop.y)
+    local straight = (stop and tx and ty) and EstimateYards(mapID, px, py, tx, ty) or nil
     if path and type(path.walkYards) == "number" then
-        return path.walkYards, path.fallback
+        local remain = path.walkYards
+        -- A remainder of a few yards while the stop is still far away is the
+        -- gap to the next trail point, not the distance to the stop.
+        if straight and straight > 40 and remain < 12 and (remain + 20) < straight then
+            local full = self.active and self.active.path and self.active.path.walkYards
+            if type(full) == "number" and full > straight * 0.5 then
+                return full, path.fallback
+            end
+            return straight, true
+        end
+        return remain, path.fallback
     end
-    if stop then
-        return EstimateYards(mapID, px, py, stop.routeX or stop.x, stop.routeY or stop.y), true
+    if straight then
+        return straight, true
     end
     return 0, true
 end

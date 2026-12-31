@@ -120,7 +120,7 @@ ok(ui:find("World Overview", 1, true), "overview panel exists")
 ok(ui:find("[Elite]", 1, true), "stop list can show an Elite tag")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.15.17", 1, true), "TOC version is 1.15.17")
+ok(toc:find("## Version: 1.15.18", 1, true), "TOC version is 1.15.18")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.14.0", 1, true), "CHANGELOG has a 1.14.0 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
