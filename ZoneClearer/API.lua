@@ -68,6 +68,7 @@ function API.GetVersion()
 end
 
 function API.GetChangeCounter()
+    -- Reading the counter never rebuilds the route, the trail, or the quest list.
     return changeCounter
 end
 
@@ -166,8 +167,16 @@ end
 
 local function BuildTrail(maxPoints)
     local empty = { uiMapID = nil, points = {} }
-    if not ZC or not ZC.Trail or not ZC.Trail.CurrentPath then return empty end
-    local path, mapID = ZC.Trail:CurrentPath(true)
+    -- Prefer the path the arrow already trimmed this frame. CurrentPath can
+    -- ask the walker again, and it still runs when the drawn map trail is off.
+    local path, mapID
+    local active = ZC and ZC.Pathfinder and ZC.Pathfinder.active
+    if active and active.display and type(active.display.points) == "table" and #active.display.points > 0 then
+        path, mapID = active.display, active.mapID or active.display.mapID
+    elseif ZC and ZC.Trail and ZC.Trail.CurrentPath then
+        path, mapID = ZC.Trail:CurrentPath(true)
+    end
+    if not path then return empty end
     if not path or type(path.points) ~= "table" then return empty end
     local points = {}
     for i = 1, #path.points do

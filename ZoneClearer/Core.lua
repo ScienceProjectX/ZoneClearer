@@ -406,6 +406,8 @@ function ZC:OverviewBackgroundStep()
     if InCombatLockdown and InCombatLockdown() then return false end
     local mapID = self:NextOverviewMap()
     if not mapID or not self.QuestData or not self.QuestData.ScanZone then return false end
+    -- A zone scan on top of a path search is what makes the frame hitch.
+    if self.Pathfinder and self.Pathfinder.HasWork and self.Pathfinder:HasWork() then return false end
     local ok, scan = pcall(self.QuestData.ScanZone, self.QuestData, mapID, self:ScanOpts())
     if ok and type(scan) == "table" then
         self:RememberZoneOverview(scan)
@@ -978,11 +980,13 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if ZC.Sync and ZC.Sync.MarkShareDirty then ZC.Sync.MarkShareDirty() end
         -- Objective counts fire this often. Only a real pickup / turn-in / abandon
         -- (quest ID set changed) drops the current top stop.
-        ZC:MarkOverviewStale()
         if ZC:QuestLogSetChanged() then
+            ZC:MarkOverviewStale()
             ZC:QuestStateChanged(event)
         else
-            ScheduleRefresh(0.35)
+            -- Objective counts change often. Refresh the route, but do not
+            -- restart the background scan of every other zone.
+            ScheduleRefresh(0.6)
         end
     elseif event == "BAG_UPDATE_DELAYED" then
         if ZC.SecretsData and ZC.SecretsData.MarkBagsDirty then ZC.SecretsData:MarkBagsDirty() end
@@ -991,8 +995,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
         end
         -- Collecting items is not a quest pickup or turn-in.
-        ZC:MarkOverviewStale()
-        ScheduleRefresh(0.35)
+        ScheduleRefresh(0.6)
     elseif event == "BANKFRAME_OPENED" then
         if ZC.RecipesData and ZC.RecipesData.SetBankOpen then
             ZC.RecipesData:SetBankOpen(true)
@@ -1699,6 +1702,8 @@ periodicFrame:SetScript("OnUpdate", function(_, elapsed)
     periodicAccum = periodicAccum + (elapsed or 0)
     if periodicAccum < ZC.PERIODIC_RECALC then return end
     periodicAccum = 0
+    -- Keep the route refresh off a frame that is still finishing a path search.
+    if ZC.Pathfinder and ZC.Pathfinder.HasWork and ZC.Pathfinder:HasWork() then return end
     if ZC:ShouldRunPeriodicRefresh() then
         local ok, err = pcall(ZC.Refresh, ZC)
         if not ok then pcall(ZC.Log, ZC, "Periodic refresh error: " .. tostring(err)) end

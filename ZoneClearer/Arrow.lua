@@ -596,15 +596,19 @@ function Arrow:UpdateNavigation()
     -- player, so a nearby trail point is not the stop distance.
     local straight = ZC.Router:DistanceYards(curMap, px, py, stop.routeX or stop.x, stop.routeY or stop.y)
     local dist
-    if ZC.Pathfinder and ZC.Pathfinder.GetActiveWalkYards and ZC.Pathfinder:HasNavData() then
-        dist = ZC.Pathfinder:GetActiveWalkYards(curMap, px, py, stop)
+    local path
+    if ZC.Pathfinder and ZC.Pathfinder.GetActivePath and ZC.Pathfinder:HasNavData() then
+        path = ZC.Pathfinder:GetActivePath(curMap, px, py, stop)
+        if path and type(path.walkYards) == "number" then
+            dist = path.walkYards
+        end
     end
     if type(dist) ~= "number" then
         dist = straight
     elseif straight and straight > 40 and dist < 12 and (dist + 20) < straight then
         dist = straight
     end
-    local aimX, aimY = self:LookaheadPoint(curMap, px, py, stop)
+    local aimX, aimY = self:LookaheadPoint(curMap, px, py, stop, path)
     local facing = self:ReadPlayerFacing()
     self.facingAvailable = facing ~= nil
     local dx = (aimX - px)
@@ -629,13 +633,15 @@ Arrow.LOOKAHEAD_YARDS = 32
 
 -- Aim along the walking trail, far enough ahead that the arrow does not
 -- collapse onto the player. If the trail is missing or short, aim at the stop.
-function Arrow:LookaheadPoint(mapID, px, py, stop)
+function Arrow:LookaheadPoint(mapID, px, py, stop, path)
     local fallbackX = stop and (stop.routeX or stop.x) or px
     local fallbackY = stop and (stop.routeY or stop.y) or py
-    if not stop or not px or not py or not ZC.Pathfinder or not ZC.Pathfinder.GetActivePath then
+    if not stop or not px or not py then
         return fallbackX, fallbackY
     end
-    local path = ZC.Pathfinder:GetActivePath(mapID, px, py, stop)
+    if not path and ZC.Pathfinder and ZC.Pathfinder.GetActivePath then
+        path = ZC.Pathfinder:GetActivePath(mapID, px, py, stop)
+    end
     local points = path and path.points
     if type(points) ~= "table" or #points < 2 or not ZC.Router then
         return fallbackX, fallbackY

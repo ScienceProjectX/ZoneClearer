@@ -42,10 +42,10 @@ Pathfinder.CLEAR_YARDS = 16
 Pathfinder.SLOPE_FREE = 0.22
 Pathfinder.SLOPE_STEEP = 0.85
 Pathfinder.COARSE = 4
-Pathfinder.FRAME_MS = 1.8
+Pathfinder.FRAME_MS = 1.5
 Pathfinder.FRAME_NODES = 220
 Pathfinder.REPATH_COOLDOWN = 1.5
-Pathfinder.DECODE_CLUSTER_CAP = 80
+Pathfinder.DECODE_CLUSTER_CAP = 320
 
 local floor, sqrt, abs, max, min, huge = math.floor, math.sqrt, math.abs, math.max, math.min, math.huge
 local byte = string.byte
@@ -201,6 +201,8 @@ function Pathfinder:InstallMockGrid(spec)
     self.costCacheN = 0
     self.job = nil
     self.active = nil
+    self._activeReq = nil
+    self._pumpCo = nil
 end
 
 function Pathfinder:ClearMockGrid()
@@ -214,6 +216,8 @@ function Pathfinder:ClearMockGrid()
     self.costQueued = {}
     self.job = nil
     self.active = nil
+    self._activeReq = nil
+    self._pumpCo = nil
 end
 
 function Pathfinder:HasNavData()
@@ -363,12 +367,26 @@ function Pathfinder:SetActiveContinent(continent)
     self.activeContinent = continent
 end
 
+local ClockMs
+
+local function SliceOver()
+    local deadline = Pathfinder._sliceDeadline
+    return deadline and coroutine.running() and ClockMs() >= deadline
+end
+
+local function MaybeYield()
+    if SliceOver() then coroutine.yield() end
+end
+
 local function DecodeCluster(self, st, k)
     if st.val[k] ~= nil then return st.val[k] end
     -- Keep only the active continent's decoded grids in the Lua heap.
     if self.activeContinent and st.continent ~= self.activeContinent then
         return false
     end
+    -- A cold cluster decode is the expensive part of a search. Start it on a
+    -- fresh frame instead of stacking several decodes into one hitch.
+    if SliceOver() then coroutine.yield() end
     local raw = UnpackField(st.D, "grid", k + 1)
     if not raw then
         st.val[k] = false
@@ -388,7 +406,9 @@ local function DecodeCluster(self, st, k)
     st.decodedN = (st.decodedN or 0) + 1
     st.decoded[st.decodedN] = k
     local cap = self.DECODE_CLUSTER_CAP or 48
-    if st.decodedN > cap then
+    -- Keep decoded ground for the current search. Evicting it makes the next
+    -- step decode the same cluster again and hitch.
+    if st.decodedN > cap and not self.job and not self.pendingActive then
         local drop = st.decoded[1]
         table.remove(st.decoded, 1)
         st.decodedN = st.decodedN - 1
@@ -596,7 +616,7 @@ end
 -- Fast A*: reused heap arrays, integer keys, generation stamps, no inner alloc.
 ---------------------------------------------------------------------------
 local profileStop = debugprofilestop
-local function ClockMs()
+ClockMs = function()
     if profileStop then return profileStop() end
     return os.clock() * 1000
 end
@@ -902,9 +922,13 @@ local function SearchGrid(opts)
     Pathfinder.searchHitLimit = false
     if not job then return nil end
     while true do
-        local status = StepSearch(job, 1000000, nil)
+        -- A road snap search must pause with the rest of the frame budget.
+        local deadline = Pathfinder._sliceDeadline
+        local status = StepSearch(job, deadline and 80 or 1000000, deadline)
         if status == "done" then return job.cells, job.cost end
-        if status ~= "running" then
+        if status == "running" then
+            if deadline and coroutine.running() then coroutine.yield() end
+        else
             Pathfinder.searchHitLimit = (job.expand or 0) >= (job.maxExpand or 0)
             return nil
         end
@@ -948,9 +972,11 @@ function Pathfinder:SmoothCells(cells, walkable, roadAt, safeAt)
     local out = { cells[1] }
     local i = 1
     while i < #cells do
+        MaybeYield()
         local best = i + 1
         local layer = cells[i].layer or 0
         for j = #cells, i + 2, -1 do
+            MaybeYield()
             local same = true
             for k = i, j do
                 if (cells[k].layer or 0) ~= layer then same = false break end
@@ -1313,6 +1339,7 @@ end
 local function NearestRoadCell(prep, x, y, maxCells)
     local best, bestD
     for r = 0, maxCells do
+        MaybeYield()
         for dx = -r, r do
             for dy = -r, r do
                 if r == 0 or abs(dx) == r or abs(dy) == r then
@@ -1362,6 +1389,7 @@ function Pathfinder:SnapRoadStretches(cells, prep, safeAt)
     local snapCells = max(2, floor((self.ROAD_SNAP_YARDS or 36) / cs + 0.5))
     local mark = {}
     for i = 1, #cells do
+        MaybeYield()
         local c = cells[i]
         if (c.layer or 0) == 0 then
             local road, dist = NearestRoadCell(prep, c.x, c.y, snapCells)
@@ -1393,6 +1421,7 @@ function Pathfinder:SnapRoadStretches(cells, prep, safeAt)
         else
             local j = i
             while j + 1 <= #cells and mark[j + 1] do j = j + 1 end
+            MaybeYield()
             local stretch = StretchYards(cells, i, j, cs)
             local replaced = false
             if stretch >= (self.ROAD_MIN_YARDS or 70) and mark[i] and mark[j] then
@@ -1423,6 +1452,7 @@ end
 local function FinishWorldPath(prep, cells, cost)
     local self = Pathfinder
     local st = prep.st
+    MaybeYield()
     local floorChanges = 0
     for i = 2, #cells do
         if (cells[i].layer or 0) ~= (cells[i - 1].layer or 0) then
@@ -1440,9 +1470,13 @@ local function FinishWorldPath(prep, cells, cost)
         if grade >= (Pathfinder.SLOPE_STEEP or 0.85) then return false end
         return true
     end
+    MaybeYield()
     cells = Pathfinder:SnapRoadStretches(cells, prep, safeAt)
+    MaybeYield()
     local smooth = self:SmoothCells(cells, prep.walkable, prep.roadAt, safeAt)
+    MaybeYield()
     smooth = CurveCells(smooth, safeAt, prep.roadAt)
+    MaybeYield()
     local points = { { x = prep.x1, y = prep.y1 } }
     for i = 1, #smooth do
         local wx = st.x0 + (smooth[i].x + 0.5) * st.cs
@@ -1835,6 +1869,14 @@ function Pathfinder:RequestActivePath(mapID, px, py, stop)
     if not stop then return nil end
     local tx, ty = stop.routeX or stop.x, stop.routeY or stop.y
     if type(tx) ~= "number" or type(ty) ~= "number" then return nil end
+    -- The arrow, the trail, and the shared route table can all ask in one frame.
+    -- Reuse the path already trimmed for this same spot.
+    local stamp = Now()
+    local prev = self._activeReq
+    if prev and self.active and prev.stamp == stamp and prev.mapID == mapID and prev.stopID == stop.id
+        and prev.px == px and prev.py == py and prev.tx == tx and prev.ty == ty and prev.path then
+        return prev.path
+    end
     self:FollowFloor(mapID, px, py)
     self.goalHeight = stop.z or self:StopHeight(mapID, tx, ty)
     self.goalLayer = nil
@@ -1846,12 +1888,14 @@ function Pathfinder:RequestActivePath(mapID, px, py, stop)
         if (trimmed.offPathYards or 0) <= self.OFFPATH_YARDS then
             active.display = trimmed
             active.walkYards = trimmed.walkYards
+            self._activeReq = { stamp = stamp, mapID = mapID, stopID = stop.id, px = px, py = py, tx = tx, ty = ty, path = trimmed }
             return trimmed
         end
         local now = Now()
         if (now - (active.lastRepathAt or 0)) < (self.REPATH_COOLDOWN or 1.5) then
             active.display = trimmed
             active.walkYards = trimmed.walkYards or active.path.walkYards
+            self._activeReq = { stamp = stamp, mapID = mapID, stopID = stop.id, px = px, py = py, tx = tx, ty = ty, path = active.display }
             return active.display
         end
     end
@@ -1864,6 +1908,7 @@ function Pathfinder:RequestActivePath(mapID, px, py, stop)
         active.lastRepathAt = Now()
         active.display = self:TrimPath(path, mapID, px, py)
         active.walkYards = active.display.walkYards or path.walkYards
+        self._activeReq = { stamp = stamp, mapID = mapID, stopID = stop.id, px = px, py = py, tx = tx, ty = ty, path = active.display }
         return active.display
     end
 
@@ -1884,12 +1929,14 @@ function Pathfinder:RequestActivePath(mapID, px, py, stop)
     if active.path then
         active.display = self:TrimPath(active.path, mapID, px, py)
         active.walkYards = active.display.walkYards or active.path.walkYards
+        self._activeReq = { stamp = stamp, mapID = mapID, stopID = stop.id, px = px, py = py, tx = tx, ty = ty, path = active.display }
         return active.display
     end
     -- A live search is in flight or failed to seed; still give callers a drawable path.
     active.path = StraightPath(mapID, px, py, tx, ty)
     active.display = self:TrimPath(active.path, mapID, px, py)
     active.walkYards = active.display.walkYards or active.path.walkYards
+    self._activeReq = { stamp = stamp, mapID = mapID, stopID = stop.id, px = px, py = py, tx = tx, ty = ty, path = active.display }
     return active.display
 end
 
@@ -2155,21 +2202,49 @@ local function FinishJob(self, job)
 end
 
 function Pathfinder:HasWork()
+    if self._pumpCo and coroutine.status(self._pumpCo) == "suspended" then return true end
     if self.job then return true end
     if self.pendingActive then return true end
     if CostQueueLen(self) > 0 then return true end
     return false
 end
 
+-- Run the slice on a coroutine so a budget pause stays inside Pump.
+-- Callers wrap Pump in pcall, and Lua 5.1 cannot yield across pcall.
 function Pathfinder:Pump(budgetMs)
     if self.mock or not self:HasNavData() then
         self.costsPending = false
         return false
     end
-    budgetMs = budgetMs or self.FRAME_MS or 1.8
-    local deadline = ClockMs() + budgetMs
+    budgetMs = budgetMs or self.FRAME_MS or 1.5
+    self._sliceDeadline = ClockMs() + budgetMs
+    local co = self._pumpCo
+    if not co or coroutine.status(co) == "dead" then
+        co = coroutine.create(function()
+            return self:_PumpSlice(budgetMs)
+        end)
+        self._pumpCo = co
+    end
+    local ok, result = coroutine.resume(co)
+    self._sliceDeadline = nil
+    if not ok then
+        self._pumpCo = nil
+        error(result)
+    end
+    if coroutine.status(co) ~= "suspended" then
+        self._pumpCo = nil
+        return result
+    end
+    return true
+end
+
+function Pathfinder:_PumpSlice(budgetMs)
+    budgetMs = budgetMs or self.FRAME_MS or 1.5
     local nodeCap = self.FRAME_NODES or 280
     local progressed = false
+    local function deadline()
+        return self._sliceDeadline or (ClockMs() + budgetMs)
+    end
 
     local function startNext()
         if self.pendingActive then
@@ -2194,7 +2269,7 @@ function Pathfinder:Pump(budgetMs)
         return nil
     end
 
-    while ClockMs() < deadline do
+    while ClockMs() < deadline() do
         if not self.job then
             self.job = startNext()
             if not self.job then break end
@@ -2206,7 +2281,7 @@ function Pathfinder:Pump(budgetMs)
         end
         local job = self.job
         if job and job.search then
-            local status = StepSearch(job.search, nodeCap, deadline)
+            local status = StepSearch(job.search, nodeCap, deadline())
             progressed = true
             if status == "running" then
                 break
@@ -2223,7 +2298,7 @@ function Pathfinder:Pump(budgetMs)
             break
         end
         -- One slice uses the whole frame budget; leftover work waits.
-        if ClockMs() >= deadline then break end
+        if ClockMs() >= deadline() then break end
     end
 
     if (not self.job) and (not self.pendingActive) and CostQueueLen(self) == 0 then
