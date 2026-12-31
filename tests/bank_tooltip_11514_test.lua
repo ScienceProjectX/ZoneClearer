@@ -190,10 +190,10 @@ ok(arrow:find("AddBankTooltip", 1, true), "arrow uses the shared bank tooltip")
 ok(arrow:find("Right-click: Skip this stop | Drag: Move", 1, true), "arrow skip and drag hint stays")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.15.16", 1, true), "TOC version is 1.15.16")
+ok(toc:find("## Version: 1.15.17", 1, true), "TOC version is 1.15.17")
 ok(toc:find("SavedVariablesPerCharacter: ZoneClearerDB", 1, true), "bank cache lives in per-character saved data")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.15.16", 1, true), "CHANGELOG has a 1.15.16 section")
+ok(changelog:find("## v1.15.17", 1, true), "CHANGELOG has a 1.15.17 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 
 print(string.format("bank_tooltip_11514_test: %d passed, %d failed", passed, failed))

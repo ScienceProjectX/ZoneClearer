@@ -1895,6 +1895,9 @@ end
 
 function Pathfinder:NotifyActivePathReady()
     self.activePathUpdated = true
+    if ZC.API and ZC.API.NoteChanged then
+        pcall(ZC.API.NoteChanged, ZC.API)
+    end
     if ZC.Trail then
         ZC.Trail._worldSig = nil
         ZC.Trail._miniWalk = nil

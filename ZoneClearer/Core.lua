@@ -536,6 +536,9 @@ function ZC:Refresh()
         self.lastRoute = {}
         self.lastDeferred = {}
         self.lastArrowTarget = nil
+        if self.API and self.API.NoteChanged then
+            pcall(self.API.NoteChanged, self.API)
+        end
         local quiet = ZoneClearerDB.quietCombat ~= false and self.inCombat
         local tracker = self.UI and self.UI.tracker
         if not quiet and self.UI and self.UI.UpdateTracker and (not tracker or not tracker.IsShown or tracker:IsShown()) then
@@ -683,6 +686,9 @@ function ZC:Refresh()
     self.lastRoute = route
     self.lastDeferred = deferred
     self.lastArrowTarget = arrowTarget
+    if self.API and self.API.NoteChanged then
+        pcall(self.API.NoteChanged, self.API)
+    end
     self._lastRefreshMap = curMap
     self._lastRefreshX = px
     self._lastRefreshY = py

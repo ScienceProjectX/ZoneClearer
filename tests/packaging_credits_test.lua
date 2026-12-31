@@ -37,7 +37,8 @@ ok(readme:find("https://github.com/Questie/QuestieDB", 1, true), "README links Q
 ok(readme:find("https://github.com/cmangos/classic-db", 1, true), "README links CMaNGOS classic-db")
 
 local toc = read("ZoneClearer/ZoneClearer.toc")
-ok(toc:find("## Version: 1.15.16", 1, true), "TOC version is 1.15.16")
+ok(toc:find("## Version: 1.15.17", 1, true), "TOC version is 1.15.17")
+ok(toc:find("API.lua", 1, true), "TOC loads API.lua")
 ok(toc:find("Exits.lua", 1, true), "TOC loads Exits.lua")
 ok(toc:find("Polish.lua", 1, true), "TOC loads Polish.lua")
 ok(toc:find("SavedVariables: ZoneClearerAccount", 1, true), "TOC saves account-wide progress")
@@ -59,6 +60,7 @@ ok(packageScript:find("RecipesData.lua", 1, true), "package script ships Recipes
 ok(packageScript:find("PetsData.lua", 1, true), "package script ships PetsData.lua")
 ok(packageScript:find("TrainersData.lua", 1, true), "package script ships TrainersData.lua")
 ok(packageScript:find("Polish.lua", 1, true), "package script ships Polish.lua")
+ok(packageScript:find("API.lua", 1, true), "package script ships API.lua")
 ok(packageScript:find("Bindings.xml", 1, true), "package script ships Bindings.xml")
 ok(packageScript:find("Exits.lua", 1, true), "package script ships Exits.lua")
 ok(packageScript:find("SpawnRespawn.lua", 1, true), "package script ships SpawnRespawn.lua")

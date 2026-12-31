@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.17
+- Other addons can now show your ZoneClearer route, for example on an external map.
+
 ## v1.15.16
 - Walking trails now follow a nearby road when the road runs the same way, and they trace the road's curves. A road that is well off to the side is left alone, and the trail leaves the road near a stop that sits beside it. The trail goes around water and steep hillsides, and it stays a short way off the shoreline and the mountain edge. Corners on open ground are rounded, but the rounded line does not cut back through water or up a steep face. The arrow and the distance follow this same route.
 
