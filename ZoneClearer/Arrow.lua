@@ -592,18 +592,23 @@ function Arrow:UpdateNavigation()
         return
     end
     self:SetAreaPulse(false)
-    -- Read the already-computed active path. Never start A* from OnUpdate.
+    -- Distance is always to the next stop. The trimmed trail starts on the
+    -- player, so a nearby trail point is not the stop distance.
+    local straight = ZC.Router:DistanceYards(curMap, px, py, stop.routeX or stop.x, stop.routeY or stop.y)
     local dist
     if ZC.Pathfinder and ZC.Pathfinder.GetActiveWalkYards and ZC.Pathfinder:HasNavData() then
         dist = ZC.Pathfinder:GetActiveWalkYards(curMap, px, py, stop)
     end
     if type(dist) ~= "number" then
-        dist = ZC.Router:DistanceYards(curMap, px, py, stop.routeX or stop.x, stop.routeY or stop.y)
+        dist = straight
+    elseif straight and straight > 40 and dist < 12 and (dist + 20) < straight then
+        dist = straight
     end
+    local aimX, aimY = self:LookaheadPoint(curMap, px, py, stop)
     local facing = self:ReadPlayerFacing()
     self.facingAvailable = facing ~= nil
-    local dx = (stop.x - px)
-    local dy = (stop.y - py)
+    local dx = (aimX - px)
+    local dy = (aimY - py)
     -- WoW facing: 0=North, +pi/2=West, pi=South, -pi/2=East; map x=East, y=South
     local targetAngle = math.atan2(-dx, -dy)
     local relAngle = targetAngle - (facing or 0)
@@ -618,6 +623,36 @@ function Arrow:UpdateNavigation()
     self:UpdateIndoorLine()
     local straight = areaDist or ZC.Router:DistanceYards(curMap, px, py, stop.x, stop.y)
     self:UpdateWrongLevelHint(stop, false, straight)
+end
+
+Arrow.LOOKAHEAD_YARDS = 32
+
+-- Aim along the walking trail, far enough ahead that the arrow does not
+-- collapse onto the player. If the trail is missing or short, aim at the stop.
+function Arrow:LookaheadPoint(mapID, px, py, stop)
+    local fallbackX = stop and (stop.routeX or stop.x) or px
+    local fallbackY = stop and (stop.routeY or stop.y) or py
+    if not stop or not px or not py or not ZC.Pathfinder or not ZC.Pathfinder.GetActivePath then
+        return fallbackX, fallbackY
+    end
+    local path = ZC.Pathfinder:GetActivePath(mapID, px, py, stop)
+    local points = path and path.points
+    if type(points) ~= "table" or #points < 2 or not ZC.Router then
+        return fallbackX, fallbackY
+    end
+    local traveled = 0
+    local prevX, prevY = px, py
+    for i = 1, #points do
+        local point = points[i]
+        if point and type(point.x) == "number" and type(point.y) == "number" then
+            traveled = traveled + ZC.Router:DistanceYards(mapID, prevX, prevY, point.x, point.y)
+            prevX, prevY = point.x, point.y
+            if traveled >= self.LOOKAHEAD_YARDS then
+                return point.x, point.y
+            end
+        end
+    end
+    return fallbackX, fallbackY
 end
 
 function Arrow:ReadPlayerFacing()

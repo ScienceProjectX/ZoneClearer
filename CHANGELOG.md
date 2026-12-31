@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.18
+- The waypoint arrow shows the distance to your next stop again, and it turns to follow the walking trail instead of staying stuck a few yards away.
+
 ## v1.15.17
 - Other addons can now show your ZoneClearer route, for example on an external map.
 
