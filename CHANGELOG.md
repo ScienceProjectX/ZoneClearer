@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.15.16
+- Walking trails now follow a nearby road when the road runs the same way, and they trace the road's curves. A road that is well off to the side is left alone, and the trail leaves the road near a stop that sits beside it. The trail goes around water and steep hillsides, and it stays a short way off the shoreline and the mountain edge. Corners on open ground are rounded, but the rounded line does not cut back through water or up a steep face. The arrow and the distance follow this same route.
+
 ## v1.15.15
 - Banked quest items now use the quest log's remaining count. If you already have some of the item in your bags, the bank line shows how many are still needed, and it still says when the bank would finish the quest. Two quests that need the same item no longer both claim the same bag or bank stack. Quest-starting items are found from the quest data even when the item list does not name the quest.
 
