@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.19.1
+- When you are in a quest hub, the route now takes the local pickups and ready hand-ins before it sends you out to kill or collect. Follow-up quests offered after a hand-in are included when they stay in that hub.
+- A hub quest that sends you to another town or another zone can wait until the hub visit right before that trip, as long as you will come back first. It stays on the route as a later stop. If that quest uses the same creatures, items, or objects as the upcoming loop, it is picked up now.
+- After the hub visit, the route groups nearby objectives into one loop and then returns to town. A pickup that shares targets with an area comes before that area, so those kills are not wasted.
+
 ## v1.19.0
 - ZoneClearer can now share anonymous route details with Stellar Cartography to help us find and fix routing problems. The shared details cover the current route, nearby work, and whether a stop was finished or skipped. They do not include character, account, guild, or player names, and they do not include the combat log.
 

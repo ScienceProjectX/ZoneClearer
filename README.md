@@ -10,7 +10,7 @@ ZoneClearer picks a zone and builds a walking route through everything you haven
 - **Dungeon/Raid filter** (off by default): dungeon and raid quests are controlled by the `Dungeon/Raid` checkbox, while `Group/Elite` controls only open-world group and elite quests.
 - **In-area pulse**: when you are inside the current objective area, the arrow becomes a pulsing emerald ring labeled `In area`.
 
-- **Terrain-aware zone routing** across 54 WoW: Forever zones, covering quests you can pick up, quests in progress, and turn-ins, including gray, group and incoming cross-zone quests based on your filters. When nav data is installed, stop order uses walkable, road-preferring travel cost instead of straight-line distance.
+- **Terrain-aware zone routing** across 54 WoW: Forever zones, covering quests you can pick up, quests in progress, and turn-ins, including gray, group and incoming cross-zone quests based on your filters. When nav data is installed, stop order uses walkable, road-preferring travel cost instead of straight-line distance. The routing rules are written down in [docs/ROUTING.md](docs/ROUTING.md).
 - **World Map & Minimap breadcrumb trails**: a dotted trail follows the smoothed walking path to the current stop. Toggle with the Map Trail checkbox or `/zc trail`.
 - **Library Books & Secrets**: 40 library books and 8 secrets are tracked automatically and added to the route (can be toggled).
 - **Zone-unique recipes, companions, and profession trainers**: vendor, drop, and quest recipes and pets, plus expert, artisan, master, and specialization trainers. Pets route when enabled. Trainer routing is off until Profession Trainers is turned on in Filters; the Trainers checklist tab always lists them.

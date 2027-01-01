@@ -684,6 +684,104 @@ function QuestData:GetSourceItemCoordInMap(questID, targetMapID, refX, refY)
     return nil, nil, nil
 end
 
+local function ObjectiveId(entry)
+    if type(entry) == "table" then return entry[1] end
+    return entry
+end
+
+-- Creature, object, and item IDs a quest cares about, including the creatures
+-- and objects that drop a required item. Used to see whether two quests share work.
+function QuestData:GetQuestTargetKeys(questID)
+    local keys = {}
+    if not questID or not (_G.QuestDB and _G.QuestDB.Get) then return keys end
+    local obj = _G.QuestDB.Get(questID, "objectives")
+    if type(obj) ~= "table" then return keys end
+    local function add(kind, id)
+        if id then keys[kind .. ":" .. tostring(id)] = true end
+    end
+    if type(obj[1]) == "table" then
+        for i = 1, #obj[1] do add("c", ObjectiveId(obj[1][i])) end
+    end
+    if type(obj[2]) == "table" then
+        for i = 1, #obj[2] do add("o", ObjectiveId(obj[2][i])) end
+    end
+    if type(obj[3]) == "table" then
+        for i = 1, #obj[3] do
+            local itemID = ObjectiveId(obj[3][i])
+            add("i", itemID)
+            if itemID and _G.ItemDB and _G.ItemDB.Get then
+                local drops = _G.ItemDB.Get(itemID, "npcDrops")
+                if type(drops) == "table" then
+                    for d = 1, #drops do add("c", drops[d]) end
+                end
+                local objectDrops = _G.ItemDB.Get(itemID, "objectDrops")
+                if type(objectDrops) == "table" then
+                    for d = 1, #objectDrops do add("o", objectDrops[d]) end
+                end
+            end
+        end
+    end
+    if type(obj[5]) == "table" then
+        for i = 1, #obj[5] do
+            local entry = obj[5][i]
+            if type(entry) == "table" and type(entry[1]) == "table" then
+                for j = 1, #entry[1] do add("c", entry[1][j]) end
+            end
+        end
+    end
+    return keys
+end
+
+function QuestData:QuestTargetsOverlap(questA, questB)
+    if not questA or not questB or questA == questB then return false end
+    local a = self:GetQuestTargetKeys(questA)
+    local b = self:GetQuestTargetKeys(questB)
+    for key in pairs(a) do
+        if b[key] then return true end
+    end
+    return false
+end
+
+-- Quests that become available after this quest is turned in.
+function QuestData:GetFollowUpQuestIDs(questID)
+    local out, seen = {}, {}
+    if not questID or not (_G.QuestDB and _G.QuestDB.Get) then return out end
+    local nextQ = _G.QuestDB.Get(questID, "nextQuestInChain")
+    if type(nextQ) == "number" and nextQ > 0 then
+        seen[nextQ] = true
+        out[#out + 1] = nextQ
+    end
+    self._followUpIndex = self._followUpIndex or nil
+    if not self._followUpIndex and _G.QuestDB.GetAllIds then
+        local index = {}
+        local ids = _G.QuestDB.GetAllIds()
+        if type(ids) == "table" then
+            for i = 1, #ids do
+                local qid = ids[i]
+                local pre = _G.QuestDB.Get(qid, "preQuestSingle")
+                if type(pre) == "table" then
+                    for p = 1, #pre do
+                        local prev = pre[p]
+                        index[prev] = index[prev] or {}
+                        index[prev][#index[prev] + 1] = qid
+                    end
+                end
+            end
+        end
+        self._followUpIndex = index
+    end
+    local extra = self._followUpIndex and self._followUpIndex[questID]
+    if type(extra) == "table" then
+        for i = 1, #extra do
+            if not seen[extra[i]] then
+                seen[extra[i]] = true
+                out[#out + 1] = extra[i]
+            end
+        end
+    end
+    return out
+end
+
 function QuestData:QuestHasWorldObjectives(questID)
     local obj = _G.QuestDB.Get(questID, "objectives")
     if type(obj) == "table" then
@@ -951,6 +1049,7 @@ function QuestData:GetObjectiveStopsInMap(questID, targetMapID, logObjectives, r
                         questLevel = qLevel,
                         name = qName,
                         sublabel = label or (objName or "Interact"),
+                        objectID = objID,
                         x = x, y = y,
                         mapID = targetMapID,
                     }
@@ -1001,6 +1100,7 @@ function QuestData:GetObjectiveStopsInMap(questID, targetMapID, logObjectives, r
                                     questLevel = qLevel,
                                     name = qName,
                                     sublabel = label or (npcName or "Objective"),
+                                    npcID = entry[1][j],
                                     x = x, y = y,
                                     mapID = targetMapID,
                                 }
