@@ -462,6 +462,8 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
         end
     end
 
+    route = self:BatchTurnIns(uiMapID, route, lockedStopID)
+
     -- Attach live walking distance from player (Euclidean when nav data is absent).
     for i = 1, #route do
         local x, y = stopXY(route[i])
@@ -472,6 +474,55 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
     end
 
     return route, deferredPickups
+end
+
+-- Keep ready turn-ins that share an NPC, or sit within about 60 yards, together
+-- so the player finishes the hub before heading back out.
+function Router:BatchTurnIns(uiMapID, route, lockedStopID)
+    if type(route) ~= "table" or #route < 2 then return route end
+    local startAt = 1
+    if lockedStopID and route[1] and route[1].id == lockedStopID then
+        startAt = 2
+    end
+    local i = startAt
+    while i <= #route do
+        local stop = route[i]
+        if stop and stop.kind == "TURNIN" then
+            local cluster = { i }
+            for j = i + 1, #route do
+                local other = route[j]
+                if other and other.kind == "TURNIN" then
+                    local sameNpc = stop.npcID and other.npcID and stop.npcID == other.npcID
+                    local yards = self:DistanceYards(uiMapID, stop.x or 50, stop.y or 50, other.x or 50, other.y or 50)
+                    if sameNpc or yards <= 60 then
+                        cluster[#cluster + 1] = j
+                    end
+                end
+            end
+            if #cluster > 1 then
+                local picked = {}
+                for c = 1, #cluster do picked[cluster[c]] = route[cluster[c]] end
+                local rebuilt = {}
+                for r = 1, #route do
+                    if r == i then
+                        for c = 1, #cluster do
+                            local item = picked[cluster[c]]
+                            item.batchCount = #cluster
+                            rebuilt[#rebuilt + 1] = item
+                        end
+                    end
+                    if not picked[r] then rebuilt[#rebuilt + 1] = route[r] end
+                end
+                route = rebuilt
+                i = i + #cluster
+            else
+                i = i + 1
+            end
+        else
+            i = i + 1
+        end
+    end
+    return route
 end
 
 ---------------------------------------------------------------------------

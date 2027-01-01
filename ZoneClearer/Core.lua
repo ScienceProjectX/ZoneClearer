@@ -51,6 +51,9 @@ local DEFAULTS = {
     markInGroup = true,
     showFriendlyNameplates = false,
     showZoneRep = false,
+    showPeerProgress = true,
+    hunterSupplies = true,
+    ammoThreshold = 400,
 }
 
 local function DeepCopyTable(src)
@@ -103,6 +106,9 @@ function ZC:MigrateSavedVariables()
     if db.markInGroup == nil then db.markInGroup = true end
     if db.showFriendlyNameplates == nil then db.showFriendlyNameplates = false end
     if db.showZoneRep == nil then db.showZoneRep = false end
+    if db.showPeerProgress == nil then db.showPeerProgress = true end
+    if db.hunterSupplies == nil then db.hunterSupplies = true end
+    if db.ammoThreshold == nil then db.ammoThreshold = 400 end
 end
 
 local CATEGORY_ORDER = { "quests", "secrets", "recipes", "pets", "trainers" }
@@ -643,6 +649,10 @@ function ZC:Refresh()
         for id in pairs(self.Sync.partySkips) do ignored[id] = true end
     end
     local route, deferred = self.Router:Solve(targetMapID, scan.stops, startX, startY, ignored, lockID, scan.slotInfo)
+    if self.HunterSupplies and self.HunterSupplies.MaybeRemind then
+        local okH, reminded = pcall(self.HunterSupplies.MaybeRemind, self.HunterSupplies, targetMapID, route, startX, startY)
+        if okH and type(reminded) == "table" then route = reminded end
+    end
     if not pinnedLocal then
         route, deferred = self:KeepTopWithinMargin(targetMapID, scan, route, deferred, startX, startY, prevTopID)
         route, deferred = self:PreferNearbyObjective(targetMapID, scan, route, deferred, startX, startY)
@@ -1154,6 +1164,15 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         if ZC.Sync and ZC.Sync.ShareMissingQuests then ZC.Sync.ShareMissingQuests() end
     elseif cmd == "sync" then
         ZC:SetSyncGroup(not (ZoneClearerDB.syncGroup == true))
+    elseif cmd == "ammo" then
+        local n = tonumber(rest)
+        if n and ZC.HunterSupplies and ZC.HunterSupplies.SetThreshold and ZC.HunterSupplies:SetThreshold(n) then
+            ZC:Print("Ammo reminder threshold set to " .. tostring(math.floor(n)) .. ".")
+            ZC:Refresh()
+        else
+            local cur = ZC.HunterSupplies and ZC.HunterSupplies.Threshold and ZC.HunterSupplies:Threshold() or 400
+            ZC:Print("Ammo reminder threshold is " .. tostring(cur) .. ". Use /zc ammo 400 to change it.")
+        end
     elseif cmd == "follow" then
         ZoneClearerDB.followMyRoute = not (ZoneClearerDB.followMyRoute ~= false)
         ZC:Print("Follow party route " .. ((ZoneClearerDB.followMyRoute ~= false) and "on." or "off."))

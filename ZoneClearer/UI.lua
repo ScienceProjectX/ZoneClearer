@@ -1702,7 +1702,18 @@ function UI:UpdateTracker(scan, route, deferredPickups)
             if stop.tag == "ELITE" then extraTag = "|cFFFF6666[Elite]|r "
             elseif stop.tag == "GROUP" then extraTag = "|cFFFFAA33[Group]|r " end
             local group = (scan.instanceChecklist and stop.sublabel) and (stop.sublabel .. ": ") or ""
-            row.text:SetText(group .. tagPrefix .. pinPrefix .. catTag .. extraTag .. (stop.name or "Stop"))
+            local progressSuffix = ""
+            if stop.questID and ZC.Sync and ZC.Sync.FormatSharedProgress then
+                local okP, shared = pcall(ZC.Sync.FormatSharedProgress, stop.questID)
+                if okP and type(shared) == "string" and shared ~= "" then
+                    progressSuffix = "  " .. shared
+                end
+            end
+            local batchSuffix = ""
+            if stop.batchCount and stop.batchCount > 1 and stop.kind == "TURNIN" then
+                batchSuffix = "  (" .. tostring(stop.batchCount) .. " turn-ins here)"
+            end
+            row.text:SetText(group .. tagPrefix .. pinPrefix .. catTag .. extraTag .. (stop.name or "Stop") .. progressSuffix .. batchSuffix)
             Ellipsize(row.text)
             if row.skipBtn then
                 if ZC.CanSkipStop and ZC:CanSkipStop(stop) then row.skipBtn:Show() else row.skipBtn:Hide() end
@@ -1992,7 +2003,7 @@ function UI:CreateFiltersPanel()
     if not self.tracker then return nil end
 
     local f = CreateFrame("Frame", "ZoneClearerFiltersFrame", UIParent, "BackdropTemplate")
-    f:SetSize(FILTER_WIDTH, 1004)
+    f:SetSize(FILTER_WIDTH, 1052)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -2197,6 +2208,18 @@ function UI:CreateFiltersPanel()
         end
     end)
     self.fZoneRep:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fPeerProgress = CreateCompactCheck(f, "Show party objective progress", "When party sync is linked, show each synced member's objective counts next to yours.", function(v)
+        ZoneClearerDB.showPeerProgress = v and true or false
+        ZC:Refresh()
+    end)
+    self.fPeerProgress:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fHunter = CreateCompactCheck(f, "Hunter supplies reminder", "For hunters, remind you to buy ammo or pet food before leaving a town. On by default for hunters.", function(v)
+        ZoneClearerDB.hunterSupplies = v and true or false
+        ZC:Refresh()
+    end)
+    self.fHunter:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
 
     f:SetScript("OnHide", function()
         if UI.filtersBtn then UI.filtersBtn:SetText("Filters") end
@@ -2277,6 +2300,8 @@ function UI:SyncFiltersPanel()
     set(self.fMarkGroup, ZoneClearerDB.markInGroup ~= false)
     set(self.fMarkPlates, ZoneClearerDB.showFriendlyNameplates == true)
     set(self.fZoneRep, ZoneClearerDB.showZoneRep == true)
+    set(self.fPeerProgress, ZoneClearerDB.showPeerProgress ~= false)
+    set(self.fHunter, ZoneClearerDB.hunterSupplies ~= false)
     local markOn = ZoneClearerDB.markNextTarget ~= false
     if self.fMarkGroup then
         if markOn then if self.fMarkGroup.Enable then self.fMarkGroup:Enable() end else if self.fMarkGroup.Disable then self.fMarkGroup:Disable() end end
@@ -2570,11 +2595,18 @@ function UI:PopulateChecklist(scan)
     if self.clTab == "QUESTS" or self.clTab == "REMAINING" then
         for i = 1, #(scan.questsRemaining or {}) do
             local q = scan.questsRemaining[i]
+            local questLabel = string.format("[%d] %s", q.level or 0, q.name or "Quest")
+            if q.questID and ZC.Sync and ZC.Sync.FormatSharedProgress then
+                local okP, shared = pcall(ZC.Sync.FormatSharedProgress, q.questID)
+                if okP and type(shared) == "string" and shared ~= "" then
+                    questLabel = questLabel .. "  " .. shared
+                end
+            end
             items[#items + 1] = {
                 icon = (q.status == "TURNIN" and ZC.Arrow.ICONS.TURNIN)
                     or (q.status == "ACTIVE" and ZC.Arrow.ICONS.OBJECTIVE)
                     or ZC.Arrow.ICONS.PICKUP,
-                text = string.format("[%d] %s", q.level or 0, q.name or "Quest"),
+                text = questLabel,
                 right = q.status or "",
                 tooltipTitle = q.name or "Quest",
                 tooltipSub = string.format("Quest Level %d — %s (ID %s)", q.level or 0, q.status or "AVAILABLE", tostring(q.questID or q.id or "?")),
@@ -3069,6 +3101,14 @@ function UI:BuildDiagnosticsText(opts)
             add("Trail fallback: " .. tostring(ZC.Pathfinder.lastFallbackReason))
         end
     end
+    if ZC.HunterSupplies and ZC.HunterSupplies.DiagLines then
+        local okH, linesH = pcall(ZC.HunterSupplies.DiagLines, ZC.HunterSupplies)
+        if okH and type(linesH) == "table" then
+            for i = 1, #linesH do add(linesH[i]) end
+        end
+    end
+    add("Party objective progress: " .. ((ZoneClearerDB and ZoneClearerDB.showPeerProgress ~= false) and "on" or "off"))
+    add("Turn-in batching: on")
     if ZC.ZoneRep and ZC.ZoneRep.DiagLines then
         local okR, linesR = pcall(ZC.ZoneRep.DiagLines, ZC.ZoneRep)
         if okR and type(linesR) == "table" then
@@ -3716,6 +3756,8 @@ function UI:RegisterOptionsPanel()
         { key = "markInGroup", label = "Also mark while in a group (leader only)", tip = "In a party, only the leader marks. In a raid, the leader or an assist can mark. Marks appear once the NPC's nameplate is visible.", def = true },
         { key = "showFriendlyNameplates", label = "Show friendly nameplates so vendors can be marked", tip = "Turn on friendly nameplates so a vendor or quest giver can receive a star. Off unless you choose it. Marks appear once the NPC's nameplate is visible.", def = false },
         { key = "showZoneRep", label = "Show zone reputation", tip = "Show reputation for factions you can gain with in the current zone. Off by default.", def = false },
+        { key = "showPeerProgress", label = "Show party objective progress", tip = "When party sync is linked, show each synced member's objective counts next to yours.", def = true },
+        { key = "hunterSupplies", label = "Hunter supplies reminder", tip = "For hunters, remind you to buy ammo or pet food before leaving a town. On by default for hunters.", def = true },
         { key = "minimapHide", label = "Hide Minimap Button", tip = "Hide the minimap button.", def = false },
     }
     local advancedFrom = 8

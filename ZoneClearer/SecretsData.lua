@@ -1759,6 +1759,39 @@ local function ProgressFor(progress, qid)
     return progress[qid] or progress[tonumber(qid)] or progress[tostring(qid)]
 end
 
+-- "4/8 · Bramble 6/8" for the tracker and quest rows. Older peers without counts are left off.
+function Sync.FormatSharedProgress(questID)
+    if not ZoneClearerDB or ZoneClearerDB.showPeerProgress == false then return nil end
+    if not Sync.IsEnabled or not Sync.IsEnabled() then return nil end
+    if not Sync.HasCommittedPeer or not Sync.HasCommittedPeer() then return nil end
+    questID = tonumber(questID)
+    if not questID then return nil end
+    local myProgress = Sync.myProgress
+    if type(myProgress) ~= "table" and Sync.BuildMyProgress then
+        myProgress = Sync.BuildMyProgress()
+    end
+    local mine = ProgressFor(myProgress, questID)
+    local mineText = mine and Sync.FormatObjectiveList(mine) or nil
+    local parts = {}
+    if mineText then parts[#parts + 1] = mineText end
+    local names = {}
+    for name in pairs(Sync.peers or {}) do names[#names + 1] = name end
+    table.sort(names)
+    for i = 1, #names do
+        local peer = Sync.peers[names[i]]
+        if peer and peer.zone and peer.hasProgress then
+            local objs = ProgressFor(peer.progress, questID)
+            local text = objs and Sync.FormatObjectiveList(objs) or nil
+            if text then
+                local label = (Sync.DisplayName and Sync.DisplayName(names[i])) or names[i]
+                parts[#parts + 1] = tostring(label) .. " " .. text
+            end
+        end
+    end
+    if #parts == 0 then return nil end
+    return table.concat(parts, " · ")
+end
+
 -- Self plus every synced peer. Used by the party progress panel.
 function Sync.PartyProgressMembers()
     local members = {}
