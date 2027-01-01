@@ -49,7 +49,7 @@ ok(names.valley_of_trials_hut, "Valley of Trials has exit data")
 ok(names.camp_narache, "Camp Narache has exit data")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.1", 1, true), "TOC version is 1.20.1")
+ok(toc:find("## Version: 1.20.2", 1, true), "TOC version is 1.20.2")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.1", 1, true), "CHANGELOG has a 1.15.1 section")
 ok(changelog:find("ellipsis", 1, true), "changelog mentions ellipsis for narrow windows")

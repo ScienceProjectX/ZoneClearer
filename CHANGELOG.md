@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.20.2
+- The arrow distance now keeps up while you move. It no longer stays stuck on an old number, including for a pet vendor in another town. If the stop is on another map, the arrow names that place instead of showing a yard count that cannot be trusted. If your position cannot be read, the arrow says so instead of leaving the last number on screen.
+
 ## v1.20.1
 - When a city guard marks a place on the map, the arrow and the next-stop list now point there first. The stop is labeled as guard directions, not as a quest. It clears when you arrive, when a new guard flag replaces it, when you leave that zone, or after 10 minutes. Then the normal route comes back. You can turn this off in the filters. It is on unless you turn it off.
 

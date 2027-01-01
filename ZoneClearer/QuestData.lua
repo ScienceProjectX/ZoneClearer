@@ -225,18 +225,23 @@ function QuestData:GetPlayerPosOnMap(targetMapID)
         local x, y = ReadPos(best)
         if x then return targetMapID, x, y end
     end
-    -- 1) Ask for the player's position directly on the target zone map.
-    local x, y = ReadPos(targetMapID)
-    if x then return targetMapID, x, y end
 
-    -- 2) World-coordinate fallback on the same continent.
-    local px, py = ReadPos(best)
-    if best and px then
-        local c1, wx, wy = WorldFromMap(best, px, py)
+    -- A direct read of another map can stay stuck on the last spot the player
+    -- stood there. Only trust it when the live position on the current map
+    -- converts to the same place.
+    local liveX, liveY = ReadPos(best)
+    local convertedX, convertedY
+    if best and liveX then
+        local c1, wx, wy = WorldFromMap(best, liveX, liveY)
         if wx then
-            local mx, my = MapFromWorld(targetMapID, c1, wx, wy)
-            if mx then return targetMapID, mx, my end
+            convertedX, convertedY = MapFromWorld(targetMapID, c1, wx, wy)
         end
+    end
+    if convertedX then return targetMapID, convertedX, convertedY end
+    -- Only if the current map cannot give a live position, accept a direct read.
+    if not liveX then
+        local x, y = ReadPos(targetMapID)
+        if x then return targetMapID, x, y end
     end
     if UnitPosition then
         local ok, uy, ux, _, inst = pcall(UnitPosition, "player")
