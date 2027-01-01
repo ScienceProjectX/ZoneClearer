@@ -2,6 +2,10 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.20.4
+- Walking no longer hitches every second. The arrow distance still updates as you move. ZoneClearer rebuilds the route after a longer walk, or when quests change, instead of scanning the whole zone on every short step.
+- While we are building and testing, ZoneClearer can share its own error notes and a short performance summary with Stellar Cartography. Other addons' errors are left alone. You can turn that sharing off.
+
 ## v1.20.3
 - In Thunder Bluff the walking route now uses the rope bridges between the mesas and the lifts down to the ground. It no longer draws a line across the open gap or off a cliff.
 - You can hide the route and pins on the world map, and separately on the minimap. Both stay on unless you turn them off. The arrow and the route itself keep working.

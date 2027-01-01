@@ -123,7 +123,7 @@ ZC:Catch(boom)
 eq(#reports, 3, "Catch uses the same message dedupe")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.3", 1, true), "TOC version is 1.20.3")
+ok(toc:find("## Version: 1.20.4", 1, true), "TOC version is 1.20.4")
 ok(toc:find("BugReport.lua", 1, true), "TOC loads BugReport.lua")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.16.1", 1, true), "CHANGELOG has a 1.16.1 section")

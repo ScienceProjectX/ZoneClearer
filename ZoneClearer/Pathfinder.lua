@@ -420,6 +420,9 @@ local function DecodeCluster(self, st, k)
             st.clear = {}
         end
     end
+    -- A cold decode can use the whole frame slice. Leave the rest of the
+    -- search for later frames instead of stacking A* on top of the decode.
+    if SliceOver() then coroutine.yield() end
     return val
 end
 
@@ -1057,6 +1060,29 @@ local function CacheKey(mapID, x1, y1, x2, y2)
     local floor = Pathfinder.knownFloor and Pathfinder.knownFloor.layer or "-"
     local height = Pathfinder.goalHeight or "-"
     return string.format("%s:%.2f:%.2f:%.2f:%.2f:%s:%s", tostring(mapID), x1, y1, x2, y2, tostring(floor), tostring(height))
+end
+
+-- Walking a few yards must not throw away every stop-to-stop cost. Snap the
+-- query to about 20 yards so a moving player still hits the cache.
+Pathfinder.COST_SNAP_YARDS = 20
+
+local function SnapCostCoord(mapID, x, y)
+    local sx, sy = 35.0, 23.33
+    if ZC.Router and ZC.Router.GetMapScale then
+        sx, sy = ZC.Router:GetMapScale(mapID)
+    end
+    local snap = Pathfinder.COST_SNAP_YARDS or 20
+    if sx < 1 then sx = 1 end
+    if sy < 1 then sy = 1 end
+    local qx = math.floor((x * sx) / snap + 0.5) * snap / sx
+    local qy = math.floor((y * sy) / snap + 0.5) * snap / sy
+    return qx, qy
+end
+
+local function CostCacheKey(mapID, x1, y1, x2, y2)
+    local qx1, qy1 = SnapCostCoord(mapID, x1, y1)
+    local qx2, qy2 = SnapCostCoord(mapID, x2, y2)
+    return CacheKey(mapID, qx1, qy1, qx2, qy2)
 end
 
 local function EstimateYards(mapID, x1, y1, x2, y2)
@@ -1709,13 +1735,15 @@ function Pathfinder:QueueCost(mapID, x1, y1, x2, y2)
     self.costQueue = self.costQueue or {}
     self.costQueueHead = self.costQueueHead or 1
     self.costQueued = self.costQueued or {}
-    local key = CacheKey(mapID, x1, y1, x2, y2)
+    local key = CostCacheKey(mapID, x1, y1, x2, y2)
     local cached = self.costCache[key]
     if cached and not cached.fallback then return end
     if cached and cached.fallback and cached.retryAt and Now() < cached.retryAt then return end
     if self.costQueued[key] then return end
     self.costQueued[key] = true
-    self.costQueue[#self.costQueue + 1] = { mapID = mapID, x1 = x1, y1 = y1, x2 = x2, y2 = y2, key = key }
+    local qx1, qy1 = SnapCostCoord(mapID, x1, y1)
+    local qx2, qy2 = SnapCostCoord(mapID, x2, y2)
+    self.costQueue[#self.costQueue + 1] = { mapID = mapID, x1 = qx1, y1 = qy1, x2 = qx2, y2 = qy2, key = key }
     self.costsPending = true
 end
 
@@ -1751,7 +1779,7 @@ end
 function Pathfinder:TravelCost(mapID, x1, y1, x2, y2, opts)
     opts = opts or {}
     self.costCache = self.costCache or {}
-    local key = CacheKey(mapID, x1, y1, x2, y2)
+    local key = CostCacheKey(mapID, x1, y1, x2, y2)
     local cached = self.costCache[key]
     if cached and (not cached.fallback or (cached.retryAt and Now() < cached.retryAt)) then
         return cached.cost, cached.walk, cached.fallback
@@ -1764,7 +1792,9 @@ function Pathfinder:TravelCost(mapID, x1, y1, x2, y2, opts)
 
     -- Unit tests on the tiny mock grid still resolve costs immediately.
     if self.mock or opts.sync then
-        local path = self:FindPath(mapID, x1, y1, x2, y2)
+        local qx1, qy1 = SnapCostCoord(mapID, x1, y1)
+        local qx2, qy2 = SnapCostCoord(mapID, x2, y2)
+        local path = self:FindPath(mapID, qx1, qy1, qx2, qy2)
         CacheCost(self, key, path, euclid, true)
         local c = self.costCache[key]
         return c.cost, c.walk, c.fallback
@@ -2288,6 +2318,8 @@ function Pathfinder:_PumpSlice(budgetMs)
                 progressed = true
             end
         end
+        -- Starting a job can decode clusters. If that used the slice, wait.
+        if ClockMs() >= deadline() then break end
         local job = self.job
         if job and job.search then
             local status = StepSearch(job.search, nodeCap, deadline())

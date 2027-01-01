@@ -93,6 +93,11 @@ ZoneClearer shares a small read-only view of the current route so another addon,
 - `GetQuestAreas(max)` returns compact objective areas for active quests in the current zone: quest id, title, map id, a centre from 0 to 1, a rough radius in those same map units, and a small outline when one is known.
 - `GetRouteSnapshot()` describes the current route. Its first stop includes kind, name, mapID, x, and y. A guard directions flag uses kind guardflag and is listed first while it is active.
 - `ActiveGuardFlag()` returns the active guard flag as kind, name, mapID, x, and y, or nothing when no flag is active. Coordinates are from 0 to 1.
+- `GetDebugLogging()` returns whether debug sharing is on. It is on unless the debugLogging setting is turned off.
+- `GetDebugErrors(sinceId)` returns ZoneClearer's own recent errors. Each entry has an id, message, first stack lines, count, first and last time, and the ZoneClearer version. Pass the last seq you already read to get only newer entries.
+- `GetPerfSummary()` returns the last 60 seconds of timing for the arrow, pathfinder, routing, zone scan, map pins, trail, snapshot, refresh, and the walking update. Each part has total milliseconds, call count, worst single call, and how many calls ran over 8 ms and over 16 ms.
+
+The exact field names are in docs/ZC-TELEMETRY-API-CONTRACT.md.
 
 If ZoneClearer is not ready yet, these calls return empty lists instead of failing. They do no extra work until another addon asks, and they reuse the last answer until the route changes.
 

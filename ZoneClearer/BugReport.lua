@@ -150,6 +150,9 @@ end
 function ZC:Catch(fn, ...)
     local ok, a, b, c, d = pcall(fn, ...)
     if not ok then
+        if self.Debug and self.Debug.RecordError then
+            pcall(self.Debug.RecordError, self.Debug, a)
+        end
         self:ForwardLuaError(a)
         return false, a
     end

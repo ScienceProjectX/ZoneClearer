@@ -292,7 +292,9 @@ function Arrow:Create()
         if elapsedAcc < 0.05 then return end
         elapsedAcc = 0
         -- A single error must not switch this handler off and freeze the distance.
+        local perfStart = ZC.Debug and ZC.Debug.PerfNow and ZC.Debug:PerfNow()
         local ok, err = pcall(Arrow.UpdateNavigation, Arrow)
+        if perfStart then ZC.Debug:NotePerf("arrow", perfStart) end
         if not ok and Arrow.distText then
             Arrow.distText:SetText("|cFFFFAA33Position unavailable|r")
             if ZC.Log then pcall(ZC.Log, ZC, "Arrow update error: " .. tostring(err)) end
