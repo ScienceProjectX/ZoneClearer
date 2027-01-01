@@ -50,6 +50,7 @@ local DEFAULTS = {
     markNextTarget = true,
     markInGroup = true,
     showFriendlyNameplates = false,
+    showZoneRep = false,
 }
 
 local function DeepCopyTable(src)
@@ -101,6 +102,7 @@ function ZC:MigrateSavedVariables()
     if db.markNextTarget == nil then db.markNextTarget = true end
     if db.markInGroup == nil then db.markInGroup = true end
     if db.showFriendlyNameplates == nil then db.showFriendlyNameplates = false end
+    if db.showZoneRep == nil then db.showZoneRep = false end
 end
 
 local CATEGORY_ORDER = { "quests", "secrets", "recipes", "pets", "trainers" }
@@ -698,6 +700,9 @@ function ZC:Refresh()
     if self.Markers and self.Markers.RequestScan then
         pcall(self.Markers.RequestScan, self.Markers)
     end
+    if self.ZoneRep and self.ZoneRep.RequestUpdate then
+        pcall(self.ZoneRep.RequestUpdate, self.ZoneRep)
+    end
     if self.API and self.API.NoteChanged then
         pcall(self.API.NoteChanged, self.API)
     end
@@ -880,6 +885,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if ZC.Polish and ZC.Polish.ApplyChrome then pcall(ZC.Polish.ApplyChrome, ZC.Polish) end
         if ZC.Polish and ZC.Polish.ShowTour then pcall(ZC.Polish.ShowTour, ZC.Polish, false) end
         if ZC.Markers and ZC.Markers.Init then pcall(ZC.Markers.Init, ZC.Markers) end
+        if ZC.ZoneRep and ZC.ZoneRep.Init then pcall(ZC.ZoneRep.Init, ZC.ZoneRep) end
         if not ZoneClearerDB.showTracker and ZC.UI.tracker then
             ZC.UI.tracker:Hide()
         end
