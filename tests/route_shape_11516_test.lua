@@ -344,7 +344,7 @@ ok(live and not live.fallback, "the live trail is a nav route")
 print(string.format("live search frames=%d worstSlice=%.3fs", frames, worst))
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.19.1", 1, true), "TOC version is 1.19.1")
+ok(toc:find("## Version: 1.20.0", 1, true), "TOC version is 1.20.0")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.19", 1, true), "CHANGELOG has a 1.15.19 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")

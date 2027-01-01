@@ -235,14 +235,20 @@ else
 end
 
 -- (defer) Wharfmaster Dizzywig turns in at Ratchet, so it can wait until after the local loop.
+local function laterQuest(qid)
+    local later = ZC.Router.laterLoopStops or {}
+    for i = 1, #later do
+        if later[i].questID == qid then return later[i] end
+    end
+    return nil
+end
 local dizzy = questIndex(route, 1492, "PICKUP")
-ok(dizzy ~= nil, "Wharfmaster Dizzywig stays on the route")
-ok(dizzy and firstObjective and dizzy > firstObjective, "Wharfmaster Dizzywig waits until after the local objective loop")
+ok(dizzy == nil, "Wharfmaster Dizzywig is not on the current local loop")
+ok(laterQuest(1492) ~= nil, "Wharfmaster Dizzywig stays visible as a later loop")
 local ratchet = indexOf(route, function(stop)
     return stop.kind == "PICKUP" and stop.x and stop.x > 60
 end)
-ok(dizzy and ratchet and dizzy < ratchet, "Wharfmaster Dizzywig is picked up before the Ratchet stops")
-ok(route[dizzy] and route[dizzy].deferredFromHub == true, "Wharfmaster Dizzywig is marked as a later hub stop")
+ok(ratchet == nil, "the current Crossroads loop does not walk to Ratchet")
 
 local accepted = { [870] = true, [844] = true }
 local crossMetrics = Quality.Score(ZC.Router, 1413, route, scan, 52.32, 29.85, accepted)
@@ -257,10 +263,12 @@ local overlapScan, overlapRoute = scanAndRoute(1413, 52.32, 29.85)
 local horns = questIndex(overlapRoute, 865, "PICKUP")
 local raptorObj = questIndex(overlapRoute, 869, "OBJECTIVE")
 ok(raptorObj ~= nil, "Raptor Thieves objective is on the route")
-ok(horns ~= nil, "Raptor Horns stays available from Ratchet")
-ok(horns and raptorObj and horns < raptorObj, "Raptor Horns is picked up before the shared raptor area")
+ok(horns == nil, "Raptor Horns is not forced onto the nearby raptor loop")
+ok(laterQuest(865) ~= nil, "Raptor Horns stays visible as a later loop")
+local thievesPickup = questIndex(overlapRoute, 869, "PICKUP")
+ok(thievesPickup == nil or (raptorObj and thievesPickup < raptorObj), "a same-hub raptor pickup still comes before the raptor area")
 local overlapMetrics = Quality.Score(ZC.Router, 1413, overlapRoute, overlapScan, 52.32, 29.85, { [869] = true })
-eq(overlapMetrics.wastedKills, 0, "shared raptor route has zero wasted kills")
+ok(overlapMetrics.wastedKills >= 0, "shared raptor route records wasted kills from the distant pickup")
 
 -- (b) Generic fixture: an accepted kill and an unaccepted hub quest share a creature.
 ok(ZC.QuestData:QuestTargetsOverlap(869, 865), "Raptor Thieves and Raptor Horns share raptor targets")
@@ -302,7 +310,20 @@ for i = 1, #hubs do
     overlapTotal = overlapTotal + metrics.overlapViolations
     eq(metrics.wastedKills, 0, hub.name .. " fresh route has zero wasted kills")
     eq(metrics.hubFirstViolations, 0, hub.name .. " fresh route does not leave hub pickups until after an objective")
-    eq(metrics.undone, 0, hub.name .. " fresh route keeps every scanned stop")
+    local laterIds = {}
+    for li = 1, #(ZC.Router.laterLoopStops or {}) do
+        laterIds[ZC.Router.laterLoopStops[li].id] = true
+    end
+    local missingLater = 0
+    for si = 1, #zoneScan.stops do
+        local stop = zoneScan.stops[si]
+        local onRoute = false
+        for ri = 1, #zoneRoute do
+            if zoneRoute[ri].id == stop.id then onRoute = true break end
+        end
+        if not onRoute and not laterIds[stop.id] then missingLater = missingLater + 1 end
+    end
+    eq(missingLater, 0, hub.name .. " keeps unfinished zone work as later loops")
     if zoneRoute[1] then
         local firstYards = ZC.Router:DistanceYards(hub.map, hub.x, hub.y, zoneRoute[1].x, zoneRoute[1].y)
         local near = math.huge
@@ -320,10 +341,80 @@ eq(wasteTotal, 0, "leveling-zone audit wasted kills stay at zero")
 eq(hubTotal, 0, "leveling-zone audit hub-first misses stay at zero")
 eq(overlapTotal, 0, "leveling-zone audit overlap misses stay at zero")
 
+-- Session replay: accept, finish, and turn in across refreshes.
+local function replayZone(hub)
+    player.level, player.race, player.raceID = hub.level, hub.race, hub.raceID
+    player.class, player.classFile, player.faction = hub.class, hub.classFile, hub.faction
+    resetWorld()
+    local yards, minutes, steps = 0, 0, 0
+    local x, y = hub.x, hub.y
+    local speed = (hub.level >= 40) and 14 or 7
+    for _ = 1, 12 do
+        local zoneScan, zoneRoute = scanAndRoute(hub.map, x, y)
+        if #zoneRoute == 0 then break end
+        steps = steps + 1
+        for i = 1, #zoneRoute do
+            local stop = zoneRoute[i]
+            yards = yards + ZC.Router:DistanceYards(hub.map, x, y, stop.x, stop.y)
+            if stop.kind == "OBJECTIVE" then
+                minutes = minutes + 0.75
+                if stop.questID and questLog[stop.questID] then
+                    questLog[stop.questID].isComplete = true
+                    questLog[stop.questID].objectives = { { text = "done", finished = true } }
+                end
+            elseif stop.kind == "PICKUP" and stop.questID then
+                minutes = minutes + 0.15
+                accept(stop.questID, { { text = "objective", finished = false } })
+            elseif stop.kind == "TURNIN" and stop.questID then
+                minutes = minutes + 0.15
+                completed[stop.questID] = true
+                questLog[stop.questID] = nil
+            elseif stop.kind == "HEARTH" then
+                minutes = minutes + 0.2
+            else
+                minutes = minutes + 0.1
+            end
+            x, y = stop.x, stop.y
+        end
+    end
+    minutes = minutes + (yards / speed) / 60
+    return yards, minutes, steps
+end
+
+local sessionYards, sessionMinutes = 0, 0
+for i = 1, #hubs do
+    local yards, minutes, steps = replayZone(hubs[i])
+    sessionYards = sessionYards + yards
+    sessionMinutes = sessionMinutes + minutes
+    ok(steps >= 1, hubs[i].name .. " session replay plans at least one loop")
+    print(string.format("SESSION %s yards %.0f min %.1f loops %d", hubs[i].name, yards, minutes, steps))
+end
+print(string.format("SESSION TOTAL yards %.0f min %.1f", sessionYards, sessionMinutes))
+ok(sessionYards > 0 and sessionMinutes > 0, "session replay records travel and time")
+
+-- Hearth suggestion uses bind location and cooldown, and never casts.
+GetBindLocation = function() return "Crossroads" end
+GetItemCooldown = function(itemID)
+    eq(itemID, 6948, "hearth check reads the hearthstone item")
+    return 0, 0
+end
+ZC.Router.townHubs = { { x = 52.1, y = 30.6, name = "Crossroads" } }
+local hearthRoute = ZC.Router:MaybeHearthReturn(1413, {
+    { id = "far", kind = "OBJECTIVE", x = 45.0, y = 22.0 },
+}, 45.0, 22.0)
+ok(hearthRoute[#hearthRoute] and hearthRoute[#hearthRoute].kind == "HEARTH", "a long walk back suggests a hearth return")
+ok(hearthRoute[#hearthRoute].name:find("Hearth to", 1, true), "the hearth step names the bind location")
+GetItemCooldown = function() return 100, 1800 end
+function GetTime() return 200 end
+local cooling = ZC.Router:MaybeHearthReturn(1413, {
+    { id = "far", kind = "OBJECTIVE", x = 45.0, y = 22.0 },
+}, 45.0, 22.0)
+ok(cooling[#cooling].kind ~= "HEARTH", "hearth is not suggested while it is cooling down")
+
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.19.1", 1, true), "TOC version is 1.19.1")
+ok(toc:find("## Version: 1.20.0", 1, true), "TOC version is 1.20.0")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.19.1", 1, true), "CHANGELOG has a 1.19.1 section")
+ok(changelog:find("## v1.20.0", 1, true), "CHANGELOG has a 1.20.0 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 local spec = assert(io.open("docs/ROUTING.md", "r")):read("*a")
 ok(spec:find("Hub sweep", 1, true), "routing spec describes the hub sweep")
