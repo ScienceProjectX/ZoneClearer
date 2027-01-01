@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.20.1
+- When a city guard marks a place on the map, the arrow and the next-stop list now point there first. The stop is labeled as guard directions, not as a quest. It clears when you arrive, when a new guard flag replaces it, when you leave that zone, or after 10 minutes. Then the normal route comes back. You can turn this off in the filters. It is on unless you turn it off.
+
 ## v1.20.0
 - After the hub visit, the route now plans one local loop and then points you back to town. The rest of the zone waits as later loops, so the arrow does not walk the whole zone in one trip.
 - A pickup in another town is no longer forced ahead of nearby work when that trip would cost more time than the kills it saves. Pickups in the same hub still come before the shared kills.

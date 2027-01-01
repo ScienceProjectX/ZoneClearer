@@ -1701,6 +1701,8 @@ function UI:UpdateTracker(scan, route, deferredPickups)
                 catTag = "|cFF7FB4FF[Hearth]|r "
             elseif stop.kind == "RETURN" then
                 catTag = "|cFFB0B0B0[Return]|r "
+            elseif stop.kind == "GUARDFLAG" then
+                catTag = "|cFFFF8844[Guard]|r "
             elseif stop.kind ~= "CORPSE" then
                 catTag = "|cFFFFD100[Quest]|r "
             end
@@ -2156,6 +2158,13 @@ function UI:CreateFiltersPanel()
     end)
     self.fHubs:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
     y = y - 22
+    self.fGuard = CreateCompactCheck(f, "Guard Directions", "When a guard marks a place on the map, point there first, then return to the route.", function(v)
+        ZoneClearerDB.guardDirections = v
+        if not v and ZC.GuardFlag then ZC.GuardFlag:Clear() end
+        ZC:Refresh()
+    end)
+    self.fGuard:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
     self.fCombat = CreateCompactCheck(f, "Quiet Combat", "Hold checklist and tracker redraws until combat ends. Also: /zc combat", function(v)
         ZoneClearerDB.quietCombat = v
     end)
@@ -2270,6 +2279,7 @@ function UI:SyncFiltersPanel()
     set(self.fFlights, ZoneClearerDB.includeFlights ~= false)
     set(self.fSync, ZoneClearerDB.syncGroup == true)
     set(self.fHubs, ZoneClearerDB.hubRouting ~= false)
+    set(self.fGuard, ZoneClearerDB.guardDirections ~= false)
     set(self.fCombat, ZoneClearerDB.quietCombat ~= false)
     set(self.fFollow, ZoneClearerDB.followMyRoute ~= false)
     set(self.fSharedSkip, ZoneClearerDB.sharedSkip ~= false)
@@ -3705,6 +3715,7 @@ function UI:RegisterOptionsPanel()
         { key = "includePets", label = "Companions / Pets", tip = "Track zone-unique companions.", def = true },
         { key = "includeTrainers", label = "Profession Trainers", tip = "Route to profession trainers.", def = false },
         { key = "hubRouting", label = "Hub Routing", tip = "Finish nearby town stops before leaving that area.", def = true },
+        { key = "guardDirections", label = "Guard Directions", tip = "Point to a guard's map flag first, then return to the route.", def = true },
         { key = "syncGroup", label = "Party Sync", tip = "Shares zone progress with party members who also have this on: quests in the log, finished quests, loot counts, and the route leader's next stops. Raid sync stays off.", def = false },
         { key = "sharedSkip", label = "Shared Skip List", tip = "Share skipped stops with the party.", def = true },
         { key = "followMyRoute", label = "Follow Party Route", tip = "Follow the party leader stop order.", def = true },

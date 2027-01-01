@@ -61,6 +61,8 @@ local SUBKIND = {
     RECIPE = "recipe",
     PET = "pet",
     CORPSE = "corpse",
+    GUARDFLAG = "guardflag",
+    HEARTH = "hearth",
 }
 
 local function SubKindOf(stop)
@@ -148,7 +150,9 @@ function API:NoteRouteProgress(prevRoute, newRoute, scan, deferred)
     local deferredIds = RouteIds(deferred)
     for i = 1, #prevRoute do
         local stop = prevRoute[i]
-        if stop and stop.id and not still[stop.id] and not deferredIds[stop.id] then
+        if stop and stop.kind == "GUARDFLAG" then
+            -- The guard flag is temporary. Clearing it is not a completed or skipped stop.
+        elseif stop and stop.id and not still[stop.id] and not deferredIds[stop.id] then
             local reason = SkipReason(stop)
             if reason then
                 Fire("StopSkipped", StopInfo(stop, reason))
@@ -421,6 +425,8 @@ local function BuildSnapshot()
             first = {
                 kind = KindOf(stop),
                 stopId = stop.id,
+                name = TitleOf(stop),
+                mapID = stop.mapID or mapID,
                 x = x,
                 y = y,
                 distanceYd = stop.distYards,
@@ -440,6 +446,18 @@ local function BuildSnapshot()
         minutesLeft = MinutesLeft(route, scan),
         zonePercent = zonePercent,
         trail = { mapId = trail.uiMapID, points = trail.points },
+    }
+end
+
+function API.ActiveGuardFlag()
+    local flag = ZC and ZC.GuardFlag and ZC.GuardFlag.Active and ZC.GuardFlag:Active()
+    if not flag then return nil end
+    return {
+        kind = "guardflag",
+        name = flag.name,
+        mapID = flag.mapID,
+        x = Unit(flag.x),
+        y = Unit(flag.y),
     }
 end
 
