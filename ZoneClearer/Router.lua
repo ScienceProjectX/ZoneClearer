@@ -225,9 +225,30 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
         end
     end
 
-    local function stepCost(fromX, fromY, stop, simSlots)
+    -- A flight only saves walking when nothing worthwhile is already near.
+    -- Otherwise a Ratchet pickup can look closer than the objective beside you.
+    local LOCAL_WORK_YARDS = 1000
+    local function localWorkNear(fromX, fromY, used)
+        for i = 1, n do
+            if not used or not used[i] then
+                local s = active[i]
+                if s.kind == "OBJECTIVE" or s.kind == "TURNIN" or s.kind == "PICKUP" then
+                    local x, y = stopXY(s)
+                    if dist(fromX, fromY, x, y) <= LOCAL_WORK_YARDS then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
+
+    local function stepCost(fromX, fromY, stop, simSlots, used)
         local tx, ty = stopXY(stop)
-        local d = flightWalk(fromX, fromY, tx, ty)
+        local d = dist(fromX, fromY, tx, ty)
+        if not localWorkNear(fromX, fromY, used) then
+            d = flightWalk(fromX, fromY, tx, ty)
+        end
         if hubRouting and #hubs > 0 then
             local fromHub = nearestHub(fromX, fromY)
             local toHub = nearestHub(tx, ty)
@@ -298,7 +319,7 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
                     allowed = false
                 end
                 if allowed then
-                    local sc = stepCost(curX, curY, s, simSlots)
+                    local sc = stepCost(curX, curY, s, simSlots, used)
                     if sc < bestScore then
                         bestScore = sc
                         bestIdx = i
@@ -463,6 +484,33 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
     end
 
     route = self:BatchTurnIns(uiMapID, route, lockedStopID)
+
+    -- 2-opt shortens the whole loop and can put a far stop first while nearby
+    -- work is still waiting. If the first stop is over 400 yards away, start
+    -- with the nearest legal stop within 400 yards instead.
+    if not lockedStopID and route[1] then
+        local px, py = startX or 50, startY or 50
+        local firstD = dist(px, py, stopXY(route[1]))
+        if firstD > 400 then
+            local bestIdx, bestD = nil, 400
+            for i = 2, #route do
+                local d = dist(px, py, stopXY(route[i]))
+                if d <= bestD then
+                    local trial = {}
+                    for k = 1, #route do trial[k] = route[k] end
+                    local moving = table.remove(trial, i)
+                    table.insert(trial, 1, moving)
+                    if IsSlotSafe(trial, startSlots, maxSlots) and PrecedenceOK(trial) then
+                        bestIdx, bestD = i, d
+                    end
+                end
+            end
+            if bestIdx then
+                local moving = table.remove(route, bestIdx)
+                table.insert(route, 1, moving)
+            end
+        end
+    end
 
     -- Attach live walking distance from player (Euclidean when nav data is absent).
     for i = 1, #route do

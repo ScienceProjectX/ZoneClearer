@@ -659,8 +659,42 @@ function QuestData:GetEntityCoordInMap(entityType, entityID, targetMapID, refX, 
                 if x and y then return x, y, n end
             end
         end
+        -- Some collect objectives are bought, not dropped. Dry Times is one of those.
+        local vendors = _G.ItemDB.Get(entityID, "vendors")
+        if type(vendors) == "table" then
+            for i = 1, math.min(#vendors, 10) do
+                local x, y, n = self:GetEntityCoordInMap("npc", vendors[i], targetMapID, refX, refY)
+                if x and y then return x, y, n end
+            end
+        end
     end
     return nil, nil, nil
+end
+
+-- Crafted or combined objectives often have no drop of their own. Route to the
+-- source item the quest says you must gather first.
+function QuestData:GetSourceItemCoordInMap(questID, targetMapID, refX, refY)
+    local sources = _G.QuestDB.Get(questID, "requiredSourceItems")
+    if type(sources) ~= "table" then return nil, nil, nil end
+    for i = 1, #sources do
+        local itemID = sources[i]
+        local x, y, name = self:GetEntityCoordInMap("item", itemID, targetMapID, refX, refY)
+        if x and y then return x, y, name, itemID end
+    end
+    return nil, nil, nil
+end
+
+function QuestData:QuestHasWorldObjectives(questID)
+    local obj = _G.QuestDB.Get(questID, "objectives")
+    if type(obj) == "table" then
+        if type(obj[1]) == "table" and #obj[1] > 0 then return true end
+        if type(obj[2]) == "table" and #obj[2] > 0 then return true end
+        if type(obj[3]) == "table" and #obj[3] > 0 then return true end
+        if type(obj[5]) == "table" and #obj[5] > 0 then return true end
+    end
+    local triggerEnd = _G.QuestDB.Get(questID, "triggerEnd")
+    if type(triggerEnd) == "table" and type(triggerEnd[2]) == "table" then return true end
+    return false
 end
 
 -- v1.7.8: join up to three drop-source names into a readable list.
@@ -931,6 +965,9 @@ function QuestData:GetObjectiveStopsInMap(questID, targetMapID, logObjectives, r
                 local itemName = _G.ItemDB.Get(itemID, "name")
                 if not IsLabelDone(label or itemName) then
                     local x, y, srcName = self:GetEntityCoordInMap("item", itemID, targetMapID, refX, refY)
+                    if not x or not y then
+                        x, y, srcName = self:GetSourceItemCoordInMap(questID, targetMapID, refX, refY)
+                    end
                     if x and y then
                         local dropFrom, dropNames = self:GetItemDropSourceTextInMap(itemID, targetMapID, refX, refY, srcName)
                         stops[#stops + 1] = {
@@ -1095,15 +1132,126 @@ function QuestData:GetUnfinishedObjectiveLines(questID, activeLog)
     return lines
 end
 
+-- Forever's quest log count is shown rows, then real quests. Collapsed headers
+-- hide their quests from the shown rows, so a scan that trusts the first number
+-- misses accepted quests. Expand those headers, read every quest, then put the
+-- headers back the way the player left them.
+local function QuestLogCounts()
+    if C_QuestLog and type(C_QuestLog.GetNumQuestLogEntries) == "function" then
+        local ok, shown, quests = pcall(C_QuestLog.GetNumQuestLogEntries)
+        if ok and type(shown) == "number" then
+            return shown, tonumber(quests) or shown
+        end
+    end
+    if type(GetNumQuestLogEntries) == "function" then
+        local ok, shown, quests = pcall(GetNumQuestLogEntries)
+        if ok and type(shown) == "number" then
+            return shown, tonumber(quests) or shown
+        end
+    end
+    return 0, 0
+end
+
+local function ReadQuestLogHeader(index)
+    if C_QuestLog and type(C_QuestLog.GetInfo) == "function" then
+        local ok, info = pcall(C_QuestLog.GetInfo, index)
+        if ok and type(info) == "table" then
+            return info.isHeader and true or false, info.isCollapsed and true or false, info.title
+        end
+    end
+    if type(GetQuestLogTitle) == "function" then
+        local ok, title, _, _, isHeader, isCollapsed = pcall(GetQuestLogTitle, index)
+        if ok then return isHeader and true or false, isCollapsed and true or false, title end
+    end
+    return false, false, nil
+end
+
+function QuestData:RevealCollapsedQuestHeaders()
+    if type(ExpandQuestHeader) ~= "function" then return nil end
+    local shown, quests = QuestLogCounts()
+    if quests <= 0 then return nil end
+    local collapsed = {}
+    local guard = 0
+    while guard < 60 do
+        guard = guard + 1
+        shown = QuestLogCounts()
+        local expanded = false
+        for i = shown, 1, -1 do
+            local isHeader, isCollapsed, title = ReadQuestLogHeader(i)
+            if isHeader and isCollapsed then
+                collapsed[#collapsed + 1] = title or true
+                pcall(ExpandQuestHeader, i)
+                expanded = true
+                break
+            end
+        end
+        if not expanded then
+            -- Some clients hide the collapsed flag. If fewer quests are visible
+            -- than the log holds, open every header and remember that we did.
+            local visibleQuests = 0
+            shown = QuestLogCounts()
+            for i = 1, shown do
+                local isHeader = ReadQuestLogHeader(i)
+                if not isHeader then visibleQuests = visibleQuests + 1 end
+            end
+            if visibleQuests < quests and shown >= 0 then
+                collapsed[#collapsed + 1] = true
+                pcall(ExpandQuestHeader, 0)
+            end
+            break
+        end
+    end
+    if #collapsed == 0 then return nil end
+    return collapsed
+end
+
+function QuestData:RestoreCollapsedQuestHeaders(collapsed)
+    if type(collapsed) ~= "table" or type(CollapseQuestHeader) ~= "function" then return end
+    local wantAll = false
+    local titles = {}
+    for i = 1, #collapsed do
+        if collapsed[i] == true then wantAll = true
+        elseif type(collapsed[i]) == "string" then titles[collapsed[i]] = true end
+    end
+    if wantAll then
+        pcall(CollapseQuestHeader, 0)
+        return
+    end
+    local shown = QuestLogCounts()
+    for i = shown, 1, -1 do
+        local isHeader, _, title = ReadQuestLogHeader(i)
+        if isHeader and title and titles[title] then
+            pcall(CollapseQuestHeader, i)
+        end
+    end
+end
+
+function QuestData:QuestIsInLog(questID)
+    questID = tonumber(questID)
+    if not questID then return false end
+    if C_QuestLog and type(C_QuestLog.IsOnQuest) == "function" then
+        local ok, on = pcall(C_QuestLog.IsOnQuest, questID)
+        if ok and (on == true or on == 1) then return true end
+    end
+    return false
+end
+
 function QuestData:GetActiveQuestLog()
+    local collapsed = self:RevealCollapsedQuestHeaders()
+    local active = self:ReadActiveQuestLog()
+    self:RestoreCollapsedQuestHeaders(collapsed)
+    return active
+end
+
+function QuestData:ReadActiveQuestLog()
     local active = {}
     if C_QuestLog and C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetInfo then
-        local okN, num = pcall(C_QuestLog.GetNumQuestLogEntries)
-        if okN and type(num) == "number" then
+        local num = QuestLogCounts()
+        if type(num) == "number" then
             for i = 1, num do
                 local okI, info = pcall(C_QuestLog.GetInfo, i)
-                if okI and type(info) == "table" and not info.isHeader and info.questID and info.questID > 0 then
-                    local qid = info.questID
+                local qid = okI and type(info) == "table" and tonumber(info.questID) or nil
+                if qid and qid > 0 and not info.isHeader then
                     local rawComplete = (C_QuestLog.IsComplete and C_QuestLog.IsComplete(qid)) or info.isComplete
                     local isComplete = (rawComplete == true or rawComplete == 1)
                     local objs = {}
@@ -1143,9 +1291,10 @@ function QuestData:GetActiveQuestLog()
     end
 
     if GetNumQuestLogEntries and GetQuestLogTitle then
-        local num = GetNumQuestLogEntries() or 0
+        local num = QuestLogCounts()
         for i = 1, num do
             local title, _, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
+            questID = tonumber(questID)
             if not isHeader and questID and questID > 0 then
                 local objs = {}
                 local numObj = GetNumQuestLeaderBoards and GetNumQuestLeaderBoards(i) or 0
@@ -2184,7 +2333,7 @@ function QuestData:VerifyNpcQuestOffers(source)
         local qid = starts[i]
         if offered[qid] then
             self:ClearSuppression(qid)
-        elseif not (activeLog and activeLog[qid]) and not self:IsQuestCompleted(qid) then
+        elseif not (activeLog and activeLog[qid]) and not self:QuestIsInLog(qid) and not self:IsQuestCompleted(qid) then
             if self:QuestStartedByNpc(qid, npcID) and not self:IsItemDropStarter(qid) then
                 local startedBy = _G.QuestDB.Get(qid, "startedBy")
                 local objectStarter = type(startedBy) == "table" and type(startedBy[2]) == "table" and #startedBy[2] > 0
@@ -2587,6 +2736,13 @@ function QuestData:GetObjectiveDestination(questID, targetMapID)
                 if m then return m, x, y end
             end
         end
+        local vendors = _G.ItemDB.Get(id, "vendors")
+        if type(vendors) == "table" then
+            for i = 1, math.min(#vendors, 10) do
+                local m, x, y = npcMap(vendors[i])
+                if m then return m, x, y end
+            end
+        end
         return nil
     end
     local function idOf(e) return type(e) == "table" and e[1] or e end
@@ -2950,6 +3106,7 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
 
         -- 1) Process ALL active quests in log (including incoming quests picked up in other zones!)
         for qid, qInfo in pairs(activeLog) do
+          qid = tonumber(qid) or qid
           if not self:IsLibraryQuest(qid) then
             seenQuest[qid] = true
             local qName = _G.QuestDB.Get(qid, "name") or qInfo.title
@@ -2995,10 +3152,31 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
                         result.stops[#result.stops + 1] = objStops[i]
                     end
                 else
-                    -- v1.6.6: the quest is NOT complete, so never send the player to its turn-in NPC.
+                    -- Delivery quests have no kill or collect step. The unfinished
+                    -- work is the hand-in, even when the log does not say complete.
+                    -- Kill and collect quests still stay off the turn-in until they are done.
+                    if not self:QuestHasWorldObjectives(qid) then
+                        local fx, fy, fName = self:GetFinisherInMap(qid, targetMapID, refX, refY)
+                        if fx and fy then
+                            hasLocalWork = true
+                            result.stops[#result.stops + 1] = {
+                                id = "turnin_q" .. qid,
+                                kind = "TURNIN",
+                                questID = qid,
+                                questLevel = qLevel,
+                                name = qName,
+                                sublabel = "Deliver to " .. (fName or "Quest Giver"),
+                                x = fx, y = fy,
+                                mapID = targetMapID,
+                            }
+                        end
+                    end
+                    -- v1.6.6: an unfinished kill or collect quest does not route to its turn-in.
                     -- If the remaining objectives are elsewhere, list it as outbound instead.
                     local isDungeonQ = self:IsDungeonQuest(qid) or self:IsRaidQuest(qid)
-                    if isDungeonQ and not opts.includeDungeons then
+                    if hasLocalWork then
+                        -- delivery stop already added
+                    elseif isDungeonQ and not opts.includeDungeons then
                         -- incomplete dungeon/raid quest with Dungeon/Raid off: leave it out
                     elseif candidateSet[qid] or not isDungeonQ then
                         local destMapID, destName, dx, dy = self:GetObjectiveDestination(qid, targetMapID)

@@ -359,22 +359,140 @@ function Polish:ClearPins()
     end
 end
 
-local function AcquirePin(pool, parent, i)
-    local pin = pool[i]
-    if pin then
-        -- Keep pins on the overlay they were created for. Do not reparent onto Minimap.
-        return pin
+-- Forever 1.60.1 ObjectIconsAtlas is 1024x1024. Each of these icons is one
+-- 32x32 cell. Cropping a quarter of the sheet draws a jumble of many icons.
+-- Coordinates come from UiTextureAtlasMember for atlas 647, build 1.60.1.71346.
+Polish.PIN_ATLAS = "Interface\\Minimap\\ObjectIconsAtlas"
+Polish.PIN_ATLAS_SIZE = 1024
+Polish.PIN_ICON_PX = 32
+Polish.PIN_COORDS = {
+    PICKUP = { 481 / 1024, 513 / 1024, 956 / 1024, 988 / 1024 }, -- quest-wrapper-available
+    TURNIN = { 923 / 1024, 955 / 1024, 514 / 1024, 546 / 1024 }, -- questturnin
+    OBJECTIVE = { 787 / 1024, 819 / 1024, 514 / 1024, 546 / 1024 }, -- questobjective
+    BOOK = { 0, 1, 0, 1 },
+    SECRET = { 0, 1, 0, 1 },
+    RECIPE = { 753 / 1024, 785 / 1024, 480 / 1024, 512 / 1024 }, -- profession
+    PET = { 617 / 1024, 649 / 1024, 990 / 1024, 1022 / 1024 }, -- wildbattlepet
+    TRAINER = { 379 / 1024, 411 / 1024, 650 / 1024, 682 / 1024 }, -- class
+    FLIGHT = { 549 / 1024, 581 / 1024, 412 / 1024, 444 / 1024 }, -- flightmaster
+    CORPSE = { 0, 1, 0, 1 },
+}
+Polish.PIN_TEXTURE = {
+    BOOK = "Interface\\Icons\\INV_Misc_Book_09",
+    SECRET = "Interface\\Icons\\INV_Misc_Map_01",
+    CORPSE = "Interface\\Icons\\INV_Misc_Bone_HumanSkull_01",
+}
+Polish.PIN_KIND_LABEL = {
+    PICKUP = "Pickup",
+    TURNIN = "Turn-in",
+    OBJECTIVE = "Objective",
+    BOOK = "Book",
+    SECRET = "Secret",
+    RECIPE = "Recipe",
+    PET = "Pet",
+    TRAINER = "Trainer",
+    FLIGHT = "Flight",
+    CORPSE = "Corpse",
+}
+
+function Polish:PinIcon(kind)
+    kind = kind or "OBJECTIVE"
+    local coords = self.PIN_COORDS[kind] or self.PIN_COORDS.OBJECTIVE
+    local texture = self.PIN_TEXTURE[kind] or self.PIN_ATLAS
+    return texture, coords[1], coords[2], coords[3], coords[4]
+end
+
+local function PinTooltip(pin)
+    if not GameTooltip or not pin then return end
+    GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+    local stops = pin.stops or {}
+    if #stops == 0 then
+        GameTooltip:AddLine("Route stop", GOLD[1], GOLD[2], GOLD[3])
+    elseif #stops == 1 then
+        local stop = stops[1]
+        local kind = Polish.PIN_KIND_LABEL[stop.kind] or stop.kind or "Stop"
+        GameTooltip:AddLine(string.format("%d. %s", stop.routeIndex or 1, stop.name or "Stop"), GOLD[1], GOLD[2], GOLD[3])
+        GameTooltip:AddLine(kind, 0.92, 0.92, 0.92, true)
+        if stop.sublabel and stop.sublabel ~= "" then
+            GameTooltip:AddLine(stop.sublabel, 0.8, 0.8, 0.8, true)
+        end
+    else
+        GameTooltip:AddLine(string.format("%d stops here", #stops), GOLD[1], GOLD[2], GOLD[3])
+        for i = 1, #stops do
+            local stop = stops[i]
+            local kind = Polish.PIN_KIND_LABEL[stop.kind] or stop.kind or "Stop"
+            GameTooltip:AddLine(string.format("%d. %s (%s)", stop.routeIndex or i, stop.name or "Stop", kind), 0.92, 0.92, 0.92, true)
+        end
     end
-    pin = CreateFrame("Frame", nil, parent)
-    pin:SetSize(12, 12)
-    pin:SetFrameStrata("HIGH")
-    local tex = pin:CreateTexture(nil, "OVERLAY")
-    tex:SetAllPoints()
-    tex:SetTexture("Interface\\Minimap\\ObjectIconsAtlas")
-    if tex.SetTexCoord then tex:SetTexCoord(0, 0.25, 0, 0.25) end
-    pin.tex = tex
-    pool[i] = pin
+    GameTooltip:Show()
+end
+
+local function AcquirePin(pool, parent, i, size)
+    local pin = pool[i]
+    if not pin then
+        pin = CreateFrame("Frame", nil, parent)
+        pin:SetFrameStrata("HIGH")
+        local tex = pin:CreateTexture(nil, "OVERLAY")
+        tex:SetAllPoints()
+        pin.tex = tex
+        local num = pin:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        num:SetPoint("BOTTOM", pin, "TOP", 0, -1)
+        pin.num = num
+        local count = pin:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        count:SetPoint("CENTER", pin, "CENTER", 0, 0)
+        pin.count = count
+        -- Mouse hover only. These are not secure frames and make no protected calls.
+        if pin.EnableMouse then pin:EnableMouse(true) end
+        pin:SetScript("OnEnter", function(self) PinTooltip(self) end)
+        pin:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        pool[i] = pin
+    end
+    pin:SetSize(size or 18, size or 18)
     return pin
+end
+
+local function PaintPin(pin, cluster)
+    local first = cluster.stops[1]
+    local texture, left, right, top, bottom = Polish:PinIcon(first and first.kind)
+    pin.tex:SetTexture(texture)
+    if pin.tex.SetTexCoord then pin.tex:SetTexCoord(left, right, top, bottom) end
+    pin.stops = cluster.stops
+    if pin.num then
+        pin.num:SetText(tostring(first and first.routeIndex or ""))
+        pin.num:Show()
+    end
+    if pin.count then
+        if #cluster.stops > 1 then
+            pin.count:SetText(tostring(#cluster.stops))
+            pin.count:Show()
+        else
+            pin.count:SetText("")
+            pin.count:Hide()
+        end
+    end
+end
+
+-- Group stops that land on top of each other, keeping the earliest route number.
+function Polish:ClusterPins(entries, radius)
+    local clusters = {}
+    radius = radius or 14
+    for i = 1, #entries do
+        local entry = entries[i]
+        local placed = false
+        for c = 1, #clusters do
+            local cluster = clusters[c]
+            local dx, dy = entry.px - cluster.px, entry.py - cluster.py
+            if (dx * dx + dy * dy) <= radius * radius then
+                cluster.stops[#cluster.stops + 1] = entry.stop
+                placed = true
+                break
+            end
+        end
+        if not placed then
+            clusters[#clusters + 1] = { px = entry.px, py = entry.py, stops = { entry.stop } }
+        end
+    end
+    return clusters
 end
 
 function Polish:ShowPins(route)
@@ -394,21 +512,28 @@ function Polish:ShowPins(route)
         local w = canvas and canvas.GetWidth and canvas:GetWidth() or 0
         local h = canvas and canvas.GetHeight and canvas:GetHeight() or 0
         if canvas and w > 0 and h > 0 then
+            local entries = {}
             for i = 1, math.min(#route, 16) do
                 local stop = route[i]
                 if stop and stop.x and stop.y and (not mapID or not stop.mapID or stop.mapID == mapID) then
-                    worldN = worldN + 1
-                    local pin = AcquirePin(self.pinPools.world, canvas, worldN)
+                    stop.routeIndex = i
                     local px, py = stop.x, stop.y
                     if trail and trail.WorldMapProject then
                         px, py = trail:WorldMapProject(stop.x, stop.y, w, h)
                     else
                         px, py = (stop.x / 100) * w, -((stop.y / 100) * h)
                     end
-                    pin:ClearAllPoints()
-                    pin:SetPoint("CENTER", canvas, "TOPLEFT", px, py)
-                    pin:Show()
+                    entries[#entries + 1] = { px = px, py = py, stop = stop }
                 end
+            end
+            local clusters = self:ClusterPins(entries, 16)
+            for i = 1, #clusters do
+                worldN = worldN + 1
+                local pin = AcquirePin(self.pinPools.world, canvas, worldN, 18)
+                PaintPin(pin, clusters[i])
+                pin:ClearAllPoints()
+                pin:SetPoint("CENTER", canvas, "TOPLEFT", clusters[i].px, clusters[i].py)
+                pin:Show()
             end
         end
     end
@@ -427,20 +552,27 @@ function Polish:ShowPins(route)
             if ok and type(w) == "number" and w > 100 then mapW, mapH = w, h end
         end
         if curMap and px and py then
+            local entries = {}
             for i = 1, math.min(#route, 16) do
                 local stop = route[i]
                 if stop and stop.x and stop.y and (not stop.mapID or stop.mapID == mapID or stop.mapID == curMap) then
                     local mx, my = trail:MinimapProject(px, py, stop.x, stop.y, mapW, mapH, view, facing, rotate, size)
                     local radius = size / 2
                     if (mx * mx + my * my) <= (radius - 4) * (radius - 4) then
-                        miniN = miniN + 1
-                        local miniParent = (trail and trail.miniFrame) or UIParent
-                        local pin = AcquirePin(self.pinPools.mini, miniParent, miniN)
-                        pin:ClearAllPoints()
-                        pin:SetPoint("CENTER", Minimap, "CENTER", mx, my)
-                        pin:Show()
+                        stop.routeIndex = i
+                        entries[#entries + 1] = { px = mx, py = my, stop = stop }
                     end
                 end
+            end
+            local clusters = self:ClusterPins(entries, 12)
+            local miniParent = (trail and trail.miniFrame) or UIParent
+            for i = 1, #clusters do
+                miniN = miniN + 1
+                local pin = AcquirePin(self.pinPools.mini, miniParent, miniN, 16)
+                PaintPin(pin, clusters[i])
+                pin:ClearAllPoints()
+                pin:SetPoint("CENTER", Minimap, "CENTER", clusters[i].px, clusters[i].py)
+                pin:Show()
             end
         end
     end
