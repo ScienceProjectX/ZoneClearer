@@ -48,6 +48,116 @@ local function KindOf(stop)
     return KIND[kind] or string.lower(kind)
 end
 
+local SUBKIND = {
+    OBJECTIVE = "objective",
+    PICKUP = "pickup",
+    TURNIN = "turnin",
+    BANK = "bank",
+    TRAINER = "trainer",
+    FLIGHT = "flight",
+    BOOK = "book",
+    SECRET = "secret",
+    RECIPE = "recipe",
+    PET = "pet",
+    CORPSE = "corpse",
+}
+
+local function SubKindOf(stop)
+    local kind = stop and stop.kind
+    if type(kind) ~= "string" then return "stop" end
+    return SUBKIND[kind] or string.lower(kind)
+end
+
+local function Fire(event, info)
+    local list = callbacks[event]
+    if type(list) ~= "table" then return end
+    for i = 1, #list do
+        pcall(list[i], event, info)
+    end
+end
+
+local function StopInfo(stop, reason)
+    local info = {
+        stopId = stop and stop.id,
+        kind = SubKindOf(stop),
+        mapId = stop and (stop.mapID or (ZC and ZC.currentZoneMapID)) or nil,
+    }
+    if reason then info.reason = reason end
+    return info
+end
+
+local function RouteIds(route)
+    local ids = {}
+    if type(route) ~= "table" then return ids end
+    for i = 1, #route do
+        local stop = route[i]
+        if stop and stop.id then ids[stop.id] = stop end
+    end
+    return ids
+end
+
+local function ScanHasStop(scan, stopId)
+    local lists = { scan and scan.stops, scan and scan.outboundStops }
+    for li = 1, #lists do
+        local list = lists[li]
+        if type(list) == "table" then
+            for i = 1, #list do
+                if list[i] and list[i].id == stopId then return true end
+            end
+        end
+    end
+    return false
+end
+
+local function SkipReason(stop)
+    local db = _G.ZoneClearerDB
+    if db and db.ignoredStops and stop and stop.id and db.ignoredStops[stop.id] then
+        return "manual"
+    end
+    if ZC and ZC.Sync and ZC.Sync.partySkips and stop and stop.id and ZC.Sync.partySkips[stop.id] then
+        return "auto"
+    end
+    if db and stop then
+        local kind = stop.kind
+        if (kind == "OBJECTIVE" or kind == "PICKUP" or kind == "TURNIN") and db.includeQuests == false then
+            return "filter"
+        end
+        if (kind == "BOOK" or kind == "SECRET") and db.includeSecrets == false then
+            return "filter"
+        end
+        if kind == "RECIPE" and db.includeRecipes == false then return "filter" end
+        if kind == "PET" and db.includePets == false then return "filter" end
+        if kind == "TRAINER" and db.includeTrainers ~= true then return "filter" end
+        if kind == "FLIGHT" and db.includeFlights == false then return "filter" end
+    end
+    if stop and stop.questID and ZC and ZC.QuestData and ZC.QuestData.GetQuestHideReason then
+        local ok, reason = pcall(ZC.QuestData.GetQuestHideReason, ZC.QuestData, stop.questID)
+        if ok and type(reason) == "string" and reason:find("level", 1, true) then
+            return "level"
+        end
+    end
+    return nil
+end
+
+-- A stop that stays on the route, even in a new order, is not reported.
+-- Only a stop that left because it was finished or skipped is reported.
+function API:NoteRouteProgress(prevRoute, newRoute, scan, deferred)
+    if type(prevRoute) ~= "table" then return end
+    local still = RouteIds(newRoute)
+    local deferredIds = RouteIds(deferred)
+    for i = 1, #prevRoute do
+        local stop = prevRoute[i]
+        if stop and stop.id and not still[stop.id] and not deferredIds[stop.id] then
+            local reason = SkipReason(stop)
+            if reason then
+                Fire("StopSkipped", StopInfo(stop, reason))
+            elseif not ScanHasStop(scan, stop.id) then
+                Fire("StopCompleted", StopInfo(stop))
+            end
+        end
+    end
+end
+
 local function TitleOf(stop)
     if not stop then return "" end
     return stop.name or stop.title or stop.sublabel or ""
@@ -96,6 +206,7 @@ local function BuildStops(max)
         if stop and x and y then
             out[#out + 1] = {
                 kind = KindOf(stop),
+                subKind = SubKindOf(stop),
                 title = TitleOf(stop),
                 uiMapID = stop.mapID or (ZC.currentZoneMapID),
                 x = x,
@@ -271,6 +382,145 @@ function API.GetQuestAreas(max)
     if not ok or type(result) ~= "table" then result = {} end
     cache[key] = result
     return result
+end
+
+local function MinutesLeft(route, scan)
+    local polish = ZC and ZC.Polish
+    if not polish or not polish.EtaText then return nil end
+    local text = polish:EtaText(route, scan)
+    if type(text) ~= "string" then return nil end
+    local minutes = text:match("(%d+) minutes left")
+    return tonumber(minutes)
+end
+
+local function NearestWorkYards(scan, mapID)
+    if not scan or type(scan.stops) ~= "table" or not ZC or not ZC.QuestData then return nil end
+    local curMap, px, py = ZC.QuestData:GetPlayerPosOnMap(mapID)
+    if not px or not py or not ZC.Router or not ZC.Router.DistanceYards then return nil end
+    local best = nil
+    for i = 1, #scan.stops do
+        local stop = scan.stops[i]
+        if stop and (stop.kind == "OBJECTIVE" or stop.kind == "PICKUP") and stop.x and stop.y then
+            local yards = ZC.Router:DistanceYards(stop.mapID or mapID or curMap, px, py, stop.x, stop.y)
+            if not best or yards < best then best = yards end
+        end
+    end
+    return best
+end
+
+local function BuildSnapshot()
+    local scan = ZC and ZC.lastScan
+    local route = ZC and ZC.lastRoute
+    local mapID = (scan and scan.mapID) or (ZC and ZC.currentZoneMapID) or (_G.ZoneClearerDB and ZoneClearerDB.targetMapID)
+    local first = nil
+    if type(route) == "table" and route[1] then
+        local stop = route[1]
+        local x, y = Unit(stop.routeX or stop.x), Unit(stop.routeY or stop.y)
+        if x and y then
+            first = {
+                kind = KindOf(stop),
+                stopId = stop.id,
+                x = x,
+                y = y,
+                distanceYd = stop.distYards,
+                flight = (scan and scan.flightHint and scan.flightHint ~= "") or stop.kind == "FLIGHT" or false,
+            }
+        end
+    end
+    local trail = BuildTrail(48)
+    local zonePercent = nil
+    if ZC and ZC.Polish and ZC.Polish.ZonePercent and scan then
+        zonePercent = ZC.Polish:ZonePercent(scan)
+    end
+    return {
+        mapId = mapID,
+        first = first,
+        nearestWorkYd = NearestWorkYards(scan, mapID),
+        minutesLeft = MinutesLeft(route, scan),
+        zonePercent = zonePercent,
+        trail = { mapId = trail.uiMapID, points = trail.points },
+    }
+end
+
+function API.GetRouteSnapshot()
+    if cache.snapshot then return cache.snapshot end
+    local ok, result = pcall(BuildSnapshot)
+    if not ok or type(result) ~= "table" then
+        result = { mapId = nil, first = nil, nearestWorkYd = nil, minutesLeft = nil, trail = { points = {} } }
+    end
+    cache.snapshot = result
+    return result
+end
+
+local function QuestKnown(questId)
+    questId = tonumber(questId)
+    if not questId or not _G.QuestDB or type(_G.QuestDB.Get) ~= "function" then return nil end
+    local ok, name = pcall(_G.QuestDB.Get, questId, "name")
+    if not ok or type(name) ~= "string" or name == "" then return nil end
+    return questId
+end
+
+local function HasList(value)
+    return type(value) == "table" and #value > 0
+end
+
+function API.GetMissingData(questId)
+    questId = QuestKnown(questId)
+    if not questId then return nil end
+    local startedBy = _G.QuestDB.Get(questId, "startedBy")
+    local finishedBy = _G.QuestDB.Get(questId, "finishedBy")
+    local objectives = _G.QuestDB.Get(questId, "objectives")
+    local triggerEnd = _G.QuestDB.Get(questId, "triggerEnd")
+    local hasGiver = type(startedBy) == "table" and (HasList(startedBy[1]) or HasList(startedBy[2]) or HasList(startedBy[3]))
+    local hasEnder = type(finishedBy) == "table" and (HasList(finishedBy[1]) or HasList(finishedBy[2]))
+    local hasObjectives = false
+    if type(objectives) == "table" then
+        hasObjectives = HasList(objectives[1]) or HasList(objectives[2]) or HasList(objectives[3]) or HasList(objectives[5])
+    end
+    if type(triggerEnd) == "table" and type(triggerEnd[2]) == "table" then hasObjectives = true end
+    return {
+        questId = questId,
+        missingObjectives = not hasObjectives,
+        missingGiver = not hasGiver,
+        missingEnder = not hasEnder,
+    }
+end
+
+local function LocationFromNpc(npcID)
+    npcID = tonumber(npcID)
+    if not npcID or not _G.NpcDB or not ZC or not ZC.QuestData then return nil end
+    ZC.QuestData:Init()
+    local spawns = _G.NpcDB.Get(npcID, "spawns")
+    local mapID, x, y = ZC.QuestData:FindAnyMapAndCoord(spawns, nil)
+    if not mapID or not x or not y then
+        -- FindAnyMapAndCoord skips nothing when exclude is nil, but still needs a mapped area.
+        if type(spawns) == "table" then
+            for areaID, coords in pairs(spawns) do
+                local mapped = ZC.QuestData.areaToMap[areaID]
+                local c = type(coords) == "table" and coords[1]
+                if mapped and type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" then
+                    mapID, x, y = mapped, c[1], c[2]
+                    break
+                end
+            end
+        end
+    end
+    if not mapID or not x or not y then return nil end
+    return { mapId = mapID, x = x / 100, y = y / 100, npcId = npcID }
+end
+
+function API.GetQuestNpcLocation(questId, action)
+    questId = QuestKnown(questId)
+    if not questId then return nil end
+    if action ~= "accept" and action ~= "turnin" then return nil end
+    local field = (action == "accept") and "startedBy" or "finishedBy"
+    local ends = _G.QuestDB.Get(questId, field)
+    if type(ends) ~= "table" or type(ends[1]) ~= "table" then return nil end
+    for i = 1, #ends[1] do
+        local loc = LocationFromNpc(ends[1][i])
+        if loc then return loc end
+    end
+    return nil
 end
 
 ZC.API = API

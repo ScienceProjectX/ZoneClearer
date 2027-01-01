@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.19.0
+- ZoneClearer can now share anonymous route details with Stellar Cartography to help us find and fix routing problems. The shared details cover the current route, nearby work, and whether a stop was finished or skipped. They do not include character, account, guild, or player names, and they do not include the combat log.
+
 ## v1.18.2
 - Accepted quests stay on the route even when their quest log header is collapsed. Explore steps, item collection, and delivery hand-ins in the same zone show up again, including just after you accept a quest or turn one in.
 - The route finishes nearby work before it sends you to a distant flight. A shorter full loop no longer starts with a far stop while something useful is still close by.
