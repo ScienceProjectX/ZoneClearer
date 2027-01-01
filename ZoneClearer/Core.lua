@@ -1529,6 +1529,17 @@ function ZC:KeepTopWithinMargin(mapID, scan, route, deferred, startX, startY, pr
         deferred = nil
     end
     if not prevTopID or not route or not route[1] or route[1].id == prevTopID then return route, deferred end
+    -- Do not hold an old field stop when the fresh route is still sweeping the hub.
+    if route[1].kind == "PICKUP" or route[1].kind == "TURNIN" then
+        local prevStop = nil
+        for i = 2, #route do
+            if route[i].id == prevTopID then prevStop = route[i] break end
+        end
+        if prevStop and prevStop.kind == "OBJECTIVE" and self.Router and self.Router.DetectQuestHub and scan and scan.stops then
+            local hub = self.Router:DetectQuestHub(mapID, scan.stops, startX, startY)
+            if hub then return route, deferred end
+        end
+    end
     local present = false
     for i = 2, #route do if route[i].id == prevTopID then present = true break end end
     if not present then return route, deferred end
@@ -1576,6 +1587,11 @@ function ZC:PreferNearbyObjective(mapID, scan, route, deferred, startX, startY)
         deferred = nil
     end
     if not route or not route[1] or route[1].kind ~= "PICKUP" then return route, deferred end
+    -- In a quest hub the pickup stays first even when an objective is close.
+    if self.Router and self.Router.DetectQuestHub and scan and scan.stops then
+        local hub = self.Router:DetectQuestHub(mapID, scan.stops, startX, startY)
+        if hub then return route, deferred end
+    end
     local ignored = ZoneClearerDB and ZoneClearerDB.ignoredStops
     local pickupDist = self.Router:DistanceYards(mapID, startX, startY, route[1].x, route[1].y)
     local nearObj, nearDist = nil, 45

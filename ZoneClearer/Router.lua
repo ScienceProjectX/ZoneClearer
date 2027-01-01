@@ -105,6 +105,550 @@ local function IsSlotSafe(route, startSlots, maxSlots)
     return true
 end
 
+local HUB_YARDS = 150
+local HUB_CLUSTER_MIN = 2
+local ELSEWHERE_YARDS = 700
+local AREA_YARDS = 280
+
+local function StopXY(stop)
+    return stop.routeX or stop.x, stop.routeY or stop.y
+end
+
+local function CopyStop(stop)
+    local copy = {}
+    for k, v in pairs(stop) do copy[k] = v end
+    return copy
+end
+
+local function KeysOverlap(a, b)
+    for key in pairs(a or {}) do
+        if b and b[key] then return true end
+    end
+    return false
+end
+
+local function QuestKeys(questID)
+    if ZC.QuestData and ZC.QuestData.GetQuestTargetKeys then
+        return ZC.QuestData:GetQuestTargetKeys(questID)
+    end
+    return {}
+end
+
+local function PlayerLevel()
+    if UnitLevel then
+        local ok, level = pcall(UnitLevel)
+        if ok and type(level) == "number" then return level end
+    end
+    return 60
+end
+
+-- A pickup can wait when its hand-in or objectives are in another zone or at a
+-- distant hub, the upcoming loop does not go there, and this hub will be visited
+-- again before that trip. Shared targets cancel the deferral.
+function Router:PickupLeadsElsewhere(uiMapID, questID, hubX, hubY)
+    local QD = ZC.QuestData
+    if not QD or not questID then return false, nil, nil end
+    local objs = QD.GetObjectiveStopsInMap and QD:GetObjectiveStopsInMap(questID, uiMapID, nil, hubX, hubY) or {}
+    if #objs > 0 then
+        local nearest = math.huge
+        for i = 1, #objs do
+            local d = self:DistanceYards(uiMapID, hubX, hubY, objs[i].x, objs[i].y)
+            if d < nearest then nearest = d end
+        end
+        -- Local zone work stays in the hub sweep. Only a hand-in that is not
+        -- part of this hub is eligible to wait.
+        if nearest < ELSEWHERE_YARDS then
+            local fx, fy = nil, nil
+            if QD.GetFinisherInMap then
+                fx, fy = QD:GetFinisherInMap(questID, uiMapID, hubX, hubY)
+            end
+            if fx and fy and self:DistanceYards(uiMapID, hubX, hubY, fx, fy) > ELSEWHERE_YARDS then
+                return true, fx, fy
+            end
+            return false, nil, nil
+        end
+    end
+    local fx, fy = nil, nil
+    if QD.GetFinisherInMap then
+        fx, fy = QD:GetFinisherInMap(questID, uiMapID, hubX, hubY)
+    end
+    if fx and fy then
+        if self:DistanceYards(uiMapID, hubX, hubY, fx, fy) > ELSEWHERE_YARDS then
+            return true, fx, fy
+        end
+        return false, nil, nil
+    end
+    -- No local finisher: the quest leaves this zone. Destination coordinates
+    -- from another map must not be compared with stops on this map.
+    if QD.GetDestinationZone then
+        local destMap, destName = QD:GetDestinationZone(questID, uiMapID)
+        if destMap and destMap ~= uiMapID then
+            return true, nil, nil, destMap, destName
+        end
+    end
+    if QD.GetObjectiveDestination then
+        local destMap = QD:GetObjectiveDestination(questID, uiMapID)
+        if destMap and destMap ~= uiMapID then
+            return true, nil, nil, destMap
+        end
+    end
+    return false, nil, nil
+end
+
+function Router:DetectQuestHub(uiMapID, stops, startX, startY)
+    local near = {}
+    for i = 1, #stops do
+        local stop = stops[i]
+        if stop.kind == "PICKUP" or stop.kind == "TURNIN" then
+            local x, y = StopXY(stop)
+            if self:DistanceYards(uiMapID, startX, startY, x, y) <= HUB_YARDS then
+                near[#near + 1] = stop
+            end
+        end
+    end
+    if #near < HUB_CLUSTER_MIN then
+        local townNear = false
+        local towns = self.townHubs
+        if type(towns) == "table" then
+            for i = 1, #towns do
+                if self:DistanceYards(uiMapID, startX, startY, towns[i].x or 50, towns[i].y or 50) <= HUB_YARDS then
+                    townNear = true
+                    break
+                end
+            end
+        end
+        if not (townNear and #near >= 1) then
+            return nil
+        end
+    end
+    local sx, sy = 0, 0
+    for i = 1, #near do
+        local x, y = StopXY(near[i])
+        sx, sy = sx + x, sy + y
+    end
+    return { x = sx / #near, y = sy / #near, count = #near }
+end
+
+function Router:StopInHub(uiMapID, stop, hub, startX, startY)
+    if not hub or not stop then return false end
+    local x, y = StopXY(stop)
+    if self:DistanceYards(uiMapID, startX, startY, x, y) <= HUB_YARDS then return true end
+    return self:DistanceYards(uiMapID, hub.x, hub.y, x, y) <= HUB_YARDS
+end
+
+local function NearestNeighbor(router, uiMapID, stops, fromX, fromY)
+    local remaining = {}
+    for i = 1, #stops do remaining[i] = stops[i] end
+    local ordered = {}
+    local cx, cy = fromX, fromY
+    while #remaining > 0 do
+        local best, bestD = 1, math.huge
+        for i = 1, #remaining do
+            local x, y = StopXY(remaining[i])
+            local d = router:DistanceYards(uiMapID, cx, cy, x, y)
+            if d < bestD then best, bestD = i, d end
+        end
+        local chosen = table.remove(remaining, best)
+        ordered[#ordered + 1] = chosen
+        cx, cy = StopXY(chosen)
+    end
+    return ordered, cx, cy
+end
+
+local function ClusterObjectives(router, uiMapID, objectives)
+    local clusters = {}
+    local used = {}
+    for i = 1, #objectives do
+        if not used[i] then
+            local cluster = { objectives[i] }
+            used[i] = true
+            local grew = true
+            while grew do
+                grew = false
+                for j = 1, #objectives do
+                    if not used[j] then
+                        local jx, jy = StopXY(objectives[j])
+                        for c = 1, #cluster do
+                            local cx, cy = StopXY(cluster[c])
+                            if router:DistanceYards(uiMapID, cx, cy, jx, jy) <= AREA_YARDS then
+                                used[j] = true
+                                cluster[#cluster + 1] = objectives[j]
+                                grew = true
+                                break
+                            end
+                        end
+                    end
+                end
+            end
+            clusters[#clusters + 1] = cluster
+        end
+    end
+    return clusters
+end
+
+function Router:FollowUpPickupStops(uiMapID, turnedInQuestID, hub, startX, startY, present)
+    local out = {}
+    local QD = ZC.QuestData
+    if not QD or not QD.GetFollowUpQuestIDs or not turnedInQuestID then return out end
+    local follow = QD:GetFollowUpQuestIDs(turnedInQuestID)
+    local level = PlayerLevel()
+    for i = 1, #follow do
+        local qid = follow[i]
+        if not present[qid] then
+            local req = 0
+            if _G.QuestDB and _G.QuestDB.Get then
+                req = tonumber(_G.QuestDB.Get(qid, "requiredLevel")) or 0
+            end
+            if req <= level and QD.GetStarterInMap then
+                local sx, sy, sName = QD:GetStarterInMap(qid, uiMapID, hub.x, hub.y)
+                if sx and sy and self:DistanceYards(uiMapID, hub.x, hub.y, sx, sy) <= HUB_YARDS + 40 then
+                    local qName = (_G.QuestDB and _G.QuestDB.Get and _G.QuestDB.Get(qid, "name")) or ("Quest #" .. tostring(qid))
+                    out[#out + 1] = {
+                        id = "pickup_q" .. qid,
+                        kind = "PICKUP",
+                        questID = qid,
+                        name = qName,
+                        sublabel = "Pickup from " .. (sName or "Quest Giver"),
+                        x = sx, y = sy,
+                        mapID = uiMapID,
+                        followUp = true,
+                    }
+                    present[qid] = true
+                end
+            end
+        end
+    end
+    return out
+end
+
+function Router:DeliveryTurnInStop(uiMapID, questID, hub)
+    local QD = ZC.QuestData
+    if not QD or not questID or not QD.QuestHasWorldObjectives then return nil end
+    if QD:QuestHasWorldObjectives(questID) then return nil end
+    if not QD.GetFinisherInMap then return nil end
+    local fx, fy, fName = QD:GetFinisherInMap(questID, uiMapID, hub.x, hub.y)
+    if not fx or not fy then return nil end
+    if self:DistanceYards(uiMapID, hub.x, hub.y, fx, fy) > HUB_YARDS + 40 then return nil end
+    local qName = (_G.QuestDB and _G.QuestDB.Get and _G.QuestDB.Get(questID, "name")) or ("Quest #" .. tostring(questID))
+    return {
+        id = "turnin_q" .. questID,
+        kind = "TURNIN",
+        questID = questID,
+        name = qName,
+        sublabel = "Deliver to " .. (fName or "Quest Giver"),
+        x = fx, y = fy,
+        mapID = uiMapID,
+        followUp = true,
+    }
+end
+
+-- Rebuild the solved order around the hub-first, overlap, defer, and area-loop rules.
+function Router:ApplyPathingRules(uiMapID, route, startX, startY, lockedStopID, startSlots, maxSlots)
+    if type(route) ~= "table" or #route == 0 then return route end
+    local hub = self:DetectQuestHub(uiMapID, route, startX or 50, startY or 50)
+    local present = {}
+    for i = 1, #route do
+        if route[i].questID and route[i].kind == "PICKUP" then present[route[i].questID] = true end
+        if route[i].questID and (route[i].kind == "OBJECTIVE" or route[i].kind == "TURNIN") then
+            present[route[i].questID] = true
+        end
+    end
+
+    local locked = nil
+    local body = {}
+    for i = 1, #route do
+        if lockedStopID and route[i].id == lockedStopID and not locked then
+            locked = route[i]
+        else
+            body[#body + 1] = route[i]
+        end
+    end
+
+    local hubMust, deferred, outbound = {}, {}, {}
+    local loopKeys = {}
+    local function noteLoopQuest(qid)
+        if not qid then return end
+        local keys = QuestKeys(qid)
+        for key in pairs(keys) do loopKeys[key] = true end
+    end
+
+    for i = 1, #body do
+        local stop = body[i]
+        if stop.kind == "OBJECTIVE" and stop.questID then noteLoopQuest(stop.questID) end
+    end
+
+    local hubX = hub and hub.x or (startX or 50)
+    local hubY = hub and hub.y or (startY or 50)
+
+    for i = 1, #body do
+        local stop = body[i]
+        local inHub = hub and self:StopInHub(uiMapID, stop, hub, startX or 50, startY or 50)
+        if hub and inHub and (stop.kind == "TURNIN" or stop.kind == "PICKUP" or stop.kind == "RECIPE" or stop.kind == "FLIGHT") then
+            if stop.kind == "PICKUP" and stop.questID and not stop.isOutboundBreadcrumb then
+                local elsewhere = self:PickupLeadsElsewhere(uiMapID, stop.questID, hubX, hubY)
+                local overlaps = KeysOverlap(QuestKeys(stop.questID), loopKeys)
+                if elsewhere and not overlaps then
+                    local copy = CopyStop(stop)
+                    copy.deferredFromHub = true
+                    deferred[#deferred + 1] = copy
+                else
+                    hubMust[#hubMust + 1] = stop
+                    noteLoopQuest(stop.questID)
+                end
+            else
+                hubMust[#hubMust + 1] = stop
+            end
+        else
+            outbound[#outbound + 1] = stop
+        end
+    end
+
+    -- A deferred pickup whose targets appear on the upcoming loop must be taken now.
+    local stillDeferred = {}
+    for i = 1, #deferred do
+        local stop = deferred[i]
+        if KeysOverlap(QuestKeys(stop.questID), loopKeys) then
+            stop.deferredFromHub = nil
+            hubMust[#hubMust + 1] = stop
+            noteLoopQuest(stop.questID)
+        else
+            stillDeferred[#stillDeferred + 1] = stop
+        end
+    end
+    deferred = stillDeferred
+
+    -- Overlap: an outbound pickup that shares targets with an outbound objective
+    -- has to happen before that area, even when the giver is not in this hub.
+    local keptOutbound = {}
+    for i = 1, #outbound do
+        local stop = outbound[i]
+        if stop.kind == "PICKUP" and stop.questID then
+            local keys = QuestKeys(stop.questID)
+            local needed = KeysOverlap(keys, loopKeys)
+            local pickupInHub = hub and self:StopInHub(uiMapID, stop, hub, startX or 50, startY or 50)
+            -- Only pull the pickup into the opening sweep when its giver is in this hub.
+            -- A giver somewhere else is visited just before the shared area.
+            if needed and pickupInHub then
+                hubMust[#hubMust + 1] = stop
+                noteLoopQuest(stop.questID)
+            else
+                keptOutbound[#keptOutbound + 1] = stop
+            end
+        else
+            keptOutbound[#keptOutbound + 1] = stop
+        end
+    end
+    outbound = keptOutbound
+
+    if not hub then
+        -- Away from a hub, keep the solved order unless a pickup that shares
+        -- targets with an objective is currently scheduled after that objective.
+        local repaired = {}
+        for i = 1, #route do repaired[i] = route[i] end
+        local changed = false
+        for i = 1, #repaired do
+            local objective = repaired[i]
+            if objective.kind == "OBJECTIVE" and objective.questID then
+                local objKeys = QuestKeys(objective.questID)
+                for j = i + 1, #repaired do
+                    local pickup = repaired[j]
+                    if pickup.kind == "PICKUP" and pickup.questID and KeysOverlap(QuestKeys(pickup.questID), objKeys) then
+                        if not (lockedStopID and repaired[1] and repaired[1].id == lockedStopID and i == 1) then
+                            table.remove(repaired, j)
+                            table.insert(repaired, i, pickup)
+                            changed = true
+                        end
+                        break
+                    end
+                end
+            end
+        end
+        if changed then return repaired end
+        return route
+    end
+
+    local ordered = {}
+    if locked then ordered[1] = locked end
+    local cx, cy = startX or 50, startY or 50
+    if locked then cx, cy = StopXY(locked) end
+
+    -- Slot-safe hub sweep: ready turn-ins first when the log is tight, otherwise nearest.
+    local freeSlots = (maxSlots or 40) - (startSlots or 0)
+    if freeSlots <= 1 then
+        table.sort(hubMust, function(a, b)
+            local ar = (a.kind == "TURNIN") and 0 or 1
+            local br = (b.kind == "TURNIN") and 0 or 1
+            if ar ~= br then return ar < br end
+            return self:DistanceYards(uiMapID, startX or 50, startY or 50, StopXY(a)) < self:DistanceYards(uiMapID, startX or 50, startY or 50, StopXY(b))
+        end)
+    end
+    local sweep
+    sweep, cx, cy = NearestNeighbor(self, uiMapID, hubMust, cx, cy)
+    local slots = startSlots or 0
+    for i = 1, #sweep do
+        local stop = sweep[i]
+        if stop.kind == "PICKUP" and slots >= (maxSlots or 40) then
+            stop.deferredForSlots = true
+        else
+            ordered[#ordered + 1] = stop
+            if stop.kind == "PICKUP" then
+                slots = slots + 1
+                if hub then
+                    local delivery = self:DeliveryTurnInStop(uiMapID, stop.questID, hub)
+                    if delivery then
+                        local already = false
+                        for r = 1, #ordered do
+                            if ordered[r].id == delivery.id then already = true break end
+                        end
+                        if not already then
+                            ordered[#ordered + 1] = delivery
+                            slots = math.max(0, slots - 1)
+                            cx, cy = delivery.x, delivery.y
+                            local follows = self:FollowUpPickupStops(uiMapID, stop.questID, hub, startX, startY, present)
+                            for f = 1, #follows do
+                                if slots < (maxSlots or 40) then
+                                    local lead = follows[f]
+                                    local elsewhere = self:PickupLeadsElsewhere(uiMapID, lead.questID, hub.x, hub.y)
+                                    if elsewhere and not KeysOverlap(QuestKeys(lead.questID), loopKeys) then
+                                        lead.deferredFromHub = true
+                                        deferred[#deferred + 1] = lead
+                                    else
+                                        ordered[#ordered + 1] = lead
+                                        slots = slots + 1
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            elseif stop.kind == "TURNIN" then
+                slots = math.max(0, slots - 1)
+                if hub then
+                    local follows = self:FollowUpPickupStops(uiMapID, stop.questID, hub, startX, startY, present)
+                    for f = 1, #follows do
+                        if slots < (maxSlots or 40) then
+                            local lead = follows[f]
+                            local elsewhere = self:PickupLeadsElsewhere(uiMapID, lead.questID, hub.x, hub.y)
+                            if elsewhere and not KeysOverlap(QuestKeys(lead.questID), loopKeys) then
+                                lead.deferredFromHub = true
+                                deferred[#deferred + 1] = lead
+                            else
+                                ordered[#ordered + 1] = lead
+                                slots = slots + 1
+                                cx, cy = lead.x, lead.y
+                            end
+                        end
+                    end
+                end
+            end
+            cx, cy = StopXY(ordered[#ordered])
+        end
+    end
+
+    -- Area loop: finish every objective in one area before moving on.
+    local objectives, others = {}, {}
+    for i = 1, #outbound do
+        if outbound[i].kind == "OBJECTIVE" then
+            objectives[#objectives + 1] = outbound[i]
+        else
+            others[#others + 1] = outbound[i]
+        end
+    end
+    local clusters = ClusterObjectives(self, uiMapID, objectives)
+    local unused = {}
+    for i = 1, #clusters do unused[i] = true end
+    local placedCount = 0
+    while placedCount < #clusters do
+        local best, bestD = nil, math.huge
+        for i = 1, #clusters do
+            if unused[i] then
+                local x, y = StopXY(clusters[i][1])
+                local d = self:DistanceYards(uiMapID, cx, cy, x, y)
+                if d < bestD then best, bestD = i, d end
+            end
+        end
+        if not best then break end
+        unused[best] = nil
+        placedCount = placedCount + 1
+        local clusterOrdered
+        clusterOrdered, cx, cy = NearestNeighbor(self, uiMapID, clusters[best], cx, cy)
+        for s = 1, #clusterOrdered do
+            local objective = clusterOrdered[s]
+            local objKeys = QuestKeys(objective.questID)
+            local before, remain = {}, {}
+            for o = 1, #others do
+                local stop = others[o]
+                if stop.kind == "PICKUP" and stop.questID and KeysOverlap(QuestKeys(stop.questID), objKeys) then
+                    before[#before + 1] = stop
+                else
+                    remain[#remain + 1] = stop
+                end
+            end
+            others = remain
+            local placed
+            placed, cx, cy = NearestNeighbor(self, uiMapID, before, cx, cy)
+            for i = 1, #placed do ordered[#ordered + 1] = placed[i] end
+            ordered[#ordered + 1] = objective
+            cx, cy = StopXY(objective)
+        end
+    end
+
+    -- After the local objective loop, take deferred hub pickups before the next
+    -- trip. They stay on the route. If this hub will not be visited again, they
+    -- would already have been taken in the opening sweep.
+    if hub and #deferred > 0 then
+        local placed
+        placed, cx, cy = NearestNeighbor(self, uiMapID, deferred, cx, cy)
+        for i = 1, #placed do ordered[#ordered + 1] = placed[i] end
+        placed, cx, cy = NearestNeighbor(self, uiMapID, others, cx, cy)
+        for i = 1, #placed do ordered[#ordered + 1] = placed[i] end
+    else
+        local placed
+        placed, cx, cy = NearestNeighbor(self, uiMapID, others, cx, cy)
+        for i = 1, #placed do ordered[#ordered + 1] = placed[i] end
+        for i = 1, #deferred do
+            deferred[i].deferredFromHub = nil
+            ordered[#ordered + 1] = deferred[i]
+        end
+    end
+
+    -- Keep every original stop. Follow-up and delivery stops are extras.
+    local seen = {}
+    for i = 1, #ordered do seen[ordered[i].id] = true end
+    for i = 1, #route do
+        if route[i].id and not seen[route[i].id] then
+            ordered[#ordered + 1] = route[i]
+            seen[route[i].id] = true
+        end
+    end
+
+    -- A hand-in never comes before its own pickup.
+    local pickupAt = {}
+    for i = 1, #ordered do
+        if ordered[i].kind == "PICKUP" and ordered[i].questID then
+            pickupAt[ordered[i].questID] = i
+        end
+    end
+    local i = 1
+    while i <= #ordered do
+        local stop = ordered[i]
+        local pickupIndex = stop.questID and pickupAt[stop.questID]
+        if stop.kind == "TURNIN" and pickupIndex and pickupIndex > i then
+            local pickup = table.remove(ordered, pickupIndex)
+            table.insert(ordered, i, pickup)
+            pickupAt = {}
+            for p = 1, #ordered do
+                if ordered[p].kind == "PICKUP" and ordered[p].questID then
+                    pickupAt[ordered[p].questID] = p
+                end
+            end
+        else
+            i = i + 1
+        end
+    end
+    return ordered
+end
+
 -- Shortest-path solver with quest-log slot simulation + 2-opt optimization
 function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopID, slotInfo)
     local active = {}
@@ -452,7 +996,9 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
     -- within 45 yards and closer than that pickup, start at the objective unless
     -- the pickup-first route is shorter by at least 80 yards. A few yards of
     -- savings must not send the player away from the objective they are standing at.
-    if not lockedStopID and route[1] and route[1].kind == "PICKUP" then
+    -- Standing in a quest hub is different: pickups and turn-ins there come first.
+    local hubHere = self:DetectQuestHub(uiMapID, active, startX or 50, startY or 50)
+    if not lockedStopID and not hubHere and route[1] and route[1].kind == "PICKUP" then
         local nearObj, nearDist = nil, 45
         local px, py = startX or 50, startY or 50
         local pickupDist = dist(px, py, stopXY(route[1]))
@@ -483,6 +1029,7 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
         end
     end
 
+    route = self:ApplyPathingRules(uiMapID, route, startX or 50, startY or 50, lockedStopID, startSlots, maxSlots)
     route = self:BatchTurnIns(uiMapID, route, lockedStopID)
 
     -- 2-opt shortens the whole loop and can put a far stop first while nearby
@@ -508,6 +1055,24 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
             if bestIdx then
                 local moving = table.remove(route, bestIdx)
                 table.insert(route, 1, moving)
+            end
+        end
+    end
+
+    -- A far-stop repair must not start the route outside the hub while hub work remains.
+    if hubHere and not lockedStopID and route[1] then
+        local firstX, firstY = stopXY(route[1])
+        if self:DistanceYards(uiMapID, startX or 50, startY or 50, firstX, firstY) > HUB_YARDS then
+            for i = 2, #route do
+                local stop = route[i]
+                if (stop.kind == "PICKUP" or stop.kind == "TURNIN") and not stop.deferredFromHub then
+                    local sx, sy = stopXY(stop)
+                    if self:DistanceYards(uiMapID, startX or 50, startY or 50, sx, sy) <= HUB_YARDS then
+                        local moving = table.remove(route, i)
+                        table.insert(route, 1, moving)
+                        break
+                    end
+                end
             end
         end
     end
