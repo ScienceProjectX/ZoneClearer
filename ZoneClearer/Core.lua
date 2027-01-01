@@ -727,10 +727,14 @@ function ZC:Refresh()
         local okA, pts = pcall(self.QuestData.ObjectiveAreaPoints, self.QuestData, arrowTarget)
         if okA and pts then arrowTarget.areaPoints = pts end
     end
+    local prevRoute = self.lastRoute
     self.lastScan = scan
     self.lastRoute = route
     self.lastDeferred = deferred
     self.lastArrowTarget = arrowTarget
+    if self.API and self.API.NoteRouteProgress then
+        pcall(self.API.NoteRouteProgress, self.API, prevRoute, route, scan, deferred)
+    end
     if self.ZoneRep and self.ZoneRep.RequestUpdate then
         pcall(self.ZoneRep.RequestUpdate, self.ZoneRep)
     end

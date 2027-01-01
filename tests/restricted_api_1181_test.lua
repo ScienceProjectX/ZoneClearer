@@ -1,4 +1,4 @@
--- v1.18.2 static check: addon code must not call restricted APIs.
+-- v1.19.0 static check: addon code must not call restricted APIs.
 -- Run from the repo root: lua5.1 tests/restricted_api_1181_test.lua
 
 local failed, passed = 0, 0
@@ -38,12 +38,12 @@ for i = 1, #files do
 end
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc")):read("*a")
-ok(toc:find("## Version: 1.18.2", 1, true), "TOC version is 1.18.2")
+ok(toc:find("## Version: 1.19.0", 1, true), "TOC version is 1.19.0")
 eq(toc:find("Markers.lua", 1, true), nil, "TOC does not load marker code")
 local changelog = assert(io.open("CHANGELOG.md")):read("*a")
-ok(changelog:find("## v1.18.2", 1, true), "CHANGELOG has a 1.18.2 section")
+ok(changelog:find("## v1.19.0", 1, true), "CHANGELOG has a 1.19.0 section")
 ok(changelog:find("automatic target markers were removed", 1, true), "changelog says the markers were removed")
-ok(not changelog:match("## v1%.18%.1.-\n## v"):find("`", 1, true), "1.18.2 notes have no backticks")
+ok(not changelog:match("## v1%.18%.1.-\n## v"):find("`", 1, true), "1.19.0 notes have no backticks")
 local ui = assert(io.open("ZoneClearer/UI.lua")):read("*a")
 eq(ui:find("Mark next target", 1, true), nil, "options no longer include the marker checkbox")
 eq(ui:find("Show friendly nameplates so vendors can be marked", 1, true), nil, "options no longer include the nameplate opt-in")
