@@ -1830,6 +1830,10 @@ periodicFrame:SetScript("OnUpdate", function(_, elapsed)
     periodicAccum = periodicAccum + (elapsed or 0)
     if periodicAccum < ZC.PERIODIC_RECALC then return end
     periodicAccum = 0
+    -- Distance keeps updating even while a route rebuild waits on pathfinding.
+    if ZC.Arrow and ZC.Arrow.UpdateNavigation and ZC.Arrow.currentStop then
+        pcall(ZC.Arrow.UpdateNavigation, ZC.Arrow)
+    end
     -- Keep the route refresh off a frame that is still finishing a path search.
     if ZC.Pathfinder and ZC.Pathfinder.HasWork and ZC.Pathfinder:HasWork() then return end
     if ZC:ShouldRunPeriodicRefresh() then

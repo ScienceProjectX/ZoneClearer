@@ -291,10 +291,15 @@ function Arrow:Create()
         timerAcc = timerAcc + elapsed
         if elapsedAcc < 0.05 then return end
         elapsedAcc = 0
-        Arrow:UpdateNavigation()
+        -- A single error must not switch this handler off and freeze the distance.
+        local ok, err = pcall(Arrow.UpdateNavigation, Arrow)
+        if not ok and Arrow.distText then
+            Arrow.distText:SetText("|cFFFFAA33Position unavailable|r")
+            if ZC.Log then pcall(ZC.Log, ZC, "Arrow update error: " .. tostring(err)) end
+        end
         if timerAcc >= 1.0 then
             timerAcc = 0
-            Arrow:UpdateTimer()
+            pcall(Arrow.UpdateTimer, Arrow)
         end
     end)
 
@@ -555,7 +560,8 @@ function Arrow:UpdateNavigation()
         local zName = ZC.QuestData:GetZoneName(stop.mapID)
         self.arrowTex:SetRotation(0)
         self.arrowTex:SetVertexColor(0.85, 0.65, 0.25, 0.85)
-        self.distText:SetText(string.format("|cFFFFAA33Travel to %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
+        self.distText:SetText(string.format("|cFFFFAA33in %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
+        self.lastDistYards = nil
         self:SetAreaPulse(false)
         self:UpdateIndoorLine()
         self:UpdateWrongLevelHint(stop, false, nil)
@@ -565,7 +571,8 @@ function Arrow:UpdateNavigation()
     if not curMap or not px or not py then
         self.arrowTex:SetRotation(0)
         self.arrowTex:SetVertexColor(0.7, 0.7, 0.7, 0.7)
-        self.distText:SetText(string.format("|cFFFFD100%s|r  (%.1f, %.1f)", badge, stop.x or 0, stop.y or 0))
+        self.distText:SetText(string.format("|cFFFFAA33Position unavailable|r  |cFFCCCCCC%s|r  (%.1f, %.1f)", badge, stop.x or 0, stop.y or 0))
+        self.lastDistYards = nil
         self:SetAreaPulse(false)
         self:UpdateIndoorLine()
         self:UpdateWrongLevelHint(stop, false, nil)
@@ -576,7 +583,8 @@ function Arrow:UpdateNavigation()
         local zName = ZC.QuestData:GetZoneName(stop.mapID)
         self.arrowTex:SetRotation(0)
         self.arrowTex:SetVertexColor(0.85, 0.65, 0.25, 0.85)
-        self.distText:SetText(string.format("|cFFFFAA33Travel to %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
+        self.distText:SetText(string.format("|cFFFFAA33in %s|r (%.1f, %.1f)", zName, stop.x or 0, stop.y or 0))
+        self.lastDistYards = nil
         self:SetAreaPulse(false)
         self:UpdateIndoorLine()
         self:UpdateWrongLevelHint(stop, false, nil)
@@ -608,6 +616,15 @@ function Arrow:UpdateNavigation()
     elseif straight and straight > 40 and dist < 12 and (dist + 20) < straight then
         dist = straight
     end
+    -- If the player moved but the shown yards did not, the path remainder is stale.
+    -- Fall back to the live straight-line distance instead of leaving the old number.
+    if self.lastDistMap == curMap and self.lastDistX and self.lastDistY and type(self.lastDistYards) == "number" and straight then
+        local moved = ZC.Router:DistanceYards(curMap, self.lastDistX, self.lastDistY, px, py)
+        if moved >= 2 and math.floor(dist + 0.5) == math.floor(self.lastDistYards + 0.5) then
+            dist = straight
+        end
+    end
+    self.lastDistMap, self.lastDistX, self.lastDistY, self.lastDistYards = curMap, px, py, dist
     local aimX, aimY = self:LookaheadPoint(curMap, px, py, stop, path)
     local facing = self:ReadPlayerFacing()
     self.facingAvailable = facing ~= nil

@@ -79,7 +79,7 @@ API:NoteChanged()
 ok(API.GetNextStops(3) ~= stops, "a later route change drops the cached stops")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.1", 1, true), "TOC version is 1.20.1")
+ok(toc:find("## Version: 1.20.2", 1, true), "TOC version is 1.20.2")
 ok(toc:find("API.lua", 1, true), "TOC loads API.lua")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.19", 1, true), "CHANGELOG has a 1.15.19 section")

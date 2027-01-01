@@ -197,7 +197,7 @@ local savedPos = ZC.QuestData.GetPlayerPosOnMap
 ZC.QuestData.GetPlayerPosOnMap = function() return 1412, nil, nil end
 local other = { id = "flight", kind = "FLIGHT", name = "Crossroads", mapID = 1413, x = 51.5, y = 30.3 }
 ZC.Arrow:SetTarget(other)
-ok((ZC.Arrow.distText.text or ""):find("Travel to", 1, true), "a stop in another zone shows travel text")
+ok((ZC.Arrow.distText.text or ""):find("in ", 1, true), "a stop in another zone names that zone")
 ZC.QuestData.GetPlayerPosOnMap = savedPos
 
 -- Flight master on the same map still reports the stop distance.
@@ -218,7 +218,7 @@ local guarded = ZC.Pathfinder:GetActiveWalkYards(1413, player.x, player.y, fligh
 ok(guarded and guarded > 40, "walk yards stay on the stop when the trail point is nearby")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.1", 1, true), "TOC version is 1.20.1")
+ok(toc:find("## Version: 1.20.2", 1, true), "TOC version is 1.20.2")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.19", 1, true), "CHANGELOG has a 1.15.19 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
