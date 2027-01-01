@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.18.0
+- When party sync is linked, the tracker and quest list can show each synced member's objective counts next to yours, such as 4/8 and a party member at 6/8. This is on unless you turn off Show party objective progress.
+- Hunters get a reminder, on by default, when ammo is below 400 or the pet is short of food, before the route leaves a town that has a suitable vendor. The reminder adds an optional stop at the nearest vendor. You can turn the reminder off or change the ammo amount.
+- Ready turn-ins at the same person, or at people within about 60 yards, are kept together so you finish that stop before heading back out.
+- The diagnostics report now covers party objective progress, the hunter reminder, and turn-in batching.
+
 ## v1.17.1
 - The first time party sync links with a party member in a session, ZoneClearer prints a short local note naming that person and saying you can turn sync off in options. The same person is not announced again until you reload.
 - The Party Sync option now explains what it shares with the party.

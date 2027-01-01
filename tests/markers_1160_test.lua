@@ -360,7 +360,7 @@ M:OnEvent("PLAYER_REGEN_ENABLED")
 eq(cvars.nameplateShowFriends, "1", "friendly nameplates apply after combat ends")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.17.1", 1, true), "TOC version is 1.17.1")
+ok(toc:find("## Version: 1.18.0", 1, true), "TOC version is 1.18.0")
 ok(toc:find("Markers.lua", 1, true), "TOC loads Markers.lua")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.16.0", 1, true), "CHANGELOG has a 1.16.0 section")
