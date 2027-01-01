@@ -36,6 +36,12 @@ These rules are applied in order. A later rule does not undo an earlier one.
 
 When two stops satisfy the same rule, the nearer walking stop wins. Ready hand-ins win over pickups when the quest log is nearly full. A pinned stop stays first. A stop the player skipped stays off the route.
 
+## Thunder Bluff
+
+Thunder Bluff is four raised mesas: the central mesa, Elder Rise, Spirit Rise, and Hunter Rise. The only walks between mesas are the rope bridges. The only walks from a mesa down to the ground are the two lifts. A route that starts and ends on different mesas goes to a bridge landing, crosses, and continues. A route from a mesa to the ground goes to a lift. The route does not cross the open gap.
+
+Undercity, Orgrimmar, Ironforge, and Darnassus were checked for the same cliff shortcut. Their walks use the city lifts, ramps, and roads already in the nav grid. They are not split into separate mesa graphs in this release.
+
 ## Known edge cases
 
 - A single field pickup is not a hub. Standing next to one quest giver does not force every distant pickup ahead of an objective underfoot.

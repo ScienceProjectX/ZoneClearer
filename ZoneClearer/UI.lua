@@ -2011,7 +2011,7 @@ function UI:CreateFiltersPanel()
     if not self.tracker then return nil end
 
     local f = CreateFrame("Frame", "ZoneClearerFiltersFrame", UIParent, "BackdropTemplate")
-    f:SetSize(FILTER_WIDTH, 1052)
+    f:SetSize(FILTER_WIDTH, 1100)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -2133,6 +2133,18 @@ function UI:CreateFiltersPanel()
     y = FilterDivider(f, y)
 
     _, y = FilterSectionLabel(f, "Navigation & Party", y)
+    self.fWorldMap = CreateCompactCheck(f, "World Map Route", "Show the dotted route and stop pins on the world map. Also: /zc worldmap", function(v)
+        ZoneClearerDB.showWorldMap = v and true or false
+        if ZC.ApplyGuidanceDisplay then ZC:ApplyGuidanceDisplay() end
+    end)
+    self.fWorldMap:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fMinimapRoute = CreateCompactCheck(f, "Minimap Route", "Show the dotted route and stop pins on the minimap. Also: /zc minimaproute", function(v)
+        ZoneClearerDB.showMinimapRoute = v and true or false
+        if ZC.ApplyGuidanceDisplay then ZC:ApplyGuidanceDisplay() end
+    end)
+    self.fMinimapRoute:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
     self.fTrail = CreateCompactCheck(f, "Map Trail", "Draw a dotted walking trail on the World Map and Minimap to the current stop. Also: /zc trail", function(v)
         ZoneClearerDB.showTrail = v and true or false
         if ZC.Trail then
@@ -2275,6 +2287,8 @@ function UI:SyncFiltersPanel()
     if self.fTrainersProf and self.fTrainersProf.SetText then
         self.fTrainersProf:SetText("Profession: " .. ProfessionFilterLabel(ProfessionFilterValue("trainers")))
     end
+    set(self.fWorldMap, ZoneClearerDB.showWorldMap ~= false)
+    set(self.fMinimapRoute, ZoneClearerDB.showMinimapRoute ~= false)
     set(self.fTrail, ZoneClearerDB.showTrail ~= false)
     set(self.fFlights, ZoneClearerDB.includeFlights ~= false)
     set(self.fSync, ZoneClearerDB.syncGroup == true)
@@ -3706,6 +3720,10 @@ function UI:RegisterOptionsPanel()
     sub:SetText("These options match the Filters panel. Slash commands still work.")
 
     local checks = {
+        { key = "showArrow", label = "Show Arrow", tip = "Show the waypoint arrow. Also: /zc arrow", def = true },
+        { key = "showTracker", label = "Show Panel", tip = "Show the main ZoneClearer panel. Also: /zc show and /zc hide", def = true },
+        { key = "showWorldMap", label = "World Map Route", tip = "Show the dotted route and stop pins on the world map. Also: /zc worldmap", def = true },
+        { key = "showMinimapRoute", label = "Minimap Route", tip = "Show the dotted route and stop pins on the minimap. Also: /zc minimaproute", def = true },
         { key = "includeQuests", label = "Quests", tip = "Include zone quests in the route.", def = true },
         { key = "includeGray", label = "Low-Level / Gray", tip = "Include gray quests.", def = true },
         { key = "includeGroup", label = "Group / Elite", tip = "Include open-world group and elite quests.", def = false },
@@ -3730,7 +3748,7 @@ function UI:RegisterOptionsPanel()
         { key = "hunterSupplies", label = "Hunter supplies reminder", tip = "For hunters, remind you to buy ammo or pet food before leaving a town. On by default for hunters.", def = true },
         { key = "minimapHide", label = "Hide Minimap Button", tip = "Hide the minimap button.", def = false },
     }
-    local advancedFrom = 8
+    local advancedFrom = 12
     local scroll = CreateFrame("ScrollFrame", "ZoneClearerOptionsScroll", panel, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", panel, "TOPLEFT", 8, -56)
     scroll:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -28, 12)
@@ -3767,6 +3785,10 @@ function UI:RegisterOptionsPanel()
             elseif spec.key == "minimapHide" then
                 ZoneClearerDB.minimapHide = on
                 if UI.UpdateMinimapButton then UI:UpdateMinimapButton() end
+            elseif spec.key == "showArrow" or spec.key == "showTracker" or spec.key == "showWorldMap" or spec.key == "showMinimapRoute" then
+                ZoneClearerDB[spec.key] = on
+                if ZC.ApplyGuidanceDisplay then ZC:ApplyGuidanceDisplay() end
+                if spec.key == "showArrow" and on and ZC.Refresh then ZC:Refresh() end
             else
                 if spec.def then
                     ZoneClearerDB[spec.key] = on

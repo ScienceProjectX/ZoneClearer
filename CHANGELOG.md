@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.20.3
+- In Thunder Bluff the walking route now uses the rope bridges between the mesas and the lifts down to the ground. It no longer draws a line across the open gap or off a cliff.
+- You can hide the route and pins on the world map, and separately on the minimap. Both stay on unless you turn them off. The arrow and the route itself keep working.
+- Pause guidance hides the arrow, the panel, the map routes and pins, and the guard flag stop all at once, so another guide's directions are easier to follow. Resume puts back what you had. ZoneClearer keeps tracking your quests while paused. Use the minimap button menu or /zc pause.
+
 ## v1.20.2
 - The arrow distance now keeps up while you move. It no longer stays stuck on an old number, including for a pet vendor in another town. If the stop is on another map, the arrow names that place instead of showing a yard count that cannot be trusted. If your position cannot be read, the arrow says so instead of leaving the last number on screen.
 

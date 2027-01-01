@@ -498,15 +498,17 @@ end
 function Polish:ShowPins(route)
     route = route or (ZC.lastRoute) or {}
     self.pinPools = self.pinPools or { world = {}, mini = {} }
-    if not ZoneClearerDB or ZoneClearerDB.showPins == false then
+    if not ZoneClearerDB or ZoneClearerDB.showPins == false or (ZC.GuidancePaused and ZC:GuidancePaused()) then
         self:ClearPins()
         return
     end
+    local showWorld = not ZC.WorldMapRouteShown or ZC:WorldMapRouteShown()
+    local showMini = not ZC.MinimapRouteShown or ZC:MinimapRouteShown()
     local trail = ZC.Trail
     local shownMap = ZoneClearerDB.targetMapID
     local worldN, miniN = 0, 0
 
-    if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() and WorldMapFrame.GetCanvas then
+    if showWorld and WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() and WorldMapFrame.GetCanvas then
         local canvas = WorldMapFrame:GetCanvas()
         local mapID = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
         local w = canvas and canvas.GetWidth and canvas:GetWidth() or 0
@@ -539,7 +541,7 @@ function Polish:ShowPins(route)
     end
     for i = worldN + 1, #self.pinPools.world do self.pinPools.world[i]:Hide() end
 
-    if Minimap and trail and trail.MinimapProject and ZC.QuestData and ZC.QuestData.GetPlayerPosOnMap then
+    if showMini and Minimap and trail and trail.MinimapProject and ZC.QuestData and ZC.QuestData.GetPlayerPosOnMap then
         local mapID = shownMap
         local curMap, px, py = ZC.QuestData:GetPlayerPosOnMap(mapID)
         local facing = (GetPlayerFacing and GetPlayerFacing()) or 0
@@ -628,7 +630,7 @@ end
 function Polish:ToggleMinimapMenu()
     if not self.miniMenu then
         local m = CreateFrame("Frame", "ZoneClearerMinimapMenu", UIParent, "BackdropTemplate")
-        m:SetSize(180, 132)
+        m:SetSize(180, 160)
         m:SetFrameStrata("DIALOG")
         m:SetBackdrop({
             bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark",
@@ -640,6 +642,9 @@ function Polish:ToggleMinimapMenu()
             { "Checklist", function() if ZC.UI.ToggleChecklist then ZC.UI:ToggleChecklist() end end },
             { "Settings", function() if ZC.UI.OpenOptionsPanel then ZC.UI:OpenOptionsPanel() end end },
             { "Overview", function() if ZC.UI.ToggleOverview then ZC.UI:ToggleOverview() end end },
+            { "Pause guidance", function()
+                if ZC.TogglePause then ZC:TogglePause() end
+            end },
             { "Hide minimap button", function()
                 ZoneClearerDB.minimapHide = true
                 if ZC.UI.UpdateMinimapButton then ZC.UI:UpdateMinimapButton() end
@@ -651,6 +656,7 @@ function Polish:ToggleMinimapMenu()
             b:SetSize(164, 22)
             b:SetPoint("TOPLEFT", m, "TOPLEFT", 8, -8 - (i - 1) * 28)
             b:SetText(items[i][1])
+            if items[i][1] == "Pause guidance" then m.pauseBtn = b end
             local fn = items[i][2]
             b:SetScript("OnClick", function() fn(); m:Hide() end)
             b:SetScript("OnEnter", function(btn) Tip(btn, items[i][1], "Quick ZoneClearer action.") end)
@@ -660,6 +666,9 @@ function Polish:ToggleMinimapMenu()
         self.miniMenu = m
     end
     local menu = self.miniMenu
+    if menu.pauseBtn and menu.pauseBtn.SetText then
+        menu.pauseBtn:SetText((ZC.GuidancePaused and ZC:GuidancePaused()) and "Resume guidance" or "Pause guidance")
+    end
     if menu:IsShown() then menu:Hide(); return end
     menu:ClearAllPoints()
     if ZC.UI and ZC.UI.minimapButton then
