@@ -3734,7 +3734,7 @@ function UI:RegisterOptionsPanel()
         { key = "includeTrainers", label = "Profession Trainers", tip = "Route to profession trainers.", def = false },
         { key = "hubRouting", label = "Hub Routing", tip = "Finish nearby town stops before leaving that area.", def = true },
         { key = "guardDirections", label = "Guard Directions", tip = "Point to a guard's map flag first, then return to the route.", def = true },
-        { key = "syncGroup", label = "Party Sync", tip = "Shares zone progress with party members who also have this on: quests in the log, finished quests, loot counts, and the route leader's next stops. Raid sync stays off.", def = false },
+        { key = "syncGroup", label = "Party Sync", tip = "Shares zone progress with party members who also have this on: quests in the log, finished quests, loot counts, and the route leader's next stops. Raid sync stays off.", def = true },
         { key = "sharedSkip", label = "Shared Skip List", tip = "Share skipped stops with the party.", def = true },
         { key = "followMyRoute", label = "Follow Party Route", tip = "Follow the party leader stop order.", def = true },
         { key = "quietCombat", label = "Quiet Combat", tip = "Hold checklist redraws until combat ends.", def = true },

@@ -492,13 +492,24 @@ end
 
 function API.GetPerfSummary()
     if not API.GetDebugLogging() then
-        return { enabled = false, windowSeconds = 60, version = nil, subsystems = {} }
+        return { enabled = false, windowSeconds = 60, version = nil, subsystems = {}, refreshReasons = {}, refreshSkips = {} }
     end
     if ZC and ZC.Debug and ZC.Debug.GetPerfSummary then
         local ok, result = pcall(ZC.Debug.GetPerfSummary, ZC.Debug)
         if ok and type(result) == "table" then return result end
     end
-    return { enabled = true, windowSeconds = 60, version = nil, subsystems = {} }
+    return { enabled = true, windowSeconds = 60, version = nil, subsystems = {}, refreshReasons = {}, refreshSkips = {} }
+end
+
+function API.GetRefreshReasons()
+    if not API.GetDebugLogging() then
+        return { enabled = false, version = nil, reasons = {}, skips = {} }
+    end
+    if ZC and ZC.Debug and ZC.Debug.GetRefreshReasons then
+        local ok, result = pcall(ZC.Debug.GetRefreshReasons, ZC.Debug)
+        if ok and type(result) == "table" then return result end
+    end
+    return { enabled = true, version = nil, reasons = {}, skips = {} }
 end
 
 local function QuestKnown(questId)

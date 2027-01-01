@@ -76,11 +76,30 @@ Returns:
     refresh = { ... },
     periodic = { ... },
   },
+  refreshReasons = { QUEST_LOG_UPDATE = number, PARTY_SYNC = number },
+  refreshSkips = { QUEST_LOG_UPDATE = number },
 }
 ```
 
 Times cover the last 60 seconds. `over8` and `over16` count calls that took more than 8 ms and more than 16 ms.
 
+`refreshReasons` counts full refreshes that ran, grouped by the event that asked for them. `refreshSkips` counts requests that were ignored because quest, objective, and party state had not changed.
+
 When `debugLogging` is off, `enabled` is false and `subsystems` is empty.
 
-`/zc perf` prints the same summary in chat.
+`/zc perf` prints the same summary in chat, including the refresh reasons.
+
+### `GetRefreshReasons()`
+
+Returns:
+
+```
+{
+  enabled = true or false,
+  version = "1.20.6",
+  reasons = { QUEST_LOG_UPDATE = number, PARTY_SYNC = number },
+  skips = { BAG_UPDATE_DELAYED = number },
+}
+```
+
+When `debugLogging` is off, `enabled` is false and both tables are empty.

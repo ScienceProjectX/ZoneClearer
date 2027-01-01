@@ -1032,6 +1032,7 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
         end
 
         if not bestIdx then break end
+        if ZC and ZC.BudgetYield then ZC:BudgetYield() end
         used[bestIdx] = true
         local chosen = active[bestIdx]
         route[#route + 1] = chosen
@@ -1063,6 +1064,7 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
     while improved and iter < maxIter and #route >= startIdx + 1 do
         improved = false
         iter = iter + 1
+        if ZC and ZC.BudgetYield then ZC:BudgetYield() end
         for i = startIdx, #route - 1 do
             local prevX, prevY
             if i == 1 then

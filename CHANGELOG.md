@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.20.6
+- Walking and questing no longer rebuild the whole route about once a second. ZoneClearer waits until a quest, an objective count, the zone, or shared party progress actually changes. Repeats of the same quest log, bag, or party message are ignored. The arrow distance still updates as you move.
+- A route rebuild is spread across frames, and the previous route stays on screen until the new one is ready. Path searches also stop at a short frame budget and continue on the next frame.
+- Party Sync is on by default. Existing characters get it turned on once. If you turn it off after that, it stays off. Party messages only rebuild the route when the shared state changed, and outgoing updates go out only when your own progress changed.
+- /zc perf now lists why a refresh ran or was skipped.
+
 ## v1.20.5
 - When a quest giver offers more than one quest, every quest on that window can be clicked again. ZoneClearer no longer refreshes or rebuilds that window while you are choosing.
 - Clicking a quest in the quest log or on the map works again. ZoneClearer no longer opens and closes quest headers while it reads your log, and it no longer changes which quest is selected.
