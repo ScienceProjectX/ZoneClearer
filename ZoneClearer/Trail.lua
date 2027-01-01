@@ -315,14 +315,15 @@ function Trail:Create()
             self.worldFrame = f
             self:RaiseWorldFrame(canvas)
             f:EnableMouse(false)
-            if WorldMapFrame.HookScript then
-                WorldMapFrame:HookScript("OnShow", function() Trail:Refresh() end)
-                WorldMapFrame:HookScript("OnHide", function() Trail:HideWorld() end)
-            end
-            if canvas.HookScript then
-                canvas:HookScript("OnSizeChanged", function() Trail:Refresh() end)
-            end
+            -- hooksecurefunc leaves the map's own click handlers untainted.
+            -- HookScript on WorldMapFrame can taint quest selection on the map.
             if type(hooksecurefunc) == "function" then
+                if type(WorldMapFrame.Show) == "function" then
+                    pcall(hooksecurefunc, WorldMapFrame, "Show", function() Trail:Refresh() end)
+                end
+                if type(WorldMapFrame.Hide) == "function" then
+                    pcall(hooksecurefunc, WorldMapFrame, "Hide", function() Trail:HideWorld() end)
+                end
                 if type(WorldMapFrame.SetMapID) == "function" then
                     pcall(hooksecurefunc, WorldMapFrame, "SetMapID", OnWorldMapChanged)
                 end

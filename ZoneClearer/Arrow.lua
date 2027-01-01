@@ -829,8 +829,12 @@ function Arrow:WrongLevelProgressKey(stop)
     if not stop or not stop.questID or not ZC.QuestData or not ZC.QuestData.GetActiveQuestLog then
         return nil
     end
-    local ok, log = pcall(ZC.QuestData.GetActiveQuestLog, ZC.QuestData)
-    if not ok or type(log) ~= "table" then return nil end
+    local log = ZC.lastScan and ZC.lastScan.activeLog
+    if type(log) ~= "table" then
+        local ok, got = pcall(ZC.QuestData.GetActiveQuestLog, ZC.QuestData)
+        if not ok or type(got) ~= "table" then return nil end
+        log = got
+    end
     local info = log[stop.questID] or log[tostring(stop.questID)]
     if type(info) ~= "table" then return nil end
     local bits = { tostring(info.isComplete and 1 or 0) }

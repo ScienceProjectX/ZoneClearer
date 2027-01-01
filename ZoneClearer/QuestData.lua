@@ -1327,63 +1327,105 @@ local function ReadQuestLogHeader(index)
     return false, false, nil
 end
 
-function QuestData:RevealCollapsedQuestHeaders()
-    if type(ExpandQuestHeader) ~= "function" then return nil end
-    local shown, quests = QuestLogCounts()
-    if quests <= 0 then return nil end
-    local collapsed = {}
-    local guard = 0
-    while guard < 60 do
-        guard = guard + 1
-        shown = QuestLogCounts()
-        local expanded = false
-        for i = shown, 1, -1 do
-            local isHeader, isCollapsed, title = ReadQuestLogHeader(i)
-            if isHeader and isCollapsed then
-                collapsed[#collapsed + 1] = title or true
-                pcall(ExpandQuestHeader, i)
-                expanded = true
-                break
-            end
-        end
-        if not expanded then
-            -- Some clients hide the collapsed flag. If fewer quests are visible
-            -- than the log holds, open every header and remember that we did.
-            local visibleQuests = 0
-            shown = QuestLogCounts()
-            for i = 1, shown do
-                local isHeader = ReadQuestLogHeader(i)
-                if not isHeader then visibleQuests = visibleQuests + 1 end
-            end
-            if visibleQuests < quests and shown >= 0 then
-                collapsed[#collapsed + 1] = true
-                pcall(ExpandQuestHeader, 0)
-            end
-            break
-        end
-    end
-    if #collapsed == 0 then return nil end
-    return collapsed
+-- Never open or close the player's quest headers. Doing that rebuilds the
+-- quest list and can stop a click from selecting a quest.
+function QuestData:NoteQuestLogID(questID)
+    questID = tonumber(questID)
+    if not questID or questID <= 0 then return end
+    self.knownLogIDs = self.knownLogIDs or {}
+    self.knownLogIDs[questID] = true
 end
 
-function QuestData:RestoreCollapsedQuestHeaders(collapsed)
-    if type(collapsed) ~= "table" or type(CollapseQuestHeader) ~= "function" then return end
-    local wantAll = false
-    local titles = {}
-    for i = 1, #collapsed do
-        if collapsed[i] == true then wantAll = true
-        elseif type(collapsed[i]) == "string" then titles[collapsed[i]] = true end
+function QuestData:ForgetQuestLogID(questID)
+    questID = tonumber(questID)
+    if not questID or not self.knownLogIDs then return end
+    self.knownLogIDs[questID] = nil
+end
+
+function QuestData:QuestEntryFromID(qid, title)
+    qid = tonumber(qid)
+    if not qid or qid <= 0 then return nil end
+    if C_QuestLog and type(C_QuestLog.IsOnQuest) == "function" then
+        local okOn, on = pcall(C_QuestLog.IsOnQuest, qid)
+        if okOn and not (on == true or on == 1) then return nil end
     end
-    if wantAll then
-        pcall(CollapseQuestHeader, 0)
-        return
+    local isComplete = false
+    if C_QuestLog and type(C_QuestLog.IsComplete) == "function" then
+        local okC, done = pcall(C_QuestLog.IsComplete, qid)
+        isComplete = okC and (done == true or done == 1)
     end
-    local shown = QuestLogCounts()
-    for i = shown, 1, -1 do
-        local isHeader, _, title = ReadQuestLogHeader(i)
-        if isHeader and title and titles[title] then
-            pcall(CollapseQuestHeader, i)
+    if (not title or title == "") and C_QuestLog and type(C_QuestLog.GetTitleForQuestID) == "function" then
+        local okT, got = pcall(C_QuestLog.GetTitleForQuestID, qid)
+        if okT then title = got end
+    end
+    if (not title or title == "") and _G.QuestDB and _G.QuestDB.Get then
+        title = _G.QuestDB.Get(qid, "name")
+    end
+    local objs = {}
+    if C_QuestLog and type(C_QuestLog.GetQuestObjectives) == "function" then
+        local okO, rawObjs = pcall(C_QuestLog.GetQuestObjectives, qid)
+        if okO and type(rawObjs) == "table" then
+            for j = 1, #rawObjs do
+                local ro = rawObjs[j]
+                local fulfilled, required = ObjectiveCounts(ro, ro.text)
+                local fin = IsObjectiveDone(ro.finished, fulfilled, required)
+                objs[#objs + 1] = {
+                    text = ro.text,
+                    finished = fin,
+                    numFulfilled = fulfilled,
+                    numRequired = required,
+                    type = ro.type,
+                    itemID = tonumber(ro.itemID),
+                }
+            end
+            if #rawObjs > 0 then
+                isComplete = ResolveQuestComplete(isComplete, objs)
+            end
         end
+    end
+    return {
+        questID = qid,
+        title = title or ("Quest #" .. qid),
+        isComplete = isComplete == true or isComplete == 1,
+        objectives = objs,
+    }
+end
+
+function QuestData:DiscoverHiddenQuestIDs(active)
+    local shown, quests = QuestLogCounts()
+    local visible = 0
+    for _ in pairs(active) do visible = visible + 1 end
+    if type(quests) ~= "number" or visible >= quests then return end
+
+    self.knownLogIDs = self.knownLogIDs or {}
+    local function consider(qid)
+        qid = tonumber(qid)
+        if not qid or active[qid] then return end
+        local entry = self:QuestEntryFromID(qid)
+        if entry then
+            active[qid] = entry
+            self.knownLogIDs[qid] = true
+        end
+    end
+    for qid in pairs(self.knownLogIDs) do
+        consider(qid)
+    end
+    visible = 0
+    for _ in pairs(active) do visible = visible + 1 end
+    if visible >= quests then return end
+    if not self:IsQuestieDBReady() or not _G.QuestDB.GetAllIds then return end
+    local now = GetTime and GetTime() or 0
+    if self._hiddenQuestScanAt and (now - self._hiddenQuestScanAt) < 2 then return end
+    self._hiddenQuestScanAt = now
+    -- One pass over known quest ids finds work hidden under a collapsed header
+    -- without touching the quest list the player is clicking.
+    local ids = _G.QuestDB.GetAllIds()
+    if type(ids) ~= "table" then return end
+    for i = 1, #ids do
+        consider(ids[i])
+        visible = 0
+        for _ in pairs(active) do visible = visible + 1 end
+        if visible >= quests then return end
     end
 end
 
@@ -1398,9 +1440,8 @@ function QuestData:QuestIsInLog(questID)
 end
 
 function QuestData:GetActiveQuestLog()
-    local collapsed = self:RevealCollapsedQuestHeaders()
     local active = self:ReadActiveQuestLog()
-    self:RestoreCollapsedQuestHeaders(collapsed)
+    self:DiscoverHiddenQuestIDs(active)
     return active
 end
 
@@ -1413,6 +1454,7 @@ function QuestData:ReadActiveQuestLog()
                 local okI, info = pcall(C_QuestLog.GetInfo, i)
                 local qid = okI and type(info) == "table" and tonumber(info.questID) or nil
                 if qid and qid > 0 and not info.isHeader then
+                    self:NoteQuestLogID(qid)
                     local rawComplete = (C_QuestLog.IsComplete and C_QuestLog.IsComplete(qid)) or info.isComplete
                     local isComplete = (rawComplete == true or rawComplete == 1)
                     local objs = {}
@@ -1457,6 +1499,7 @@ function QuestData:ReadActiveQuestLog()
             local title, _, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
             questID = tonumber(questID)
             if not isHeader and questID and questID > 0 then
+                self:NoteQuestLogID(questID)
                 local objs = {}
                 local numObj = GetNumQuestLeaderBoards and GetNumQuestLeaderBoards(i) or 0
                 for j = 1, numObj do

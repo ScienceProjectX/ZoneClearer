@@ -108,7 +108,7 @@ ZC:MarkOverviewStale()
 eq(ZoneClearerDB.zoneOverview[nextMap].stale, true, "quest or bag changes mark cached zones stale")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.4", 1, true), "TOC version is 1.20.4")
+ok(toc:find("## Version: 1.20.5", 1, true), "TOC version is 1.20.5")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.14.0", 1, true), "CHANGELOG has a 1.14.0 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")

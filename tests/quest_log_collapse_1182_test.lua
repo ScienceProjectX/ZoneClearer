@@ -68,7 +68,7 @@ function CollapseQuestHeader(index)
     collapsed = true
 end
 
-QuestDB = { Get = function() return nil end, GetAllIds = function() return {} end }
+QuestDB = { Get = function() return nil end, GetAllIds = function() return { 1001, 870, 844 } end }
 NpcDB = { Get = function() return nil end }
 ObjectDB = { Get = function() return nil end }
 ItemDB = { Get = function() return nil end }
@@ -76,11 +76,11 @@ ItemDB = { Get = function() return nil end }
 local ZC = {}
 assert(loadfile("ZoneClearer/QuestData.lua"))("ZoneClearer", ZC)
 local log = ZC.QuestData:GetActiveQuestLog()
-ok(expandedOnce, "a collapsed quest header is opened before the log is read")
+eq(expandedOnce, false, "reading the quest log does not open a collapsed header")
 ok(log[870] ~= nil, "The Forgotten Pools is read even when its header was collapsed")
 ok(log[844] ~= nil, "Plainstrider Menace is read even when its header was collapsed")
 eq(log[844] and log[844].objectives[1] and log[844].objectives[1].finished, false, "the beak objective stays unfinished")
-ok(collapsed, "the quest header is collapsed again after the scan")
+ok(collapsed, "the quest header stays collapsed after the scan")
 ok(ZC.QuestData:QuestIsInLog(870), "IsOnQuest still sees a quest the shown rows hid")
 
 print(string.format("quest_log_collapse_1182_test: %d passed, %d failed", passed, failed))

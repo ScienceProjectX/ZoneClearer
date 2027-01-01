@@ -284,19 +284,15 @@ function Debug:_Reset()
     end
 end
 
--- Capture ZoneClearer errors only. Always pass the error on to the previous handler.
-do
-    local prev = geterrorhandler and geterrorhandler() or nil
-    if seterrorhandler then
-        seterrorhandler(function(err)
-            local message = tostring(err)
-            local stack = CurrentStack(message)
-            if Debug:StackIsZoneClearer(stack, message) then
-                pcall(Debug.RecordError, Debug, message, stack)
-                if ZC.Log then pcall(ZC.Log, ZC, "ERROR " .. message) end
-                if ZC.ForwardLuaError then pcall(ZC.ForwardLuaError, ZC, message, stack) end
-            end
-            if prev then return prev(err) end
-        end)
+-- Do not replace the global error handler. That taints later Blizzard clicks.
+-- ZoneClearer records errors from its own wrapped entry points instead.
+function Debug:CaptureCall(fn, ...)
+    local ok, a, b, c, d = pcall(fn, ...)
+    if not ok then
+        self:RecordError(a, CurrentStack(a))
+        if ZC.Log then pcall(ZC.Log, ZC, "ERROR " .. tostring(a)) end
+        if ZC.ForwardLuaError then pcall(ZC.ForwardLuaError, ZC, a) end
+        return false, a
     end
+    return true, a, b, c, d
 end

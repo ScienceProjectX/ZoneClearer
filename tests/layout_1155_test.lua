@@ -217,7 +217,7 @@ ok(UI.restoreBtn:GetWidth() >= UI:ButtonWidthForText("Restore Skipped (0)", 8, 1
 ok(UI.shareBtn:GetWidth() >= UI:ButtonWidthForText("Share (0)", 8, 78), "Share is wide enough for its label")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.4", 1, true), "TOC version is 1.20.4")
+ok(toc:find("## Version: 1.20.5", 1, true), "TOC version is 1.20.5")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("Mark Known", 1, true), "changelog mentions the Mark Known button")
 ok(changelog:find("quest log count", 1, true), "changelog mentions the quest log count")

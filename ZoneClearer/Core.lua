@@ -1032,6 +1032,7 @@ pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_REGEN_ENABLED")
 pcall(eventFrame.RegisterEvent, eventFrame, "GET_ITEM_INFO_RECEIVED")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
+    local function handleEvent()
     if event == "ADDON_LOADED" and arg1 == addonName then
         ZoneClearerDB = ZoneClearerDB or {}
         ApplyDefaults(ZoneClearerDB)
@@ -1123,6 +1124,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             end
         end
     elseif event == "QUEST_ACCEPTED" then
+        if ZC.QuestData and ZC.QuestData.NoteQuestLogID then
+            ZC.QuestData:NoteQuestLogID(arg2 or arg1)
+        end
         if ZC.SecretsData and ZC.SecretsData.MarkBagsDirty then ZC.SecretsData:MarkBagsDirty() end
         if ZC.Arrow and ZC.Arrow.MarkBagTimersDirty then ZC.Arrow:MarkBagTimersDirty() end
         if ZC.Sync and ZC.Sync.MarkShareDirty then ZC.Sync.MarkShareDirty() end
@@ -1134,6 +1138,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             C_Timer.After(0.7, function() ScheduleRefresh(0.05) end)
         end
     elseif event == "QUEST_TURNED_IN" or event == "QUEST_REMOVED" then
+        if ZC.QuestData and ZC.QuestData.ForgetQuestLogID then
+            ZC.QuestData:ForgetQuestLogID(arg1)
+        end
         if ZC.SecretsData and ZC.SecretsData.MarkBagsDirty then ZC.SecretsData:MarkBagsDirty() end
         if ZC.Arrow and ZC.Arrow.MarkBagTimersDirty then ZC.Arrow:MarkBagTimersDirty() end
         if ZC.Sync and ZC.Sync.MarkShareDirty then ZC.Sync.MarkShareDirty() end
@@ -1244,6 +1251,13 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ScheduleRefresh(0.3)
     else
         ScheduleRefresh(0.35)
+    end
+    end
+    if ZC.Debug and ZC.Debug.CaptureCall then
+        ZC.Debug:CaptureCall(handleEvent)
+    else
+        local ok, err = pcall(handleEvent)
+        if not ok and ZC.Log then pcall(ZC.Log, ZC, "ERROR " .. tostring(err)) end
     end
 end)
 
@@ -1466,21 +1480,7 @@ function ZC:Log(msg)
     end
 end
 
--- Debug.lua owns the error hook when it is loaded. Keep a fallback for tests
--- that load Core.lua on its own. Never swallow another addon's error.
-if not ZC.Debug then
-    local prev = geterrorhandler and geterrorhandler() or nil
-    if seterrorhandler then
-        seterrorhandler(function(err)
-            local s = tostring(err)
-            if s:find("ZoneClearer", 1, true) then
-                pcall(ZC.Log, ZC, "ERROR " .. s)
-                if ZC.ForwardLuaError then pcall(ZC.ForwardLuaError, ZC, s) end
-            end
-            if prev then return prev(err) end
-        end)
-    end
-end
+-- Never replace the global error handler. Blizzard clicks must stay untainted.
 
 function ZC:SetSyncGroup(on)
     if not ZoneClearerDB then return end

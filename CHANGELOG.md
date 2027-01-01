@@ -2,6 +2,10 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.20.5
+- Clicking a quest in the quest log or on the map works again. ZoneClearer no longer opens and closes quest headers while it reads your log, and it no longer changes which quest is selected.
+- ZoneClearer no longer replaces the game's error handler, and the map trail no longer hooks the map in a way that can block Blizzard clicks.
+
 ## v1.20.4
 - Walking no longer hitches every second. The arrow distance still updates as you move. ZoneClearer rebuilds the route after a longer walk, or when quests change, instead of scanning the whole zone on every short step.
 - While we are building and testing, ZoneClearer can share its own error notes and a short performance summary with Stellar Cartography. Other addons' errors are left alone. You can turn that sharing off.
