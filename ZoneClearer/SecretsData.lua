@@ -833,6 +833,7 @@ Sync.seq = 0
 Sync.routeSeq = 0
 Sync.leaderRoute = nil    -- { from, zone, keys = {...}, seq }
 Sync.stats = { tx = 0, rx = 0, rxOther = 0, txFail = 0, lastError = nil, lastTx = nil, lastRx = nil, lastRxFrom = nil }
+Sync.linkedNotices = {}  -- session memory: one chat notice per peer
 
 local function Now()
     return (GetTime and GetTime()) or 0
@@ -918,6 +919,19 @@ end
 
 function Sync.IsEnabled()
     return ZoneClearerDB and ZoneClearerDB.syncGroup == true
+end
+
+-- One local chat line the first time this session links with a party member.
+function Sync.NoticeLinkedPeer(name)
+    name = Sync.ShortName(name) or name
+    if type(name) ~= "string" or name == "" then return false end
+    Sync.linkedNotices = Sync.linkedNotices or {}
+    if Sync.linkedNotices[name] then return false end
+    Sync.linkedNotices[name] = true
+    if ZC.Print then
+        ZC:Print("Party sync linked with " .. name .. ". Turn it off in /zc options.")
+    end
+    return true
 end
 
 function Sync.IsRaid()
@@ -1543,6 +1557,7 @@ function Sync.OnMessage(prefix, msg, channel, sender)
         peer.lastSeen = Now()
         peer.pendingActive, peer.pendingCompleted, peer.pendingProgress, peer.pendingHasProgress, peer.pendingSeq = nil, nil, nil, nil, nil
         Log("RX state from " .. from .. " zone " .. tostring(peer.zone))
+        Sync.NoticeLinkedPeer(from)
         return "refresh"
     end
     return nil

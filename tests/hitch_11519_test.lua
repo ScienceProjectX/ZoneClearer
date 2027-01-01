@@ -197,7 +197,7 @@ ok(arrowWorst < 0.004, string.format("arrow and shared route reads stay under 4 
 print(string.format("steady reads worst=%.4fs", arrowWorst))
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.17.0", 1, true), "TOC version is 1.17.0")
+ok(toc:find("## Version: 1.17.1", 1, true), "TOC version is 1.17.1")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.19", 1, true), "CHANGELOG has a 1.15.19 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
