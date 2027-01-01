@@ -414,7 +414,7 @@ function ZC:OverviewBackgroundStep()
     if not mapID or not self.QuestData or not self.QuestData.ScanZone then return false end
     -- A zone scan on top of a path search is what makes the frame hitch.
     if self.Pathfinder and self.Pathfinder.HasWork and self.Pathfinder:HasWork() then return false end
-    local ok, scan = pcall(self.QuestData.ScanZone, self.QuestData, mapID, self:ScanOpts())
+    local ok, scan = self:Catch(self.QuestData.ScanZone, self.QuestData, mapID, self:ScanOpts())
     if ok and type(scan) == "table" then
         self:RememberZoneOverview(scan)
         if self.UI and self.UI.overview and self.UI.overview.IsShown and self.UI.overview:IsShown() and self.UI.PopulateOverview then
@@ -550,7 +550,8 @@ function ZC:Refresh()
         local quiet = ZoneClearerDB.quietCombat ~= false and self.inCombat
         local tracker = self.UI and self.UI.tracker
         if not quiet and self.UI and self.UI.UpdateTracker and (not tracker or not tracker.IsShown or tracker:IsShown()) then
-            pcall(self.UI.UpdateTracker, self.UI, dungeonScan, {}, {})
+            local okD, errD = pcall(self.UI.UpdateTracker, self.UI, dungeonScan, {}, {})
+            if not okD and self.ForwardLuaError then self:ForwardLuaError(errD) end
         end
         if not quiet and self.UI and self.UI.checklist and self.UI.checklist:IsShown() then
             self.UI:PopulateChecklist(dungeonScan)
@@ -724,7 +725,8 @@ function ZC:Refresh()
     local quiet = ZoneClearerDB.quietCombat ~= false and self.inCombat
     local tracker = self.UI and self.UI.tracker
     if not quiet and (not tracker or not tracker.IsShown or tracker:IsShown()) then
-        pcall(self.UI.UpdateTracker, self.UI, scan, route, deferred)
+        local okU, errU = pcall(self.UI.UpdateTracker, self.UI, scan, route, deferred)
+        if not okU and self.ForwardLuaError then self:ForwardLuaError(errU) end
     end
     if not quiet and self.UI.checklist and self.UI.checklist:IsShown() then
         self.UI:PopulateChecklist(scan)
@@ -747,7 +749,7 @@ local ScheduleRefresh
 local function RunScheduledRefresh()
     refreshPending = false
     refreshAgain = false
-    local ok, err = pcall(ZC.Refresh, ZC)
+    local ok, err = ZC:Catch(ZC.Refresh, ZC)
     if not ok then pcall(ZC.Log, ZC, "Refresh error: " .. tostring(err)) end
     -- v1.7.6: a request that arrived while this refresh was running gets its own pass,
     -- so a quest change can never be swallowed.
@@ -870,7 +872,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ZC.Arrow:Create()
         ZC.Arrow:RestorePosition()
         if ZC.Trail and ZC.Trail.Create then pcall(ZC.Trail.Create, ZC.Trail) end
-        pcall(ZC.UI.CreateTracker, ZC.UI)
+        local okC, errC = pcall(ZC.UI.CreateTracker, ZC.UI)
+        if not okC and ZC.ForwardLuaError then ZC:ForwardLuaError(errC) end
         if ZC.UI.tracker then pcall(ZC.UI.RestorePosition, ZC.UI) end
         if ZC.UI.CreateMinimapButton then pcall(ZC.UI.CreateMinimapButton, ZC.UI) end
         if ZC.UI.RegisterOptionsPanel then pcall(ZC.UI.RegisterOptionsPanel, ZC.UI) end
@@ -928,7 +931,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         end
     elseif event == "CHAT_MSG_ADDON" then
         if ZC.Sync then
-            local okM, action = pcall(ZC.Sync.OnMessage, arg1, arg2, arg3, arg4)
+            local okM, action = ZC:Catch(ZC.Sync.OnMessage, arg1, arg2, arg3, arg4)
             if not okM then
                 ZC.Sync.stats.lastError = "RX handler: " .. tostring(action)
                 ZC:Log("Sync RX error: " .. tostring(action))
@@ -1172,8 +1175,18 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         end
         ZC:Print("Cleared auto-suppressed quests.")
         ZC:Refresh()
+    elseif cmd == "bug send" then
+        if ZC.BugReport and ZC.BugReport.Send then
+            ZC.BugReport:Send()
+        else
+            ZC:Print("Stellar Cartography Beacon isn't installed.")
+        end
     elseif cmd == "bug" or cmd == "diag" or cmd == "diagnostics" then
         ZC.UI:ShowDiagnostics()
+        if ZC.BugReport and ZC.BugReport.HintLine then
+            local hint = ZC.BugReport:HintLine()
+            if hint then ZC:Print(hint) end
+        end
     elseif cmd == "reset" then
         ZoneClearerDB.trackerPos = nil
         ZoneClearerDB.arrowPos = nil
@@ -1208,6 +1221,17 @@ end
 ZC.debugLog = {}
 ZC.DEBUG_MAX = 20
 
+if not ZC.ForwardLuaError then
+    function ZC:ForwardLuaError()
+        return false
+    end
+end
+if not ZC.Catch then
+    function ZC:Catch(fn, ...)
+        return pcall(fn, ...)
+    end
+end
+
 function ZC:Log(msg)
     local t = (GetTime and GetTime()) or 0
     local stamp = string.format("%.1f", t)
@@ -1230,6 +1254,7 @@ do
             local s = tostring(err)
             if s:find("ZoneClearer", 1, true) then
                 pcall(ZC.Log, ZC, "ERROR " .. s)
+                if ZC.ForwardLuaError then pcall(ZC.ForwardLuaError, ZC, s) end
             end
             if prev then return prev(err) end
         end)
@@ -1294,7 +1319,7 @@ function ZC:ApplyPartyAndBroadcast(scan, opts)
     Sync.PruneNotInGroup()
     local peers = Sync.GetPeersInZone(scan.mapID)
     if #peers > 0 then
-        local ok, catchUp = pcall(self.QuestData.ApplyPartySync, self.QuestData, scan, peers, opts)
+        local ok, catchUp = self:Catch(self.QuestData.ApplyPartySync, self.QuestData, scan, peers, opts)
         if not ok then
             self:Log("ApplyPartySync error: " .. tostring(catchUp))
             catchUp = 0
@@ -1715,7 +1740,7 @@ periodicFrame:SetScript("OnUpdate", function(_, elapsed)
     -- Keep the route refresh off a frame that is still finishing a path search.
     if ZC.Pathfinder and ZC.Pathfinder.HasWork and ZC.Pathfinder:HasWork() then return end
     if ZC:ShouldRunPeriodicRefresh() then
-        local ok, err = pcall(ZC.Refresh, ZC)
+        local ok, err = ZC:Catch(ZC.Refresh, ZC)
         if not ok then pcall(ZC.Log, ZC, "Periodic refresh error: " .. tostring(err)) end
     end
 end)

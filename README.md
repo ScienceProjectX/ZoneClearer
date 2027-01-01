@@ -75,6 +75,7 @@ CurseForge uploads need a repository secret named `CF_API_KEY`. Create a token a
 | `/zc share` | Share pushable quests your party is missing |
 | `/zc minimap` | Show or hide the minimap button |
 | `/zc bug` | Open a diagnostics snapshot for bug reports |
+| `/zc bug send` | Share that report through Stellar Cartography Beacon, if it is installed |
 | `/zc refresh` | Rebuild the route |
 | `/zc suppressed` | List quests auto-suppressed after talking to their NPC |
 | `/zc unsuppress` | Clear auto-suppressed quests |
