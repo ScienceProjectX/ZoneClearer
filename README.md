@@ -91,6 +91,8 @@ ZoneClearer shares a small read-only view of the current route so another addon,
 - `GetNextStops(max)` returns the next stops in order. Each stop has a kind such as quest, bank, trainer, or flight, a short title, the map id, x and y from 0 to 1, and an id when one exists.
 - `GetTrail(maxPoints)` returns the current trail for the current map as x and y points from 0 to 1, thinned to at most `maxPoints` while keeping the shape. The result also includes the map id.
 - `GetQuestAreas(max)` returns compact objective areas for active quests in the current zone: quest id, title, map id, a centre from 0 to 1, a rough radius in those same map units, and a small outline when one is known.
+- `GetRouteSnapshot()` describes the current route. Its first stop includes kind, name, mapID, x, and y. A guard directions flag uses kind guardflag and is listed first while it is active.
+- `ActiveGuardFlag()` returns the active guard flag as kind, name, mapID, x, and y, or nothing when no flag is active. Coordinates are from 0 to 1.
 
 If ZoneClearer is not ready yet, these calls return empty lists instead of failing. They do no extra work until another addon asks, and they reuse the last answer until the route changes.
 

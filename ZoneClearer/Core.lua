@@ -36,6 +36,7 @@ local DEFAULTS = {
     suppressedQuests = {},
     suppressedLog = {},
     hubRouting = true,
+    guardDirections = true,
     quietCombat = true,
     followMyRoute = true,
     sharedSkip = true,
@@ -673,6 +674,9 @@ function ZC:Refresh()
         for id in pairs(self.Sync.partySkips) do ignored[id] = true end
     end
     local route, deferred = self.Router:Solve(targetMapID, scan.stops, startX, startY, ignored, lockID, scan.slotInfo)
+    if self.GuardFlag and self.GuardFlag.Apply then
+        route = self.GuardFlag:Apply(route, curMap or targetMapID, startX, startY)
+    end
     if self.HunterSupplies and self.HunterSupplies.MaybeRemind then
         local okH, reminded = pcall(self.HunterSupplies.MaybeRemind, self.HunterSupplies, targetMapID, route, startX, startY)
         if okH and type(reminded) == "table" then route = reminded end
@@ -892,6 +896,8 @@ pcall(eventFrame.RegisterEvent, eventFrame, "LEARNED_SPELL_IN_TAB")
 pcall(eventFrame.RegisterEvent, eventFrame, "TRADE_SKILL_LIST_UPDATE")
 pcall(eventFrame.RegisterEvent, eventFrame, "CHAT_MSG_SKILL")
 pcall(eventFrame.RegisterEvent, eventFrame, "GOSSIP_SHOW")
+pcall(eventFrame.RegisterEvent, eventFrame, "GOSSIP_POI")
+pcall(eventFrame.RegisterEvent, eventFrame, "DYNAMIC_GOSSIP_POI_UPDATED")
 pcall(eventFrame.RegisterEvent, eventFrame, "QUEST_GREETING")
 pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_LEVEL_UP")
 pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_REGEN_DISABLED")
@@ -1032,7 +1038,19 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ZC:Log(event)
         ZC:OnRosterUpdate()
         ScheduleRefresh(0.3)
+    elseif event == "GOSSIP_POI" or event == "DYNAMIC_GOSSIP_POI_UPDATED" then
+        if ZC.GuardFlag then
+            local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+            ZC.GuardFlag:CaptureSoon(mapID)
+            ScheduleRefresh(0.15)
+        end
     elseif event == "ZONE_CHANGED_NEW_AREA" then
+        if ZC.GuardFlag and ZC.GuardFlag.flag then
+            local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+            if mapID and ZC.GuardFlag.flag.mapID and mapID ~= ZC.GuardFlag.flag.mapID then
+                ZC.GuardFlag:Clear()
+            end
+        end
         if ZoneClearerDB and not ZoneClearerDB.targetMapID then
             ScheduleRefresh(0.5)
         else

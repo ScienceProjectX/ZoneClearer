@@ -2,7 +2,7 @@
 ## Title: |cFFFFD100ZoneClearer|r
 ## Notes: Zone completion router, shortest-path waypoint arrow, flight points, WoW: Forever library books & secrets, zone-unique recipes, companions, and profession trainers. Walking trails use Shortest Path Forever nav/road data by cjber.
 ## Author: Stellar
-## Version: 1.20.0
+## Version: 1.20.1
 ## IconTexture: Interface\AddOns\ZoneClearer\ZoneClearerIcon
 ## Dependencies: QuestieDB
 ## OptionalDeps: Questie
@@ -22,6 +22,7 @@ SpawnInfo.lua
 Floors.lua
 Pathfinder.lua
 Router.lua
+GuardFlag.lua
 Arrow.lua
 Exits.lua
 Trail.lua
