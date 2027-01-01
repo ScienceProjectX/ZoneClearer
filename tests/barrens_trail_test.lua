@@ -135,7 +135,7 @@ CheckRoute(1429, 42.1, 65.9, 48.0, 42.0, "Goldshire to Northshire road", 8, 0.6)
 CheckRoute(1420, 61.0, 52.0, 32.0, 65.0, "Brill to Deathknell road", 8, 0.4)
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.2", 1, true), "TOC version is 1.20.2")
+ok(toc:find("## Version: 1.20.3", 1, true), "TOC version is 1.20.3")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.12", 1, true), "CHANGELOG has a 1.15.12 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")

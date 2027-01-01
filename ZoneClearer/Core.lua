@@ -10,6 +10,9 @@ local DEFAULTS = {
     noBreadcrumbs = true,
     showArrow = true,
     showTracker = true,
+    showWorldMap = true,
+    showMinimapRoute = true,
+    guidancePaused = false,
     ignoredStops = {},
     collectedSecrets = {},
     includeFlights = true,
@@ -97,6 +100,9 @@ function ZC:MigrateSavedVariables()
     if db.overviewSort ~= "left" then db.overviewSort = "name" end
     if db.overviewHideCleared == nil then db.overviewHideCleared = false end
     if db.showPins == nil then db.showPins = true end
+    if db.showWorldMap == nil then db.showWorldMap = true end
+    if db.showMinimapRoute == nil then db.showMinimapRoute = true end
+    if db.guidancePaused == nil then db.guidancePaused = false end
     if db.celebrateZone == nil then db.celebrateZone = true end
     if type(db.seenTips) ~= "table" then db.seenTips = {} end
     if type(db.zonePaceByMap) ~= "table" then db.zonePaceByMap = {} end
@@ -232,6 +238,7 @@ function ZC:PrintHelp()
     self:Print("/zc checklist opens the zone list. /zc overview shows what is left in each zone.")
     self:Print("/zc skip skips the current stop. /zc options opens settings.")
     self:Print("/zc filters opens the filter panel. /zc tour replays the short tour. /zc help shows this list again.")
+    self:Print("/zc arrow shows or hides the arrow. /zc worldmap and /zc minimaproute show or hide the map route. /zc pause hides guidance until you use it again.")
     self:Print("/zc sync shares party progress. /zc hidden explains quests that are not on the route.")
     self:Print("Thank you to |cFFFFE8A3cjber|r and |cFFFFE8A3Shortest Path Forever|r for the walking path data.")
     self:Print("Quest data comes from |cFFFFE8A3QuestieDB|r.")
@@ -543,6 +550,87 @@ function ZC:ToggleSecretCollected(entry)
     self:Refresh()
 end
 
+function ZC:GuidancePaused()
+    return ZoneClearerDB and ZoneClearerDB.guidancePaused == true
+end
+
+function ZC:WorldMapRouteShown()
+    if self:GuidancePaused() then return false end
+    return not ZoneClearerDB or ZoneClearerDB.showWorldMap ~= false
+end
+
+function ZC:MinimapRouteShown()
+    if self:GuidancePaused() then return false end
+    return not ZoneClearerDB or ZoneClearerDB.showMinimapRoute ~= false
+end
+
+function ZC:ApplyGuidanceDisplay()
+    if not ZoneClearerDB then return end
+    local paused = self:GuidancePaused()
+    if self.UI and self.UI.tracker then
+        if paused or ZoneClearerDB.showTracker == false then
+            self.UI.tracker:Hide()
+            if self.UI.HidePartyPanel then self.UI:HidePartyPanel() end
+        elseif ZoneClearerDB.showTracker ~= false then
+            self.UI.tracker:Show()
+        end
+    end
+    if paused or ZoneClearerDB.showArrow == false then
+        if self.Arrow and self.Arrow.frame then self.Arrow.frame:Hide() end
+    end
+    if self.Trail then
+        if not self:WorldMapRouteShown() and self.Trail.HideWorld then self.Trail:HideWorld() end
+        if not self:MinimapRouteShown() and self.Trail.HideMinimap then self.Trail:HideMinimap() end
+        if self:WorldMapRouteShown() or self:MinimapRouteShown() then
+            pcall(self.Trail.Refresh, self.Trail)
+        end
+    end
+    if self.Polish and self.Polish.ShowPins then
+        pcall(self.Polish.ShowPins, self.Polish, self.lastRoute)
+    end
+end
+
+function ZC:SetGuidancePaused(paused)
+    if not ZoneClearerDB then return end
+    paused = paused and true or false
+    if paused == (ZoneClearerDB.guidancePaused == true) then
+        self:ApplyGuidanceDisplay()
+        return
+    end
+    if paused then
+        ZoneClearerDB.pauseRestore = {
+            showArrow = ZoneClearerDB.showArrow ~= false,
+            showTracker = ZoneClearerDB.showTracker ~= false,
+            showWorldMap = ZoneClearerDB.showWorldMap ~= false,
+            showMinimapRoute = ZoneClearerDB.showMinimapRoute ~= false,
+            showTrail = ZoneClearerDB.showTrail ~= false,
+            showPins = ZoneClearerDB.showPins ~= false,
+        }
+        ZoneClearerDB.guidancePaused = true
+        self:ApplyGuidanceDisplay()
+        self:Print("ZoneClearer guidance paused.")
+    else
+        local saved = ZoneClearerDB.pauseRestore
+        ZoneClearerDB.guidancePaused = false
+        if type(saved) == "table" then
+            ZoneClearerDB.showArrow = saved.showArrow ~= false
+            ZoneClearerDB.showTracker = saved.showTracker ~= false
+            ZoneClearerDB.showWorldMap = saved.showWorldMap ~= false
+            ZoneClearerDB.showMinimapRoute = saved.showMinimapRoute ~= false
+            ZoneClearerDB.showTrail = saved.showTrail ~= false
+            ZoneClearerDB.showPins = saved.showPins ~= false
+        end
+        ZoneClearerDB.pauseRestore = nil
+        self:ApplyGuidanceDisplay()
+        if ZoneClearerDB.showArrow ~= false then self:Refresh() end
+        self:Print("ZoneClearer guidance resumed.")
+    end
+end
+
+function ZC:TogglePause()
+    self:SetGuidancePaused(not self:GuidancePaused())
+end
+
 function ZC:ToggleArrow()
     ZoneClearerDB.showArrow = not ZoneClearerDB.showArrow
     if ZoneClearerDB.showArrow then
@@ -674,8 +762,15 @@ function ZC:Refresh()
         for id in pairs(self.Sync.partySkips) do ignored[id] = true end
     end
     local route, deferred = self.Router:Solve(targetMapID, scan.stops, startX, startY, ignored, lockID, scan.slotInfo)
-    if self.GuardFlag and self.GuardFlag.Apply then
+    if self.GuardFlag and self.GuardFlag.Apply and not self:GuidancePaused() then
         route = self.GuardFlag:Apply(route, curMap or targetMapID, startX, startY)
+    elseif self.GuardFlag and self:GuidancePaused() then
+        -- Keep the flag itself, but do not put it on the route while guidance is paused.
+        local kept = {}
+        for i = 1, #route do
+            if route[i].kind ~= "GUARDFLAG" and not route[i].guardFlag then kept[#kept + 1] = route[i] end
+        end
+        route = kept
     end
     if self.HunterSupplies and self.HunterSupplies.MaybeRemind then
         local okH, reminded = pcall(self.HunterSupplies.MaybeRemind, self.HunterSupplies, targetMapID, route, startX, startY)
@@ -778,9 +873,13 @@ function ZC:Refresh()
     if self.UI.overview and self.UI.overview.IsShown and self.UI.overview:IsShown() and self.UI.PopulateOverview then
         self.UI:PopulateOverview()
     end
-    self.Arrow:SetTarget(arrowTarget, scan.activeLog)
-    if self.Trail and self.Trail.Refresh then
-        pcall(self.Trail.Refresh, self.Trail)
+    if self:GuidancePaused() then
+        self:ApplyGuidanceDisplay()
+    else
+        self.Arrow:SetTarget(arrowTarget, scan.activeLog)
+        if self.Trail and self.Trail.Refresh then
+            pcall(self.Trail.Refresh, self.Trail)
+        end
     end
 end
 
@@ -926,7 +1025,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if ZC.Polish and ZC.Polish.ApplyChrome then pcall(ZC.Polish.ApplyChrome, ZC.Polish) end
         if ZC.Polish and ZC.Polish.ShowTour then pcall(ZC.Polish.ShowTour, ZC.Polish, false) end
         if ZC.ZoneRep and ZC.ZoneRep.Init then pcall(ZC.ZoneRep.Init, ZC.ZoneRep) end
-        if not ZoneClearerDB.showTracker and ZC.UI.tracker then
+        if (not ZoneClearerDB.showTracker or ZoneClearerDB.guidancePaused) and ZC.UI.tracker then
             ZC.UI.tracker:Hide()
         end
         ZC:Print("Loaded v" .. ZC:GetAddonVersion() .. ". Type |cFFFFE8A3/zc|r to toggle tracker, |cFFFFE8A3/zc zone|r to lock current zone, |cFFFFE8A3/zc flights|r for flight points.")
@@ -1143,6 +1242,16 @@ SlashCmdList["ZONECLEARER"] = function(msg)
         ZC.UI:ToggleChecklist()
     elseif cmd == "arrow" then
         ZC:ToggleArrow()
+    elseif cmd == "pause" then
+        ZC:TogglePause()
+    elseif cmd == "worldmap" then
+        ZoneClearerDB.showWorldMap = not (ZoneClearerDB.showWorldMap ~= false)
+        ZC:ApplyGuidanceDisplay()
+        ZC:Print("World map route " .. ((ZoneClearerDB.showWorldMap ~= false) and "shown." or "hidden."))
+    elseif cmd == "minimaproute" then
+        ZoneClearerDB.showMinimapRoute = not (ZoneClearerDB.showMinimapRoute ~= false)
+        ZC:ApplyGuidanceDisplay()
+        ZC:Print("Minimap route " .. ((ZoneClearerDB.showMinimapRoute ~= false) and "shown." or "hidden."))
     elseif cmd == "trail" then
         if ZC.Trail and ZC.Trail.Toggle then ZC.Trail:Toggle() end
     elseif cmd == "help" or cmd == "?" then

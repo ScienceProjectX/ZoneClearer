@@ -1553,6 +1553,12 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
     if not opts.ignoreCache and self.pathCache[key] and not self.pathCache[key].fallback then
         return self.pathCache[key]
     end
+    if mapID == 1456 and not opts.mesaLocal and ZC.Mesas and ZC.Mesas.Rewrite then
+        local raw = self:FindPath(mapID, x1, y1, x2, y2, { ignoreCache = true, mesaLocal = true })
+        local fixed = ZC.Mesas:Rewrite(self, raw, x1, y1, x2, y2)
+        if fixed and not fixed.fallback then self.pathCache[key] = fixed end
+        return fixed
+    end
 
     if self.mock and (not self.mock.mapID or self.mock.mapID == mapID) then
         local mock = self.mock
@@ -1589,7 +1595,7 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
         return StraightPath(mapID, x1, y1, x2, y2, "could not place the start or goal on the nav grid")
     end
     local cells, cost = SearchDirectedSnapped(self, prep, true)
-    if not cells and self.searchHitLimit then
+    if not cells and self.searchHitLimit and not opts.mesaLocal then
         local saved = self.MAX_EXPAND
         self.MAX_EXPAND = saved * 3
         cells, cost = SearchDirectedSnapped(self, prep, true)
@@ -1598,7 +1604,7 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
     -- Directed links can isolate a walkable city cell. Only after every nearby
     -- linked snap fails, search the walkable grid. The coarse fallback samples
     -- every 4th cell and can leave the Valley of Strength road for the canyon.
-    if not cells then
+    if not cells and not opts.mesaLocal then
         cells, cost = SearchGrid({
             sx = prep.sgx, sy = prep.sgy, gx = prep.ggx, gy = prep.ggy,
             sl = prep.sl, gl = prep.gl,
@@ -1613,7 +1619,10 @@ function Pathfinder:FindPath(mapID, x1, y1, x2, y2, opts)
             pf = self,
         })
     end
-    if not cells and not (prep.layered and self.goalHeight) then
+    if not cells and opts.mesaLocal then
+        return StraightPath(mapID, x1, y1, x2, y2, "mesa hop search found no route")
+    end
+    if not cells and not opts.mesaLocal and not (prep.layered and self.goalHeight) then
         local coarse = self.COARSE
         local function cwalk(x, y)
             return prep.walkable(x * coarse, y * coarse)

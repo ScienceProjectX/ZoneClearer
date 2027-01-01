@@ -39,6 +39,7 @@ end
 
 function Trail:ShouldHide(ignoreEnabled)
     if not ignoreEnabled and not self:Enabled() then return true end
+    if ZC.GuidancePaused and ZC:GuidancePaused() then return true end
     if ZC.Arrow and ZC.Arrow.IsPlayerInInstance and ZC.Arrow:IsPlayerInInstance() then return true end
     local stop = ZC.lastArrowTarget
     if not stop or stop.kind == "CORPSE" then return true end
@@ -430,6 +431,10 @@ end
 
 function Trail:RefreshWorld()
     if not self.worldFrame then return end
+    if ZC.WorldMapRouteShown and not ZC:WorldMapRouteShown() then
+        self:HideWorld()
+        return
+    end
     -- Never do trail work while the World Map is hidden.
     if not WorldMapFrame or not WorldMapFrame.IsShown or not WorldMapFrame:IsShown() then
         if self._worldVisible then
@@ -511,6 +516,10 @@ end
 
 function Trail:RefreshMinimap()
     if not self.miniFrame or not Minimap then return end
+    if ZC.MinimapRouteShown and not ZC:MinimapRouteShown() then
+        self:HideMinimap()
+        return
+    end
     self:RaiseMinimapFrame()
     if self:ShouldHide() then self:HideMinimap(); return end
     local path, mapID, px, py = self:CurrentPath()

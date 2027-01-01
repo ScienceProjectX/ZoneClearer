@@ -338,7 +338,8 @@ function Arrow:SetTarget(stop, activeLog)
         local ok, _, instType = pcall(GetInstanceInfo)
         inDungeon = ok and (instType == "party" or instType == "raid")
     end
-    if not stop or (ZoneClearerDB and ZoneClearerDB.showArrow == false) or (self:IsPlayerInInstance() and (not corpse or inDungeon)) then
+    local paused = ZC.GuidancePaused and ZC:GuidancePaused()
+    if not stop or paused or (ZoneClearerDB and ZoneClearerDB.showArrow == false) or (self:IsPlayerInInstance() and (not corpse or inDungeon)) then
         self.frame:Hide()
         if self.objectiveFrame then self.objectiveFrame:Hide() end
         return
@@ -538,7 +539,8 @@ function Arrow:UpdateNavigation()
     local stop = self.currentStop
     if not stop or not self.frame then return end
     local corpse = stop.kind == "CORPSE"
-    local wantShow = not (ZoneClearerDB and ZoneClearerDB.showArrow == false) and (corpse or not self:IsPlayerInInstance())
+    local paused = ZC.GuidancePaused and ZC:GuidancePaused()
+    local wantShow = not paused and not (ZoneClearerDB and ZoneClearerDB.showArrow == false) and (corpse or not self:IsPlayerInInstance())
     if not wantShow then
         if self.frame:IsShown() then self.frame:Hide() end
         if self.objectiveFrame then self.objectiveFrame:Hide() end
