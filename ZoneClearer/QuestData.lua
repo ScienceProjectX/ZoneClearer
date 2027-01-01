@@ -194,9 +194,37 @@ local function ReadPos(mapID)
     return x * 100, y * 100
 end
 
+local mapVec, worldVec
+local function MapVector(x, y)
+    if not CreateVector2D then return nil end
+    if not mapVec then
+        mapVec = CreateVector2D(x, y)
+        return mapVec
+    end
+    if mapVec.SetXY then
+        mapVec:SetXY(x, y)
+        return mapVec
+    end
+    return CreateVector2D(x, y)
+end
+local function WorldVector(x, y)
+    if not CreateVector2D then return nil end
+    if not worldVec then
+        worldVec = CreateVector2D(x, y)
+        return worldVec
+    end
+    if worldVec.SetXY then
+        worldVec:SetXY(x, y)
+        return worldVec
+    end
+    return CreateVector2D(x, y)
+end
+
 local function WorldFromMap(mapID, x100, y100)
-    if not (C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
-    local ok, continent, world = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(x100 / 100, y100 / 100))
+    if not (C_Map and C_Map.GetWorldPosFromMapPos) then return nil end
+    local vec = MapVector(x100 / 100, y100 / 100)
+    if not vec then return nil end
+    local ok, continent, world = pcall(C_Map.GetWorldPosFromMapPos, mapID, vec)
     if not ok or not world or not world.GetXY then return nil end
     local okW, wx, wy = pcall(world.GetXY, world)
     if not okW or type(wx) ~= "number" or type(wy) ~= "number" then return nil end
@@ -204,8 +232,10 @@ local function WorldFromMap(mapID, x100, y100)
 end
 
 local function MapFromWorld(mapID, continent, wx, wy)
-    if not (C_Map and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil, nil end
-    local ok, cont, pos = pcall(C_Map.GetMapPosFromWorldPos, continent, CreateVector2D(wx, wy), mapID)
+    if not (C_Map and C_Map.GetMapPosFromWorldPos) then return nil, nil end
+    local vec = WorldVector(wx, wy)
+    if not vec then return nil, nil end
+    local ok, cont, pos = pcall(C_Map.GetMapPosFromWorldPos, continent, vec, mapID)
     if not ok or not pos or not pos.GetXY then return nil, nil end
     local okP, x, y = pcall(pos.GetXY, pos)
     if not okP or type(x) ~= "number" or type(y) ~= "number" then return nil, nil end
@@ -215,43 +245,69 @@ end
 
 -- Returns targetMapID, x, y (0..100) when the player can be located on that map.
 -- Otherwise returns bestMap, nil, nil.
+-- Same-map reads stay on the live map position. Cross-map conversions reuse the
+-- last answer for this frame so the arrow can ask many times without extra work.
 function QuestData:GetPlayerPosOnMap(targetMapID)
     local best = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player") or nil
-    if not targetMapID then
-        local x, y = ReadPos(best)
-        return best, x, y
-    end
-    if best == targetMapID then
-        local x, y = ReadPos(best)
-        if x then return targetMapID, x, y end
+    local liveX, liveY = ReadPos(best)
+    local cache = self._posCache
+    if cache and cache.best == best and cache.target == targetMapID and cache.liveX == liveX and cache.liveY == liveY then
+        return cache.mapID, cache.x, cache.y
     end
 
-    -- A direct read of another map can stay stuck on the last spot the player
-    -- stood there. Only trust it when the live position on the current map
-    -- converts to the same place.
-    local liveX, liveY = ReadPos(best)
-    local convertedX, convertedY
-    if best and liveX then
-        local c1, wx, wy = WorldFromMap(best, liveX, liveY)
-        if wx then
-            convertedX, convertedY = MapFromWorld(targetMapID, c1, wx, wy)
+    local outMap, outX, outY
+    if not targetMapID then
+        outMap, outX, outY = best, liveX, liveY
+    elseif best == targetMapID and liveX then
+        outMap, outX, outY = targetMapID, liveX, liveY
+    else
+        -- A direct read of another map can stay stuck on the last spot the player
+        -- stood there. Only trust it when the live position on the current map
+        -- converts to the same place.
+        local convertedX, convertedY
+        if best and liveX then
+            local c1, wx, wy = WorldFromMap(best, liveX, liveY)
+            if wx then
+                convertedX, convertedY = MapFromWorld(targetMapID, c1, wx, wy)
+            end
+        end
+        if convertedX then
+            outMap, outX, outY = targetMapID, convertedX, convertedY
+        elseif not liveX then
+            -- Only if the current map cannot give a live position, accept a direct read.
+            local x, y = ReadPos(targetMapID)
+            if x then
+                outMap, outX, outY = targetMapID, x, y
+            end
+        end
+        if not outX and UnitPosition then
+            local ok, uy, ux, _, inst = pcall(UnitPosition, "player")
+            if ok and type(ux) == "number" and type(uy) == "number" and inst then
+                -- UnitPosition returns (y, x) in world space (north, west positive).
+                local mx, my = MapFromWorld(targetMapID, inst, ux, uy)
+                if mx then
+                    outMap, outX, outY = targetMapID, mx, my
+                end
+            end
+        end
+        if not outX then
+            outMap, outX, outY = best, nil, nil
         end
     end
-    if convertedX then return targetMapID, convertedX, convertedY end
-    -- Only if the current map cannot give a live position, accept a direct read.
-    if not liveX then
-        local x, y = ReadPos(targetMapID)
-        if x then return targetMapID, x, y end
+
+    cache = self._posCache
+    if not cache then
+        cache = {}
+        self._posCache = cache
     end
-    if UnitPosition then
-        local ok, uy, ux, _, inst = pcall(UnitPosition, "player")
-        if ok and type(ux) == "number" and type(uy) == "number" and inst then
-            -- UnitPosition returns (y, x) in world space (north, west positive).
-            local mx, my = MapFromWorld(targetMapID, inst, ux, uy)
-            if mx then return targetMapID, mx, my end
-        end
-    end
-    return best, nil, nil
+    cache.best = best
+    cache.target = targetMapID
+    cache.liveX = liveX
+    cache.liveY = liveY
+    cache.mapID = outMap
+    cache.x = outX
+    cache.y = outY
+    return outMap, outX, outY
 end
 
 -- Best guess of the zone the player is standing in, for "Here" / auto-lock.

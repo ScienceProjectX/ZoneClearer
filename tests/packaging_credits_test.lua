@@ -37,7 +37,7 @@ ok(readme:find("https://github.com/Questie/QuestieDB", 1, true), "README links Q
 ok(readme:find("https://github.com/cmangos/classic-db", 1, true), "README links CMaNGOS classic-db")
 
 local toc = read("ZoneClearer/ZoneClearer.toc")
-ok(toc:find("## Version: 1.20.3", 1, true), "TOC version is 1.20.3")
+ok(toc:find("## Version: 1.20.4", 1, true), "TOC version is 1.20.4")
 eq(toc:find("Markers.lua", 1, true), nil, "TOC no longer loads Markers.lua")
 ok(toc:find("BugReport.lua", 1, true), "TOC loads BugReport.lua")
 ok(toc:find("API.lua", 1, true), "TOC loads API.lua")
@@ -69,6 +69,9 @@ ok(packageScript:find("SpawnRespawn.lua", 1, true), "package script ships SpawnR
 ok(packageScript:find("SpawnInfo.lua", 1, true), "package script ships SpawnInfo.lua")
 eq(packageScript:find("Markers.lua", 1, true), nil, "package script no longer ships Markers.lua")
 ok(packageScript:find("BugReport.lua", 1, true), "package script ships BugReport.lua")
+ok(packageScript:find("Debug.lua", 1, true), "package script ships Debug.lua")
+ok(packageScript:find("Mesas.lua", 1, true), "package script ships Mesas.lua")
+ok(packageScript:find("GuardFlag.lua", 1, true), "package script ships GuardFlag.lua")
 
 local gitignore = read(".gitignore")
 ok(gitignore:find("ZoneClearer/Nav/", 1, true), "gitignore excludes fetched Nav data")

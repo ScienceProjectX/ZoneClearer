@@ -55,6 +55,7 @@ local DEFAULTS = {
     showPeerProgress = true,
     hunterSupplies = true,
     ammoThreshold = 400,
+    debugLogging = true,
 }
 
 local function DeepCopyTable(src)
@@ -111,6 +112,7 @@ function ZC:MigrateSavedVariables()
     if db.showPeerProgress == nil then db.showPeerProgress = true end
     if db.hunterSupplies == nil then db.hunterSupplies = true end
     if db.ammoThreshold == nil then db.ammoThreshold = 400 end
+    if db.debugLogging == nil then db.debugLogging = true end
 end
 
 -- The old marker option could turn friendly nameplates on. Put those settings
@@ -640,8 +642,10 @@ function ZC:ToggleArrow()
     end
 end
 
-function ZC:Refresh()
+function ZC:Refresh(refreshOpts)
     if not ZoneClearerDB then return end
+    refreshOpts = refreshOpts or {}
+    local perfStart = self.Debug and self.Debug.PerfNow and self.Debug:PerfNow()
     self.QuestData:Init()
 
     local zoneMap = self.QuestData.GetPlayerZoneMap and self.QuestData:GetPlayerZoneMap()
@@ -714,7 +718,14 @@ function ZC:Refresh()
         trainersProfession = ZoneClearerDB.trainersProfession or ((ZoneClearerDB.trainersMyProfOnly == false) and "all" or "mine"),
     }
 
-    local scan = self.QuestData:ScanZone(targetMapID, opts)
+    local scan
+    if refreshOpts.reuseScan and self.lastScan and self.lastScan.mapID == targetMapID then
+        scan = self.lastScan
+    else
+        local scanStart = self.Debug and self.Debug.PerfNow and self.Debug:PerfNow()
+        scan = self.QuestData:ScanZone(targetMapID, opts)
+        if scanStart then self.Debug:NotePerf("scan", scanStart) end
+    end
     self:ApplyPartyAndBroadcast(scan, opts)
     local curMap, px, py = self.QuestData:GetPlayerPosOnMap(targetMapID)
     local startX = (curMap == targetMapID and px) or 50
@@ -761,7 +772,9 @@ function ZC:Refresh()
         for id, v in pairs(ZoneClearerDB.ignoredStops or {}) do ignored[id] = v end
         for id in pairs(self.Sync.partySkips) do ignored[id] = true end
     end
+    local routeStart = self.Debug and self.Debug.PerfNow and self.Debug:PerfNow()
     local route, deferred = self.Router:Solve(targetMapID, scan.stops, startX, startY, ignored, lockID, scan.slotInfo)
+    if routeStart then self.Debug:NotePerf("routing", routeStart) end
     if self.GuardFlag and self.GuardFlag.Apply and not self:GuidancePaused() then
         route = self.GuardFlag:Apply(route, curMap or targetMapID, startX, startY)
     elseif self.GuardFlag and self:GuidancePaused() then
@@ -863,7 +876,17 @@ function ZC:Refresh()
 
     local quiet = ZoneClearerDB.quietCombat ~= false and self.inCombat
     local tracker = self.UI and self.UI.tracker
-    if not quiet and (not tracker or not tracker.IsShown or tracker:IsShown()) then
+    local routeSame = false
+    if refreshOpts.reuseScan and type(prevRoute) == "table" and type(route) == "table" and #prevRoute == #route then
+        routeSame = true
+        for i = 1, #route do
+            if (prevRoute[i] and prevRoute[i].id) ~= (route[i] and route[i].id) then
+                routeSame = false
+                break
+            end
+        end
+    end
+    if not quiet and not routeSame and (not tracker or not tracker.IsShown or tracker:IsShown()) then
         local okU, errU = pcall(self.UI.UpdateTracker, self.UI, scan, route, deferred)
         if not okU and self.ForwardLuaError then self:ForwardLuaError(errU) end
     end
@@ -881,6 +904,11 @@ function ZC:Refresh()
             pcall(self.Trail.Refresh, self.Trail)
         end
     end
+    self._lastReplanAt = (GetTime and GetTime()) or 0
+    self._lastReplanMap = curMap
+    self._lastReplanX = px
+    self._lastReplanY = py
+    if perfStart and self.Debug then self.Debug:NotePerf("refresh", perfStart) end
 end
 
 -- Debounced refresh scheduler
@@ -1373,6 +1401,12 @@ SlashCmdList["ZONECLEARER"] = function(msg)
             local hint = ZC.BugReport:HintLine()
             if hint then ZC:Print(hint) end
         end
+    elseif cmd == "perf" then
+        if ZC.Debug and ZC.Debug.PrintPerf then
+            ZC.Debug:PrintPerf()
+        else
+            ZC:Print("Performance counters are not ready.")
+        end
     elseif cmd == "reset" then
         ZoneClearerDB.trackerPos = nil
         ZoneClearerDB.arrowPos = nil
@@ -1432,8 +1466,9 @@ function ZC:Log(msg)
     end
 end
 
--- Capture ZoneClearer errors without logging unrelated addons' errors into our 20-line buffer.
-do
+-- Debug.lua owns the error hook when it is loaded. Keep a fallback for tests
+-- that load Core.lua on its own. Never swallow another addon's error.
+if not ZC.Debug then
     local prev = geterrorhandler and geterrorhandler() or nil
     if seterrorhandler then
         seterrorhandler(function(err)
@@ -1897,6 +1932,10 @@ end)
 ---------------------------------------------------------------------------
 ZC.PERIODIC_RECALC = 1.0
 ZC.PERIODIC_MOVE_YARDS = 2.0
+-- Walking a few yards only needs a live arrow. Rebuild the route after a
+-- longer walk, or when walking costs finish, and do not rescan the zone.
+ZC.PERIODIC_REPLAN_YARDS = 40
+ZC.PERIODIC_REPLAN_SECONDS = 8
 
 function ZC:ShouldRunPeriodicRefresh()
     if not ZoneClearerDB or refreshPending then return false end
@@ -1922,15 +1961,61 @@ function ZC:ShouldRunPeriodicRefresh()
     return true
 end
 
+function ZC:ShouldReplanRoute()
+    if not self.lastScan then return true end
+    local targetMapID = ZoneClearerDB and ZoneClearerDB.targetMapID
+    if not targetMapID or self.lastScan.mapID ~= targetMapID then return true end
+    if not self.QuestData or not self.QuestData.GetPlayerPosOnMap then return true end
+    local curMap, px, py = self.QuestData:GetPlayerPosOnMap(targetMapID)
+    if curMap ~= self._lastReplanMap and curMap ~= self._lastRefreshMap then return true end
+    if not px or not py or not self._lastReplanX or not self._lastReplanY then return true end
+    if self.Router and self.Router.DistanceYards then
+        local moved = self.Router:DistanceYards(targetMapID, self._lastReplanX, self._lastReplanY, px, py)
+        if moved >= (self.PERIODIC_REPLAN_YARDS or 40) then return true end
+        local now = (GetTime and GetTime()) or 0
+        if moved >= (self.PERIODIC_MOVE_YARDS or 2.0) and self._lastReplanAt and (now - self._lastReplanAt) >= (self.PERIODIC_REPLAN_SECONDS or 8) then
+            return true
+        end
+    end
+    return false
+end
+
+-- Cheap work while the player walks: keep the arrow, pins, and guard flag
+-- current without scanning the zone or solving the route again.
+function ZC:RefreshMoving()
+    local perfStart = self.Debug and self.Debug.PerfNow and self.Debug:PerfNow()
+    if self.Arrow and self.Arrow.UpdateNavigation and self.Arrow.currentStop then
+        pcall(self.Arrow.UpdateNavigation, self.Arrow)
+    end
+    if self.Polish and self.Polish.ShowPins and not self:GuidancePaused() then
+        pcall(self.Polish.ShowPins, self.Polish, self.lastRoute)
+    end
+    if self.GuardFlag and self.GuardFlag.Active and self.GuardFlag:Active() and self.QuestData and self.Router then
+        local flag = self.GuardFlag:Active()
+        local mapID = flag and flag.mapID
+        local curMap, px, py = self.QuestData:GetPlayerPosOnMap(mapID)
+        if flag and px and py and curMap == mapID then
+            local yards = self.Router:DistanceYards(mapID, px, py, flag.x, flag.y)
+            if yards <= 10 then
+                self.GuardFlag:Clear()
+                if self.ScheduleRefresh then self.ScheduleRefresh(0.05) end
+            end
+        end
+    end
+    if perfStart and self.Debug then self.Debug:NotePerf("periodic", perfStart) end
+end
+
 local periodicFrame = CreateFrame("Frame")
 local periodicAccum = 0
 periodicFrame:SetScript("OnUpdate", function(_, elapsed)
     -- Time-slice pathfinding every frame so A* never hitches the Lua thread.
     if ZC.Pathfinder and ZC.Pathfinder.Pump then
+        local pumpStart = ZC.Debug and ZC.Debug.PerfNow and ZC.Debug:PerfNow()
         pcall(ZC.Pathfinder.Pump, ZC.Pathfinder, ZC.Pathfinder.FRAME_MS)
+        if pumpStart then ZC.Debug:NotePerf("pathfinder", pumpStart) end
         if ZC.Pathfinder.costsJustFinished then
             ZC.Pathfinder.costsJustFinished = nil
-            if ZC.ScheduleRefresh then ZC.ScheduleRefresh(0.05) end
+            ZC._pendingCostReplan = true
         elseif ZC.Pathfinder.activePathUpdated then
             ZC.Pathfinder.activePathUpdated = nil
             if ZC.Trail and ZC.Trail.Refresh then pcall(ZC.Trail.Refresh, ZC.Trail) end
@@ -1943,11 +2028,23 @@ periodicFrame:SetScript("OnUpdate", function(_, elapsed)
     if ZC.Arrow and ZC.Arrow.UpdateNavigation and ZC.Arrow.currentStop then
         pcall(ZC.Arrow.UpdateNavigation, ZC.Arrow)
     end
-    -- Keep the route refresh off a frame that is still finishing a path search.
-    if ZC.Pathfinder and ZC.Pathfinder.HasWork and ZC.Pathfinder:HasWork() then return end
+    -- Keep the route rebuild off a frame that is still finishing a path search.
+    if ZC.Pathfinder and ZC.Pathfinder.HasWork and ZC.Pathfinder:HasWork() then
+        if ZC:ShouldRunPeriodicRefresh() then ZC:RefreshMoving() end
+        return
+    end
+    if ZC._pendingCostReplan and ZC.lastScan then
+        ZC._pendingCostReplan = nil
+        local ok, err = ZC:Catch(ZC.Refresh, ZC, { reuseScan = true })
+        if not ok then pcall(ZC.Log, ZC, "Cost replan error: " .. tostring(err)) end
+        return
+    end
     if ZC:ShouldRunPeriodicRefresh() then
-        local ok, err = ZC:Catch(ZC.Refresh, ZC)
-        if not ok then pcall(ZC.Log, ZC, "Periodic refresh error: " .. tostring(err)) end
+        ZC:RefreshMoving()
+        if ZC:ShouldReplanRoute() then
+            local ok, err = ZC:Catch(ZC.Refresh, ZC, { reuseScan = ZC.lastScan ~= nil })
+            if not ok then pcall(ZC.Log, ZC, "Periodic refresh error: " .. tostring(err)) end
+        end
     end
 end)
 

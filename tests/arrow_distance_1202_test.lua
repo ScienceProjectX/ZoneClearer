@@ -162,9 +162,9 @@ ok((ZC.Arrow.distText.text or ""):find("Position unavailable", 1, true), "a miss
 ok(not (ZC.Arrow.distText.text or ""):find("yds", 1, true), "a missing position does not keep the previous yard count")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.3", 1, true), "TOC version is 1.20.3")
+ok(toc:find("## Version: 1.20.4", 1, true), "TOC version is 1.20.4")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.20.3", 1, true), "CHANGELOG has a 1.20.3 section")
+ok(changelog:find("## v1.20.4", 1, true), "CHANGELOG has a 1.20.4 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 
 print(string.format("arrow_distance_1202_test: %d passed, %d failed", passed, failed))

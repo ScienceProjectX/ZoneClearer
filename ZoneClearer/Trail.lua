@@ -344,8 +344,14 @@ function Trail:Create()
             Trail.miniAccum = (Trail.miniAccum or 0) + (elapsed or 0)
             if Trail.miniAccum < 0.08 then return end
             Trail.miniAccum = 0
-            if ZoneClearerDB and ZoneClearerDB.showTrail == false then return end
+            if ZoneClearerDB and ZoneClearerDB.showTrail == false then
+                if ZC.Polish and ZC.Polish.ShowPins then pcall(ZC.Polish.ShowPins, ZC.Polish, ZC.lastRoute) end
+                return
+            end
+            local trailStart = ZC.Debug and ZC.Debug.PerfNow and ZC.Debug:PerfNow()
             Trail:RefreshMinimap()
+            if trailStart then ZC.Debug:NotePerf("trail", trailStart) end
+            if ZC.Polish and ZC.Polish.ShowPins then pcall(ZC.Polish.ShowPins, ZC.Polish, ZC.lastRoute) end
         end)
     end
 end

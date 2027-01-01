@@ -496,10 +496,12 @@ function Polish:ClusterPins(entries, radius)
 end
 
 function Polish:ShowPins(route)
+    local perfStart = ZC.Debug and ZC.Debug.PerfNow and ZC.Debug:PerfNow()
     route = route or (ZC.lastRoute) or {}
     self.pinPools = self.pinPools or { world = {}, mini = {} }
     if not ZoneClearerDB or ZoneClearerDB.showPins == false or (ZC.GuidancePaused and ZC:GuidancePaused()) then
         self:ClearPins()
+        if perfStart then ZC.Debug:NotePerf("pins", perfStart) end
         return
     end
     local showWorld = not ZC.WorldMapRouteShown or ZC:WorldMapRouteShown()
@@ -579,6 +581,7 @@ function Polish:ShowPins(route)
         end
     end
     for i = miniN + 1, #self.pinPools.mini do self.pinPools.mini[i]:Hide() end
+    if perfStart then ZC.Debug:NotePerf("pins", perfStart) end
 end
 
 function Polish:ApplyChrome()

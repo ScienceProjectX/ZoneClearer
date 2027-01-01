@@ -22,8 +22,10 @@ CORE_FILES=(
   SpawnRespawn.lua
   SpawnInfo.lua
   Floors.lua
+  Mesas.lua
   Pathfinder.lua
   Router.lua
+  GuardFlag.lua
   Arrow.lua
   Exits.lua
   Trail.lua
@@ -32,6 +34,7 @@ CORE_FILES=(
   UI.lua
   Polish.lua
   API.lua
+  Debug.lua
   BugReport.lua
   Bindings.xml
   Core.lua
@@ -129,6 +132,7 @@ cp -p "${ROOT}/THIRD_PARTY_LICENSES.md" "${STAGE}/ZoneClearer/THIRD_PARTY_LICENS
   echo "SpawnRespawn.lua"
   echo "SpawnInfo.lua"
   echo "Floors.lua"
+  echo "Mesas.lua"
   for file in "${NAV_LUA[@]}"; do
     echo "Nav/$(basename "${file}")"
   done
@@ -138,6 +142,7 @@ cp -p "${ROOT}/THIRD_PARTY_LICENSES.md" "${STAGE}/ZoneClearer/THIRD_PARTY_LICENS
   echo "Data/Portals.lua"
   echo "Pathfinder.lua"
   echo "Router.lua"
+  echo "GuardFlag.lua"
   echo "Arrow.lua"
   echo "Exits.lua"
   echo "Trail.lua"
@@ -146,6 +151,7 @@ cp -p "${ROOT}/THIRD_PARTY_LICENSES.md" "${STAGE}/ZoneClearer/THIRD_PARTY_LICENS
   echo "UI.lua"
   echo "Polish.lua"
   echo "API.lua"
+  echo "Debug.lua"
   echo "BugReport.lua"
   echo "Core.lua"
 } > "${STAGE}/ZoneClearer/ZoneClearer.toc"

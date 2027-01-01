@@ -463,12 +463,42 @@ end
 
 function API.GetRouteSnapshot()
     if cache.snapshot then return cache.snapshot end
+    local perfStart = ZC and ZC.Debug and ZC.Debug.PerfNow and ZC.Debug:PerfNow()
     local ok, result = pcall(BuildSnapshot)
+    if perfStart then ZC.Debug:NotePerf("snapshot", perfStart) end
     if not ok or type(result) ~= "table" then
         result = { mapId = nil, first = nil, nearestWorkYd = nil, minutesLeft = nil, trail = { points = {} } }
     end
     cache.snapshot = result
     return result
+end
+
+function API.GetDebugLogging()
+    local db = _G.ZoneClearerDB
+    if db and db.debugLogging == false then return false end
+    return true
+end
+
+function API.GetDebugErrors(sinceId)
+    if not API.GetDebugLogging() then
+        return { enabled = false, nextId = 1, nextSeq = 1, version = nil, entries = {} }
+    end
+    if ZC and ZC.Debug and ZC.Debug.GetErrors then
+        local ok, result = pcall(ZC.Debug.GetErrors, ZC.Debug, sinceId)
+        if ok and type(result) == "table" then return result end
+    end
+    return { enabled = true, nextId = 1, nextSeq = 1, version = nil, entries = {} }
+end
+
+function API.GetPerfSummary()
+    if not API.GetDebugLogging() then
+        return { enabled = false, windowSeconds = 60, version = nil, subsystems = {} }
+    end
+    if ZC and ZC.Debug and ZC.Debug.GetPerfSummary then
+        local ok, result = pcall(ZC.Debug.GetPerfSummary, ZC.Debug)
+        if ok and type(result) == "table" then return result end
+    end
+    return { enabled = true, windowSeconds = 60, version = nil, subsystems = {} }
 end
 
 local function QuestKnown(questId)
