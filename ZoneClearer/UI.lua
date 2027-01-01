@@ -1383,8 +1383,12 @@ end
 
 function UI:UpdateTracker(scan, route, deferredPickups)
     if not self.tracker then
-        local okCreate = pcall(self.CreateTracker, self)
-        if not okCreate or not self.tracker then return end
+        local okCreate, createErr = pcall(self.CreateTracker, self)
+        if not okCreate then
+            if ZC.ForwardLuaError then ZC:ForwardLuaError(createErr) end
+            return
+        end
+        if not self.tracker then return end
     end
     if not scan then return end
 
@@ -2798,7 +2802,8 @@ end
 --------------------------------------------------------------------------------
 -- v1.2.0 Diagnostics / Bug Report (also /zc bug)
 --------------------------------------------------------------------------------
-function UI:BuildDiagnosticsText()
+function UI:BuildDiagnosticsText(opts)
+    opts = opts or {}
     local lines = {}
     local function add(s) lines[#lines + 1] = s end
     local ver = (ZC.GetAddonVersion and ZC:GetAddonVersion()) or "?"
@@ -2818,7 +2823,11 @@ function UI:BuildDiagnosticsText()
     local class = UnitClass and UnitClass("player") or "?"
     local level = UnitLevel and UnitLevel("player") or "?"
     local faction = UnitFactionGroup and UnitFactionGroup("player") or "?"
-    add(string.format("Player: %s %s %s, level %s, %s", tostring(race), tostring(UnitName and UnitName("player") or ""), tostring(class), tostring(level), tostring(faction)))
+    if opts.anonymous then
+        add(string.format("Player: %s %s, level %s, %s", tostring(race), tostring(class), tostring(level), tostring(faction)))
+    else
+        add(string.format("Player: %s %s %s, level %s, %s", tostring(race), tostring(UnitName and UnitName("player") or ""), tostring(class), tostring(level), tostring(faction)))
+    end
 
     local QD = ZC.QuestData
     local mapID, px, py = QD:GetPlayerMapAndPos()
@@ -2930,6 +2939,10 @@ function UI:BuildDiagnosticsText()
         end
     end
     add("Credits: Shortest Path Forever (cjber) nav/road data; QuestieDB quest data; CMaNGOS classic-db respawn estimates")
+    if not opts.anonymous and ZC.BugReport and ZC.BugReport.HintLine then
+        local hint = ZC.BugReport:HintLine()
+        if hint then add(hint) end
+    end
     add("")
     add("Recent log:")
     local log = ZC.debugLog or {}

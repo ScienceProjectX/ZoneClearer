@@ -2,6 +2,10 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.16.1
+- If Stellar Cartography Beacon is installed, /zc bug now mentions /zc bug send, and that command shares the diagnostics report through the beacon. The shared report leaves out your character name and realm. Without the beacon, ZoneClearer behaves as before.
+- Errors that ZoneClearer already catches can also be passed to the beacon once each. Nothing extra happens when the beacon is not installed.
+
 ## v1.16.0
 - When your next stop is a person, such as a vendor, quest giver, trainer, or flight master, ZoneClearer puts a star on them once their nameplate is in view. When the stop is a kill, or loot that drops from creatures, it puts a cross on the nearest living creature that still counts, and moves the cross when that creature dies. Nick suggested this.
 - Marking is on unless you turn off Mark my next target. In a group it marks only if you are the leader, or an assist in a raid, and you can leave it off while grouped. Friendly nameplates stay as you set them unless you turn on the option that shows them so vendors can be marked.
