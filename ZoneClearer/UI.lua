@@ -1704,7 +1704,7 @@ end
 --------------------------------------------------------------------------------
 -- v1.9.0 pop-out Filters & Settings panel
 --------------------------------------------------------------------------------
-local FILTER_WIDTH = 260
+local FILTER_WIDTH = 340
 
 local function FilterSectionLabel(parent, text, y)
     local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -1867,7 +1867,7 @@ function UI:CreateFiltersPanel()
     if not self.tracker then return nil end
 
     local f = CreateFrame("Frame", "ZoneClearerFiltersFrame", UIParent, "BackdropTemplate")
-    f:SetSize(FILTER_WIDTH, 850)
+    f:SetSize(FILTER_WIDTH, 980)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -2033,6 +2033,36 @@ function UI:CreateFiltersPanel()
         ZoneClearerDB.overviewBackground = v
     end)
     self.fOverviewBg:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 26
+    y = FilterDivider(f, y)
+
+    _, y = FilterSectionLabel(f, "Target Marks", y)
+    self.fMarkNext = CreateCompactCheck(f, "Mark my next target", "Put a star on the next person, or a cross on the nearest creature that still counts. Marks appear once the NPC's nameplate is visible.", function(v)
+        if ZC.Markers and ZC.Markers.SetOption then
+            ZC.Markers:SetOption("markNextTarget", v)
+        else
+            ZoneClearerDB.markNextTarget = v and true or false
+        end
+    end)
+    self.fMarkNext:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fMarkGroup = CreateCompactCheck(f, "Also mark while in a group (leader only)", "In a party, only the leader marks. In a raid, the leader or an assist can mark. Marks appear once the NPC's nameplate is visible.", function(v)
+        if ZC.Markers and ZC.Markers.SetOption then
+            ZC.Markers:SetOption("markInGroup", v)
+        else
+            ZoneClearerDB.markInGroup = v and true or false
+        end
+    end)
+    self.fMarkGroup:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fMarkPlates = CreateCompactCheck(f, "Show friendly nameplates so vendors can be marked", "Turn on friendly nameplates so a vendor or quest giver can receive a star. This stays off unless you choose it. Marks appear once the NPC's nameplate is visible.", function(v)
+        if ZC.Markers and ZC.Markers.SetOption then
+            ZC.Markers:SetOption("showFriendlyNameplates", v)
+        else
+            ZoneClearerDB.showFriendlyNameplates = v and true or false
+        end
+    end)
+    self.fMarkPlates:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
 
     f:SetScript("OnHide", function()
         if UI.filtersBtn then UI.filtersBtn:SetText("Filters") end
@@ -2109,6 +2139,16 @@ function UI:SyncFiltersPanel()
     set(self.fFollow, ZoneClearerDB.followMyRoute ~= false)
     set(self.fSharedSkip, ZoneClearerDB.sharedSkip ~= false)
     set(self.fOverviewBg, ZoneClearerDB.overviewBackground ~= false)
+    set(self.fMarkNext, ZoneClearerDB.markNextTarget ~= false)
+    set(self.fMarkGroup, ZoneClearerDB.markInGroup ~= false)
+    set(self.fMarkPlates, ZoneClearerDB.showFriendlyNameplates == true)
+    local markOn = ZoneClearerDB.markNextTarget ~= false
+    if self.fMarkGroup then
+        if markOn then if self.fMarkGroup.Enable then self.fMarkGroup:Enable() end else if self.fMarkGroup.Disable then self.fMarkGroup:Disable() end end
+        if self.fMarkGroup.label and self.fMarkGroup.label.SetTextColor then
+            if markOn then self.fMarkGroup.label:SetTextColor(1, 1, 1) else self.fMarkGroup.label:SetTextColor(0.55, 0.55, 0.55) end
+        end
+    end
     local recipesOn = ZoneClearerDB.includeRecipes ~= false
     local function enable(cb, on)
         if not cb then return end
@@ -2865,6 +2905,12 @@ function UI:BuildDiagnosticsText()
     end
     add("Auto-suppressed quests: " .. suppressedN)
     add("Map trail: " .. ((ZoneClearerDB and ZoneClearerDB.showTrail ~= false) and "on" or "off"))
+    if ZC.Markers and ZC.Markers.DiagLines then
+        local okM, linesM = pcall(ZC.Markers.DiagLines, ZC.Markers)
+        if okM and type(linesM) == "table" then
+            for i = 1, #linesM do add(linesM[i]) end
+        end
+    end
     if ZC.Trail and ZC.Trail.DiagStatus then
         local ok, status = pcall(ZC.Trail.DiagStatus, ZC.Trail)
         if ok and type(status) == "string" then add(status) end
@@ -3516,6 +3562,9 @@ function UI:RegisterOptionsPanel()
         { key = "includeFlights", label = "Flight Paths", tip = "Add undiscovered flight masters.", def = true },
         { key = "showPins", label = "Map Pins", tip = "Show route stops on the map.", def = true },
         { key = "celebrateZone", label = "Zone Cleared Notice", tip = "Show a short notice when a zone is cleared.", def = true },
+        { key = "markNextTarget", label = "Mark my next target", tip = "Put a star on the next person, or a cross on the nearest creature that still counts. Marks appear once the NPC's nameplate is visible.", def = true },
+        { key = "markInGroup", label = "Also mark while in a group (leader only)", tip = "In a party, only the leader marks. In a raid, the leader or an assist can mark. Marks appear once the NPC's nameplate is visible.", def = true },
+        { key = "showFriendlyNameplates", label = "Show friendly nameplates so vendors can be marked", tip = "Turn on friendly nameplates so a vendor or quest giver can receive a star. Off unless you choose it. Marks appear once the NPC's nameplate is visible.", def = false },
         { key = "minimapHide", label = "Hide Minimap Button", tip = "Hide the minimap button.", def = false },
     }
     local advancedFrom = 8
@@ -3546,6 +3595,12 @@ function UI:RegisterOptionsPanel()
             local on = selfBtn:GetChecked() and true or false
             if spec.key == "syncGroup" and ZC.SetSyncGroup then
                 ZC:SetSyncGroup(on)
+            elseif spec.key == "markNextTarget" or spec.key == "markInGroup" or spec.key == "showFriendlyNameplates" then
+                if ZC.Markers and ZC.Markers.SetOption then
+                    ZC.Markers:SetOption(spec.key, on)
+                else
+                    ZoneClearerDB[spec.key] = on
+                end
             elseif spec.key == "minimapHide" then
                 ZoneClearerDB.minimapHide = on
                 if UI.UpdateMinimapButton then UI:UpdateMinimapButton() end

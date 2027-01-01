@@ -30,6 +30,7 @@ ZoneClearer picks a zone and builds a walking route through everything you haven
 - **Instance-aware waypoint arrow**: the arrow hides automatically inside instances and comes back when you step outside.
 - **Classic-styled UI** with a slim tracker, a zone checklist (Quests, Secrets, Recipes, Flights, Outbound), and a `/zc bug` diagnostics snapshot.
 - **Drop and rare hover text**: hover a quest stop or checklist row to see the creatures that drop the item, or the rare you need to kill. The line shows level, a Rare tag when it applies, spawn count, and a Classic respawn estimate when one is known.
+- **Next-target marks**: a star on the next vendor, quest giver, trainer, or flight master, and a cross on the nearest creature that still counts for a kill or drop. Marks appear once that nameplate is visible. In a group, only the leader marks, or an assist in a raid.
 
 ## Requirements
 

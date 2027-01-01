@@ -64,7 +64,7 @@ ok(ui:find("Advanced", 1, true), "settings split into Basic and Advanced")
 ok(ui:find("quick settings", 1, true), "minimap right-click opens quick settings")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.15.19", 1, true), "TOC version is 1.15.19")
+ok(toc:find("## Version: 1.16.0", 1, true), "TOC version is 1.16.0")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.0", 1, true), "CHANGELOG has a 1.15.0 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")

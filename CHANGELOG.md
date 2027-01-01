@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.16.0
+- When your next stop is a person, such as a vendor, quest giver, trainer, or flight master, ZoneClearer puts a star on them once their nameplate is in view. When the stop is a kill, or loot that drops from creatures, it puts a cross on the nearest living creature that still counts, and moves the cross when that creature dies. Nick suggested this.
+- Marking is on unless you turn off Mark my next target. In a group it marks only if you are the leader, or an assist in a raid, and you can leave it off while grouped. Friendly nameplates stay as you set them unless you turn on the option that shows them so vendors can be marked.
+- A mark you placed yourself is left alone. The diagnostics report shows whether marking is on, the last star and cross, and why a mark was skipped.
+
 ## v1.15.19
 - Walking no longer hitches the game. The arrow, the route refresh, and the shared route data used by other addons now reuse work already done, and path finding spreads its heavier steps across frames. Turning the map trail off still leaves the arrow guiding you. Quest count and bag updates no longer restart the background scan of every other zone.
 

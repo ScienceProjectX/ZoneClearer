@@ -101,7 +101,7 @@ eq(done, true, "completing a dungeon quest moves it to the done list")
 eq(walks, 0, "progress updates still reuse the cached quest list")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.15.19", 1, true), "TOC version is 1.15.19")
+ok(toc:find("## Version: 1.16.0", 1, true), "TOC version is 1.16.0")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.12", 1, true), "CHANGELOG has a 1.15.12 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
