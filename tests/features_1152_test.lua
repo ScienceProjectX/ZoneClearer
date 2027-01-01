@@ -37,11 +37,11 @@ eq(nearly, "almost done, 2 stops left", "a nearly finished zone shows stops left
 
 ZoneClearerDB.zonePaceByMap = {}
 local rough = P:EtaText({ { distYards = 200 }, { distYards = 180 }, { distYards = 160 }, { distYards = 140 } }, scan)
-ok(rough and rough:find("rough", 1, true), "missing pace data shows a rough estimate")
+ok(rough and rough:find("minutes left", 1, true), "missing pace data still shows a route estimate")
 eq(rough and rough:find("still learning", 1, true), nil, "rough estimate replaces the still-learning line")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.6", 1, true), "TOC version is 1.20.6")
+ok(toc:find("## Version: 1.20.7", 1, true), "TOC version is 1.20.7")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.4", 1, true), "CHANGELOG has a 1.15.4 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")

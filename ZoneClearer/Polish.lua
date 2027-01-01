@@ -246,23 +246,56 @@ function Polish:ZonePercent(scan)
     return (done / total) * 100
 end
 
+function Polish:FormatEta(minutes)
+    minutes = math.max(1, math.floor((tonumber(minutes) or 1) + 0.5))
+    if minutes > 60 then
+        local hours = math.floor(minutes / 60)
+        local rem = minutes % 60
+        local hourText = (hours == 1) and "1 hour" or (tostring(hours) .. " hours")
+        if rem == 0 then
+            return "About " .. hourText .. " left to clear this zone"
+        end
+        local minText = (rem == 1) and "1 minute" or (tostring(rem) .. " minutes")
+        return "About " .. hourText .. " " .. minText .. " left to clear this zone"
+    end
+    if minutes == 1 then
+        return "About 1 minute left to clear this zone"
+    end
+    return string.format("About %d minutes left to clear this zone", minutes)
+end
+
+-- Remaining route time: walk the stops in order at running speed, plus a short
+-- stop at each objective. Saved pace is not used here; a bad sample made a
+-- 29-stop Barrens route look like 1 minute.
+function Polish:RouteMinutes(route)
+    local yards = 0
+    local prev
+    for i = 1, #(route or {}) do
+        local stop = route[i]
+        if stop then
+            if i == 1 and type(stop.distYards) == "number" then
+                yards = yards + stop.distYards
+            elseif prev and stop.x and prev.x and ZC.Router and ZC.Router.WalkYards then
+                local mapID = stop.mapID or prev.mapID
+                yards = yards + ZC.Router:WalkYards(mapID, prev.x, prev.y, stop.x, stop.y)
+            elseif type(stop.distYards) == "number" then
+                yards = yards + stop.distYards
+            end
+            prev = stop
+        end
+    end
+    local travelMin = (yards / 7) / 60
+    local stopMin = #(route or {}) * 0.75
+    return travelMin + stopMin
+end
+
 function Polish:EtaText(route, scan)
     local left = route and #route or 0
     if left <= 0 then return nil end
     if left <= 3 or self:ZonePercent(scan) >= 90 then
         return string.format("almost done, %d stops left", left)
     end
-    local store = self:PaceStore()
-    local mapID = scan and scan.mapID
-    local pace = store and mapID and store[tostring(mapID)] or nil
-    if type(pace) == "table" and (pace.samples or 0) >= 1 and (pace.seconds or 0) > 0 then
-        local per = pace.seconds / pace.samples
-        local minutes = math.max(1, math.floor((left * per) / 60 + 0.5))
-        return string.format("About %d minutes left to clear this zone", minutes)
-    end
-    local yards = self:RouteYards(route)
-    local minutes = math.max(1, math.floor((yards / 7) / 60 + left * 0.8 + 0.5))
-    return string.format("about %d minutes left (rough)", minutes)
+    return self:FormatEta(self:RouteMinutes(route))
 end
 
 function Polish:RememberAlt(scan)

@@ -1766,7 +1766,7 @@ function UI:UpdateTracker(scan, route, deferredPickups)
 
     local partyText = nil
     if ZoneClearerDB.syncGroup == true then
-        partyText = scan.partyStatus or "|cFF7FB4FFParty Sync:|r waiting for group..."
+        partyText = scan.partyStatus or "|cFF7FB4FFParty Sync:|r waiting for the partner's reply..."
     end
     self:SetPartyStatus(partyText)
 
