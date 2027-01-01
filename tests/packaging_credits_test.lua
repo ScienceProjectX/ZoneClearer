@@ -37,7 +37,7 @@ ok(readme:find("https://github.com/Questie/QuestieDB", 1, true), "README links Q
 ok(readme:find("https://github.com/cmangos/classic-db", 1, true), "README links CMaNGOS classic-db")
 
 local toc = read("ZoneClearer/ZoneClearer.toc")
-ok(toc:find("## Version: 1.17.0", 1, true), "TOC version is 1.17.0")
+ok(toc:find("## Version: 1.17.1", 1, true), "TOC version is 1.17.1")
 ok(toc:find("Markers.lua", 1, true), "TOC loads Markers.lua")
 ok(toc:find("BugReport.lua", 1, true), "TOC loads BugReport.lua")
 ok(toc:find("API.lua", 1, true), "TOC loads API.lua")

@@ -2129,7 +2129,7 @@ function UI:CreateFiltersPanel()
     end)
     self.fFlights:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
     y = y - 22
-    self.fSync = CreateCompactCheck(f, "Sync Group", "Opt in to party catch-up. Off by default. Also: /zc sync", function(v)
+    self.fSync = CreateCompactCheck(f, "Sync Group", "Shares zone progress with party members who also have this on: quests in the log, finished quests, loot counts, and the route leader's next stops. Raid sync stays off. Also: /zc sync", function(v)
         ZC:SetSyncGroup(v)
     end)
     self.fSync:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
@@ -3703,7 +3703,7 @@ function UI:RegisterOptionsPanel()
         { key = "includePets", label = "Companions / Pets", tip = "Track zone-unique companions.", def = true },
         { key = "includeTrainers", label = "Profession Trainers", tip = "Route to profession trainers.", def = false },
         { key = "hubRouting", label = "Hub Routing", tip = "Finish nearby town stops before leaving that area.", def = true },
-        { key = "syncGroup", label = "Party Sync", tip = "Share party catch-up. Raid sync stays off.", def = false },
+        { key = "syncGroup", label = "Party Sync", tip = "Shares zone progress with party members who also have this on: quests in the log, finished quests, loot counts, and the route leader's next stops. Raid sync stays off.", def = false },
         { key = "sharedSkip", label = "Shared Skip List", tip = "Share skipped stops with the party.", def = true },
         { key = "followMyRoute", label = "Follow Party Route", tip = "Follow the party leader stop order.", def = true },
         { key = "quietCombat", label = "Quiet Combat", tip = "Hold checklist redraws until combat ends.", def = true },

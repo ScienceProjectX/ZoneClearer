@@ -2,6 +2,10 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.17.1
+- The first time party sync links with a party member in a session, ZoneClearer prints a short local note naming that person and saying you can turn sync off in options. The same person is not announced again until you reload.
+- The Party Sync option now explains what it shares with the party.
+
 ## v1.17.0
 - A new Show zone reputation option is off unless you turn it on. When it is on, the main window lists the factions you can gain reputation with in the current zone. Each row shows the faction name, your standing, and a bar toward the next standing. The list also notes how much reputation the remaining zone quests can still give.
 - The diagnostics report now says whether zone reputation is on, which factions it found, and how much reputation is still available there.

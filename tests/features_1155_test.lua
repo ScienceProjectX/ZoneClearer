@@ -193,7 +193,7 @@ ok(arrowSrc:find("BankFrame", 1, true), "wrong-level timer pauses for a bank win
 ok(arrowSrc:find("GossipFrame", 1, true), "wrong-level timer pauses for a gossip window")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.17.0", 1, true), "TOC version is 1.17.0")
+ok(toc:find("## Version: 1.17.1", 1, true), "TOC version is 1.17.1")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.5", 1, true), "CHANGELOG has a 1.15.5 section")
 ok(changelog:find("check above or below you", 1, true), "changelog mentions the wrong-level hint")
