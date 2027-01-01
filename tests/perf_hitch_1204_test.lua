@@ -243,7 +243,7 @@ local m2, x2 = ZC.QuestData:GetPlayerPosOnMap(1413)
 ok(x1 and x2 and x1 ~= x2, "a cross-map position keeps changing while the player moves")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.4", 1, true), "TOC version is 1.20.4")
+ok(toc:find("## Version: 1.20.5", 1, true), "TOC version is 1.20.5")
 print(string.format("moving worst=%.2fms alloc=%.1fKB pos=%.2fms", worst, worstAlloc, posMs))
 print(string.format("perf_hitch_1204_test: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

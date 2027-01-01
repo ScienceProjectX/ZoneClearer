@@ -120,7 +120,7 @@ end
 eq(notices, 1, "hunter heads-up is printed only once for that town")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc")):read("*a")
-ok(toc:find("## Version: 1.20.4", 1, true), "TOC version is 1.20.4")
+ok(toc:find("## Version: 1.20.5", 1, true), "TOC version is 1.20.5")
 ok(toc:find("HunterSupplies.lua", 1, true), "TOC loads HunterSupplies.lua")
 local changelog = assert(io.open("CHANGELOG.md")):read("*a")
 ok(changelog:find("## v1.18.0", 1, true), "CHANGELOG has a 1.18.0 section")

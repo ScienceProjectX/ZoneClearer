@@ -2123,18 +2123,16 @@ function Sync.ReadQuestLogPushable()
         Sync.shareDirty = false
         return out
     end
+    -- Do not call SelectQuestLogEntry here. Changing the selected quest while
+    -- the player is clicking the log drops that click.
     if type(GetNumQuestLogEntries) ~= "function" or type(GetQuestLogTitle) ~= "function" then return out end
-    local prev = QCall(GetQuestLogSelection)
     local entries = QCall(GetNumQuestLogEntries) or 0
     for i = 1, entries do
         local title, _, _, isHeader, _, _, _, questID = QCall(GetQuestLogTitle, i)
         if not isHeader and tonumber(questID) then
-            QCall(SelectQuestLogEntry, i)
-            local pushable = QCall(GetQuestLogPushable)
-            out[#out + 1] = { index = i, questID = tonumber(questID), title = title or ("Quest " .. tostring(questID)), pushable = pushable and true or false }
+            out[#out + 1] = { index = i, questID = tonumber(questID), title = title or ("Quest " .. tostring(questID)), pushable = false }
         end
     end
-    if prev then QCall(SelectQuestLogEntry, prev) end
     Sync._pushableCache = out
     Sync._pushableAt = Now()
     Sync.shareDirty = false

@@ -441,7 +441,8 @@ local function AcquirePin(pool, parent, i, size)
         local count = pin:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         count:SetPoint("CENTER", pin, "CENTER", 0, 0)
         pin.count = count
-        -- Mouse hover only. These are not secure frames and make no protected calls.
+        -- Keep pin mouse hover for the tooltip, but never cover the map with a
+        -- full-size mouse frame. The trail overlay itself lets clicks through.
         if pin.EnableMouse then pin:EnableMouse(true) end
         pin:SetScript("OnEnter", function(self) PinTooltip(self) end)
         pin:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
