@@ -394,8 +394,11 @@ local function MinutesLeft(route, scan)
     if not polish or not polish.EtaText then return nil end
     local text = polish:EtaText(route, scan)
     if type(text) ~= "string" then return nil end
-    local minutes = text:match("(%d+) minutes left")
-    return tonumber(minutes)
+    local hours = tonumber(text:match("(%d+) hours?"))
+    local minutes = tonumber(text:match("(%d+) minutes? left")) or tonumber(text:match("(%d+) minutes?"))
+    if hours then return hours * 60 + (minutes or 0) end
+    if text:find("1 minute left", 1, true) then return 1 end
+    return minutes
 end
 
 local function NearestWorkYards(scan, mapID)

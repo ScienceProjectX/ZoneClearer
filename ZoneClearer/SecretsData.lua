@@ -1242,7 +1242,7 @@ function Sync.BroadcastState(zoneId, activeSet, completedSet, level, force, prog
         local ok, _, cf = pcall(UnitClass, "player")
         if ok and type(cf) == "string" then classFile = cf end
     end
-    local msgs = { "2|H|" .. tostring(zoneId or 0) .. "|" .. tostring(level or 0) .. "|" .. tostring(seq) .. "|" .. leader .. "|" .. tostring(Sync.MyGUID() or "") .. "|" .. classFile }
+    local msgs = { "2|H|" .. tostring(zoneId or 0) .. "|" .. tostring(level or 0) .. "|" .. tostring(seq) .. "|" .. leader .. "|" .. tostring(Sync.MyGUID() or "") .. "|" .. classFile .. "|" .. Sync.MyVersion() }
     local skillMsg = Sync.EncodeSkills and Sync.EncodeSkills(seq)
     if skillMsg then msgs[#msgs + 1] = skillMsg end
     for _, m in ipairs(ChunkList("2|A|" .. seq .. "|", SortedKeys(activeSet))) do msgs[#msgs + 1] = m end
@@ -1273,9 +1273,19 @@ function Sync.BroadcastState(zoneId, activeSet, completedSet, level, force, prog
     return true
 end
 
+function Sync.MyVersion()
+    if ZC and ZC.GetAddonVersion then
+        local ok, ver = pcall(ZC.GetAddonVersion, ZC)
+        if ok and type(ver) == "string" and ver ~= "" and ver ~= "?" then return ver end
+    end
+    return ""
+end
+
 function Sync.SendPing(front)
     if Sync.IsEnabled() and Sync.InPartyNotRaid() then
-        Sync.Enqueue("2|P|" .. tostring(Sync.MyGUID() or ""), front)
+        -- Extra version field is ignored by 1.20.5, and lets a newer client
+        -- say when a partner is on a protocol it cannot read.
+        Sync.Enqueue("2|P|" .. tostring(Sync.MyGUID() or "") .. "|" .. Sync.MyVersion(), front)
         return true
     end
     return false
@@ -1419,6 +1429,8 @@ function Sync.OnMessage(prefix, msg, channel, sender)
 
     if parts[1] ~= "2" and parts[1] ~= "1" then
         Sync.stats.rxOther = Sync.stats.rxOther + 1
+        Sync.incompatible = Sync.incompatible or {}
+        Sync.incompatible[from] = parts[1] or "?"
         return nil
     end
     local kind = parts[2]
@@ -1426,6 +1438,8 @@ function Sync.OnMessage(prefix, msg, channel, sender)
     if kind == "O" then
         if Sync.peers[from] then Sync.peers[from] = nil end
         if Sync.leaderRoute and Sync.leaderRoute.from == from then Sync.leaderRoute = nil end
+        Sync.partnerOff = Sync.partnerOff or {}
+        Sync.partnerOff[from] = true
         Log("RX OFF from " .. from)
         return "refresh"
     end
@@ -1440,6 +1454,11 @@ function Sync.OnMessage(prefix, msg, channel, sender)
             return nil
         end
         Sync.lastPingReply[from] = Now()
+        if parts[4] and parts[4] ~= "" then
+            Sync.peerVersion = Sync.peerVersion or {}
+            Sync.peerVersion[from] = parts[4]
+        end
+        if Sync.partnerOff then Sync.partnerOff[from] = nil end
         return "ping", from
     end
     if kind == "H" then
@@ -1451,6 +1470,12 @@ function Sync.OnMessage(prefix, msg, channel, sender)
         peer.pendingLeader = parts[6] == "1"
         if parts[7] and parts[7] ~= "" then peer.guid = parts[7] end
         if parts[8] and parts[8] ~= "" then peer.classFile = parts[8] end
+        if parts[9] and parts[9] ~= "" then
+            peer.version = parts[9]
+            Sync.peerVersion = Sync.peerVersion or {}
+            Sync.peerVersion[from] = parts[9]
+        end
+        if Sync.partnerOff then Sync.partnerOff[from] = nil end
         peer.pendingActive = {}
         peer.pendingCompleted = {}
         peer.pendingProgress = {}
@@ -1679,6 +1704,35 @@ function Sync.GetPeersInZone(zoneId)
     end
     table.sort(out, function(a, b) return a.name < b.name end)
     return out
+end
+
+function Sync.StatusLine(mapID)
+    if not Sync.IsEnabled() then
+        return "|cFF7FB4FFParty Sync:|r |cFFAAAAAAoff|r"
+    end
+    if not Sync.InPartyNotRaid() then
+        return "|cFF7FB4FFParty Sync:|r |cFFAAAAAAstandby (not in party)|r"
+    end
+    local peers = Sync.GetPeersInZone(mapID)
+    if #peers > 0 then
+        local names = {}
+        for i = 1, #peers do names[#names + 1] = peers[i].display or peers[i].name end
+        return "|cFF7FB4FFParty Sync:|r synced with " .. table.concat(names, ", ")
+    end
+    if Sync.PeerCount() > 0 then
+        return "|cFF7FB4FFParty Sync:|r waiting (partner in another zone)..."
+    end
+    local offName
+    for name in pairs(Sync.partnerOff or {}) do offName = name; break end
+    if offName then
+        return "|cFF7FB4FFParty Sync:|r partner has sync off (" .. tostring(Sync.DisplayName and Sync.DisplayName(offName) or offName) .. ")"
+    end
+    local badName, badVer
+    for name, ver in pairs(Sync.incompatible or {}) do badName, badVer = name, ver; break end
+    if badName then
+        return "|cFF7FB4FFParty Sync:|r partner needs to update ZoneClearer (they have v" .. tostring(badVer) .. ")"
+    end
+    return "|cFF7FB4FFParty Sync:|r waiting for the partner's reply..."
 end
 
 function Sync.PeerCount()
@@ -2110,7 +2164,11 @@ function Sync.ApplyLeaderPlan(route, leaderKeys, target, mapID, leaderDisplay, s
                 copy.x, copy.y = target.x, target.y
                 copy.leaderAdjusted = true
                 if type(startX) == "number" and type(startY) == "number" then
-                    copy.distYards = Sync.YardsBetween(mapID, startX, startY, copy.x, copy.y)
+                    if ZC.Router and ZC.Router.WalkYards then
+                        copy.distYards = ZC.Router:WalkYards(mapID, startX, startY, copy.x, copy.y)
+                    else
+                        copy.distYards = Sync.YardsBetween(mapID, startX, startY, copy.x, copy.y)
+                    end
                 end
                 s = copy
             end
@@ -2127,7 +2185,11 @@ function Sync.ApplyLeaderPlan(route, leaderKeys, target, mapID, leaderDisplay, s
                 questID = tonumber(target.canon:match("^q(%d+)$")),
             }
             if type(startX) == "number" and type(startY) == "number" then
-                synth.distYards = Sync.YardsBetween(mapID, startX, startY, synth.x, synth.y)
+                if ZC.Router and ZC.Router.WalkYards then
+                    synth.distYards = ZC.Router:WalkYards(mapID, startX, startY, synth.x, synth.y)
+                else
+                    synth.distYards = Sync.YardsBetween(mapID, startX, startY, synth.x, synth.y)
+                end
             end
             table.insert(out, 1, synth)
         end

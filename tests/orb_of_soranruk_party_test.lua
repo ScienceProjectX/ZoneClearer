@@ -318,7 +318,7 @@ Sync.queue = {}
 Sync.BroadcastState(1413, {}, {}, 25, false, {})
 local sawClass = false
 for _, it in ipairs(Sync.queue) do
-    if it.msg:match("^2|H|1413|25|%d+|%d+|Player%-SELF|WARLOCK$") then sawClass = true end
+    if it.msg:match("^2|H|1413|25|%d+|%d+|Player%-SELF|WARLOCK") then sawClass = true end
 end
 truthy(sawClass, "handshake includes the local class")
 

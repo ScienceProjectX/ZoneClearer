@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.20.7
+- Party Sync starts again after a reload while you are already grouped, and it keeps asking until your partner answers. A ping that arrives before the zone scan finishes is answered as soon as the scan is ready. The status line now says whether it is waiting for a reply, the partner has sync off, the partner needs to update, or you are synced with that person. ZoneClearer 1.20.5 and 1.20.6 can still sync with this version.
+- The time left to clear a zone now follows the remaining route: walking time plus a short stop at each objective. One minute is written as 1 minute, and times over an hour are shown in hours.
+- Next-stop distances were already walking distances from you, not a mix of straight-line and path distances, except for a partner's shared stop. Those shared stops now use the same walking distance.
+
 ## v1.20.6
 - Walking and questing no longer rebuild the whole route about once a second. ZoneClearer waits until a quest, an objective count, the zone, or shared party progress actually changes. Repeats of the same quest log, bag, or party message are ignored. The arrow distance still updates as you move.
 - A route rebuild is spread across frames, and the previous route stays on screen until the new one is ready. Path searches also stop at a short frame budget and continue on the next frame.

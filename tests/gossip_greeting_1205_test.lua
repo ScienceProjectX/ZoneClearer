@@ -135,7 +135,7 @@ eq(guard:find("SelectGossipOption", 1, true), nil, "guard capture does not selec
 eq(guard:find("SelectAvailableQuest", 1, true), nil, "guard capture does not select an available quest")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.6", 1, true), "TOC version is 1.20.6")
+ok(toc:find("## Version: 1.20.7", 1, true), "TOC version is 1.20.7")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("quest giver", 1, true), "changelog mentions the quest giver window")
 

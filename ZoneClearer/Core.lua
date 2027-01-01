@@ -725,6 +725,10 @@ function ZC:Refresh(refreshOpts)
         end
         if self.Arrow and self.Arrow.SetTarget then self.Arrow:SetTarget(nil) end
         if self.Trail and self.Trail.Refresh then pcall(self.Trail.Refresh, self.Trail) end
+        if self._pendingPingReply then
+            self._pendingPingReply = nil
+            self:BroadcastSyncIfNeeded(true)
+        end
         return
     end
 
@@ -952,6 +956,10 @@ function ZC:Refresh(refreshOpts)
     self._lastReplanY = py
     self._lastQuestHash = self:QuestObjectiveHash()
     self._lastPartyHash = self:PartySyncHash()
+    if self._pendingPingReply then
+        self._pendingPingReply = nil
+        self:BroadcastSyncIfNeeded(true)
+    end
     if perfStart and self.Debug then self.Debug:NotePerf("refresh", perfStart) end
 end
 
@@ -1306,7 +1314,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             if action == "ping" then
                 -- Answer a ping with our current state. Do not rebuild the route
                 -- unless the synced party state actually changed.
-                ZC:BroadcastSyncIfNeeded(true)
+                ZC:AnswerSyncPing()
             elseif action == "refresh" or action == "route" then
                 -- Recalculate only when the peer state changed. Repeats are ignored
                 -- by OnMessage, and a burst is coalesced into one refresh.
@@ -1715,6 +1723,18 @@ end
 
 local SyncFingerprint
 
+-- Answer a partner ping. If the zone scan is not ready yet, remember the ping
+-- and reply as soon as the scan finishes. Dropping the reply leaves both sides
+-- waiting forever after a reload.
+function ZC:AnswerSyncPing()
+    if self.lastScan then
+        self._pendingPingReply = nil
+        self:BroadcastSyncIfNeeded(true)
+    else
+        self._pendingPingReply = true
+    end
+end
+
 -- Send party state from the last scan. A ping must not rebuild the route.
 function ZC:BroadcastSyncIfNeeded(force)
     local Sync = self.Sync
@@ -1767,7 +1787,7 @@ function ZC:ApplyPartyAndBroadcast(scan, opts)
     end
     if not Sync.InPartyNotRaid() then
         Sync.ClearAll("not in party")
-        scan.partyStatus = "|cFF7FB4FFParty Sync:|r |cFFAAAAAAstandby (not in party)|r"
+        scan.partyStatus = Sync.StatusLine and Sync.StatusLine(scan.mapID) or "|cFF7FB4FFParty Sync:|r |cFFAAAAAAstandby (not in party)|r"
         return
     end
     Sync.PruneNotInGroup()
@@ -1785,15 +1805,10 @@ function ZC:ApplyPartyAndBroadcast(scan, opts)
         for i = 1, #peers do names[#names + 1] = peers[i].display or peers[i].name end
         local me = Sync.MyName()
         local leadTxt = (leader == me) and "you lead" or ("following " .. tostring(Sync.DisplayName and Sync.DisplayName(leader) or leader))
-        scan.partyStatus = string.format("|cFF7FB4FFParty Sync:|r %s |cFF7FB4FF(+%d catch-up)|r |cFFAAAAAA(%s)|r",
+        scan.partyStatus = string.format("|cFF7FB4FFParty Sync:|r synced with %s |cFF7FB4FF(+%d catch-up)|r |cFFAAAAAA(%s)|r",
             table.concat(names, ", "), catchUp or 0, leadTxt)
     else
-        local other = Sync.PeerCount()
-        if other > 0 then
-            scan.partyStatus = "|cFF7FB4FFParty Sync:|r waiting (peer in another zone)..."
-        else
-            scan.partyStatus = "|cFF7FB4FFParty Sync:|r waiting for group..."
-        end
+        scan.partyStatus = Sync.StatusLine and Sync.StatusLine(scan.mapID) or "|cFF7FB4FFParty Sync:|r waiting for the partner's reply..."
     end
 
     local active, completed = Sync.BuildMySets(scan)
@@ -2098,8 +2113,11 @@ function ZC:SyncTick()
         self.followUpPingAt = nil
         if ZoneClearerDB.syncGroup and Sync.InPartyNotRaid() then
             Sync.SendPing(true)
-            self:BroadcastSyncIfNeeded(true)
+            self:AnswerSyncPing()
         end
+    end
+    if self._pendingPingReply and self.lastScan then
+        self:AnswerSyncPing()
     end
     -- Keep requesting a handshake until a peer has committed zone on E.
     -- H creates a peer entry immediately, so PeerCount() == 0 stopped retries
@@ -2117,7 +2135,7 @@ function ZC:SyncTick()
             Sync.SendPing()
             local queued = Sync.HasQueuedHandshake and Sync.HasQueuedHandshake()
             if not queued then
-                self:BroadcastSyncIfNeeded(true)
+                self:AnswerSyncPing()
             end
         end
     end
