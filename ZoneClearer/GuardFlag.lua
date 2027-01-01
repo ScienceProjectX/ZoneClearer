@@ -132,7 +132,7 @@ function GuardFlag:CaptureSoon(mapID)
         if ZC and ZC.QuestDialogOpen and ZC:QuestDialogOpen() then
             ZC._refreshAfterDialog = true
         elseif ZC and ZC.ScheduleRefresh then
-            ZC.ScheduleRefresh(0.05)
+            ZC.ScheduleRefresh(0.5, "guard-flag")
         end
         return true
     end
@@ -144,7 +144,7 @@ function GuardFlag:CaptureSoon(mapID)
                 if ZC.QuestDialogOpen and ZC:QuestDialogOpen() then
                     ZC._refreshAfterDialog = true
                 elseif ZC.ScheduleRefresh then
-                    ZC.ScheduleRefresh(0.05)
+                    ZC.ScheduleRefresh(0.5, "guard-flag")
                 end
             end
         end)

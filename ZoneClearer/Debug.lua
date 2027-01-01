@@ -22,6 +22,8 @@ local errors = {}
 local errorCount = 0
 local nextErrorId = 1
 local nextSeq = 1
+local refreshReasons = {}
+local refreshSkips = {}
 
 local perf = {}
 for i = 1, #SUBSYSTEMS do
@@ -233,6 +235,29 @@ local function SumWindow(row, now)
     return totalMs, calls, worstMs, over8, over16
 end
 
+function Debug:NoteRefreshReason(reason, kind)
+    reason = tostring(reason or "unknown")
+    if kind == "skip" then
+        refreshSkips[reason] = (refreshSkips[reason] or 0) + 1
+    else
+        refreshReasons[reason] = (refreshReasons[reason] or 0) + 1
+    end
+end
+
+function Debug:GetRefreshReasons()
+    local reasons, skips = {}, {}
+    if self:Enabled() then
+        for reason, count in pairs(refreshReasons) do reasons[reason] = count end
+        for reason, count in pairs(refreshSkips) do skips[reason] = count end
+    end
+    return {
+        enabled = self:Enabled(),
+        version = self:Version(),
+        reasons = reasons,
+        skips = skips,
+    }
+end
+
 function Debug:GetPerfSummary()
     local now = Now()
     local subsystems = {}
@@ -247,11 +272,14 @@ function Debug:GetPerfSummary()
             over16 = over16,
         }
     end
+    local reasonInfo = self:GetRefreshReasons()
     return {
         enabled = self:Enabled(),
         windowSeconds = self.PERF_WINDOW,
         version = self:Version(),
         subsystems = self:Enabled() and subsystems or {},
+        refreshReasons = reasonInfo.reasons,
+        refreshSkips = reasonInfo.skips,
     }
 end
 
@@ -266,6 +294,21 @@ function Debug:PrintPerf()
         local line = string.format("%s: %.1f ms total, %d calls, worst %.1f ms, %d over 8 ms, %d over 16 ms",
             name, row.totalMs or 0, row.calls or 0, row.worstMs or 0, row.over8 or 0, row.over16 or 0)
         if ZC.Print then ZC:Print(line) end
+    end
+    local reasons = self:GetRefreshReasons()
+    local names = {}
+    for reason in pairs(reasons.reasons or {}) do names[#names + 1] = reason end
+    table.sort(names)
+    if #names == 0 then
+        if ZC.Print then ZC:Print("Refresh reasons: none yet") end
+    else
+        for i = 1, #names do
+            local reason = names[i]
+            local skipped = (reasons.skips and reasons.skips[reason]) or 0
+            if ZC.Print then
+                ZC:Print(string.format("Refresh %s: %d ran, %d skipped", reason, reasons.reasons[reason] or 0, skipped))
+            end
+        end
     end
 end
 
@@ -282,6 +325,8 @@ function Debug:_Reset()
             bucket.t, bucket.totalMs, bucket.calls, bucket.worstMs, bucket.over8, bucket.over16 = 0, 0, 0, 0, 0, 0
         end
     end
+    refreshReasons = {}
+    refreshSkips = {}
 end
 
 -- Do not replace the global error handler. That taints later Blizzard clicks.

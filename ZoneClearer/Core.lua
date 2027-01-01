@@ -16,7 +16,7 @@ local DEFAULTS = {
     ignoredStops = {},
     collectedSecrets = {},
     includeFlights = true,
-    syncGroup = false,
+    syncGroup = true,
     minimapAngle = 220,
     minimapHide = false,
     showTrail = true,
@@ -113,6 +113,13 @@ function ZC:MigrateSavedVariables()
     if db.hunterSupplies == nil then db.hunterSupplies = true end
     if db.ammoThreshold == nil then db.ammoThreshold = 400 end
     if db.debugLogging == nil then db.debugLogging = true end
+    -- Older saves wrote Party Sync off as the default, so a saved false cannot
+    -- be told apart from an explicit off. Turn it on once, then leave later
+    -- choices alone.
+    if db.syncGroupDefaultOn1206 ~= true then
+        db.syncGroup = true
+        db.syncGroupDefaultOn1206 = true
+    end
 end
 
 -- The old marker option could turn friendly nameplates on. Put those settings
@@ -662,10 +669,25 @@ function ZC:ToggleArrow()
     end
 end
 
+ZC.FRAME_BUDGET_MS = 3.5
+
+function ZC:BudgetYield()
+    local deadline = self._workDeadline
+    if not deadline or not coroutine.running() then return end
+    local now
+    if type(debugprofilestop) == "function" then
+        local ok, ms = pcall(debugprofilestop)
+        if ok then now = ms end
+    end
+    now = now or ((os.clock() or 0) * 1000)
+    if now >= deadline then coroutine.yield() end
+end
+
 function ZC:Refresh(refreshOpts)
     if not ZoneClearerDB then return end
     refreshOpts = refreshOpts or {}
-    local perfStart = self.Debug and self.Debug.PerfNow and self.Debug:PerfNow()
+    local sliced = self._workDeadline ~= nil
+    local perfStart = (not sliced) and self.Debug and self.Debug.PerfNow and self.Debug:PerfNow()
     self.QuestData:Init()
 
     local zoneMap = self.QuestData.GetPlayerZoneMap and self.QuestData:GetPlayerZoneMap()
@@ -887,7 +909,7 @@ function ZC:Refresh(refreshOpts)
         scan.trainerHint = hint
         if hint then self.Polish:MaybeTip("town", "Hub routing keeps town stops together. Turn it off in settings if you prefer.") end
         if IsInGroup and IsInGroup() and not (ZoneClearerDB.syncGroup == true) then
-            self.Polish:MaybeTip("party", "You are in a group. Turn on Party Sync in settings if you want to share progress.")
+            self.Polish:MaybeTip("party", "You are in a group. Party Sync shares progress with members who also have it on.")
         end
         if scan.dbReady and route and #route == 0 and not (deferred and #deferred > 0) then
             pcall(self.Polish.Celebrate, self.Polish, scan)
@@ -928,13 +950,133 @@ function ZC:Refresh(refreshOpts)
     self._lastReplanMap = curMap
     self._lastReplanX = px
     self._lastReplanY = py
+    self._lastQuestHash = self:QuestObjectiveHash()
+    self._lastPartyHash = self:PartySyncHash()
     if perfStart and self.Debug then self.Debug:NotePerf("refresh", perfStart) end
+end
+
+function ZC:QuestObjectiveHash()
+    if not self.QuestData or not self.QuestData.GetActiveQuestLog then return "" end
+    local ok, log = pcall(self.QuestData.GetActiveQuestLog, self.QuestData)
+    if not ok or type(log) ~= "table" then return "" end
+    local ids = {}
+    for qid in pairs(log) do ids[#ids + 1] = qid end
+    table.sort(ids, function(a, b) return tostring(a) < tostring(b) end)
+    local parts = {}
+    for i = 1, #ids do
+        local qid = ids[i]
+        local q = log[qid]
+        local bits = { tostring(qid), (q and q.isComplete) and "1" or "0" }
+        local objs = q and q.objectives
+        if type(objs) == "table" then
+            for j = 1, #objs do
+                local o = objs[j]
+                bits[#bits + 1] = tostring(o and o.numFulfilled or 0) .. "/" .. tostring(o and o.numRequired or 0)
+            end
+        end
+        parts[#parts + 1] = table.concat(bits, ":")
+    end
+    return table.concat(parts, ",")
+end
+
+function ZC:PartySyncHash()
+    local Sync = self.Sync
+    if not Sync or not ZoneClearerDB or ZoneClearerDB.syncGroup ~= true then return "" end
+    local parts = {}
+    for name, peer in pairs(Sync.peers or {}) do
+        local active, completed = {}, {}
+        for q in pairs(peer.active or {}) do active[#active + 1] = tostring(q) end
+        for q in pairs(peer.completed or {}) do completed[#completed + 1] = tostring(q) end
+        table.sort(active)
+        table.sort(completed)
+        local progress = ""
+        if Sync.ProgressFingerprint then progress = Sync.ProgressFingerprint(peer.progress or {}) end
+        parts[#parts + 1] = tostring(name) .. "|" .. tostring(peer.zone or "") .. "|A:" .. table.concat(active, ",") .. "|C:" .. table.concat(completed, ",") .. "|P:" .. progress
+    end
+    table.sort(parts)
+    local skips = {}
+    for id in pairs(Sync.partySkips or {}) do skips[#skips + 1] = tostring(id) end
+    table.sort(skips)
+    local route = Sync.leaderRoute
+    local routeKeys = ""
+    if route and type(route.keys) == "table" then routeKeys = table.concat(route.keys, ",") end
+    local target = Sync.leaderTarget
+    local targetKey = ""
+    if target then targetKey = tostring(target.canon or "") .. ":" .. tostring(target.x or "") .. ":" .. tostring(target.y or "") end
+    return table.concat(parts, ";") .. "|K:" .. table.concat(skips, ",") .. "|R:" .. routeKeys .. "|T:" .. targetKey
+end
+
+local FORCE_REFRESH = {
+    QUEST_ACCEPTED = true,
+    QUEST_TURNED_IN = true,
+    QUEST_REMOVED = true,
+    ZONE_CHANGED_NEW_AREA = true,
+    PLAYER_ENTERING_WORLD = true,
+    PLAYER_DEAD = true,
+    PLAYER_ALIVE = true,
+    PLAYER_UNGHOST = true,
+    settings = true,
+    manual = true,
+    ["path-costs"] = true,
+    ["guard-flag"] = true,
+    ["dialog-closed"] = true,
+    GOSSIP_POI = true,
+    PLAYER_LEVEL_UP = true,
+}
+
+function ZC:ShouldSkipRefresh(reason)
+    if FORCE_REFRESH[reason] then return false end
+    if not self.lastScan then return false end
+    local questHash = self:QuestObjectiveHash()
+    local partyHash = self:PartySyncHash()
+    if self._lastQuestHash and questHash == self._lastQuestHash and partyHash == (self._lastPartyHash or "") then
+        return true
+    end
+    return false
+end
+
+function ZC:StartSlicedRefresh(opts)
+    self._refreshOpts = opts or {}
+    self._refreshCo = coroutine.create(function()
+        self:Refresh(self._refreshOpts)
+    end)
+end
+
+function ZC:PumpRefresh(budgetMs)
+    local co = self._refreshCo
+    if not co then return false end
+    budgetMs = budgetMs or self.FRAME_BUDGET_MS or 3.5
+    local clock = function()
+        if type(debugprofilestop) == "function" then
+            local ok, ms = pcall(debugprofilestop)
+            if ok and type(ms) == "number" then return ms end
+        end
+        return (os.clock() or 0) * 1000
+    end
+    local start = clock()
+    self._workDeadline = start + budgetMs
+    local perfStart = self.Debug and self.Debug.PerfNow and self.Debug:PerfNow()
+    local ok, err = coroutine.resume(co)
+    self._workDeadline = nil
+    if perfStart and self.Debug then self.Debug:NotePerf("refresh", perfStart) end
+    if not ok then
+        self._refreshCo = nil
+        if self.Log then pcall(self.Log, self, "Refresh error: " .. tostring(err)) end
+        return false
+    end
+    if coroutine.status(co) == "dead" then
+        self._refreshCo = nil
+        return false
+    end
+    return true
 end
 
 -- Debounced refresh scheduler
 local refreshPending = false
 local refreshAgain = false
 local refreshSeq = 0
+local pendingReason = "manual"
+local pendingOpts = nil
 local ScheduleRefresh
 
 local function RunScheduledRefresh()
@@ -945,26 +1087,48 @@ local function RunScheduledRefresh()
         return
     end
     refreshPending = false
-    refreshAgain = false
-    local ok, err = ZC:Catch(ZC.Refresh, ZC)
-    if not ok then pcall(ZC.Log, ZC, "Refresh error: " .. tostring(err)) end
+    local reason = pendingReason or "manual"
+    local opts = pendingOpts
+    pendingOpts = nil
+    if ZC._refreshCo then
+        refreshAgain = true
+        return
+    end
+    if ZC:ShouldSkipRefresh(reason) then
+        if ZC.Debug and ZC.Debug.NoteRefreshReason then ZC.Debug:NoteRefreshReason(reason, "skip") end
+        refreshAgain = false
+        return
+    end
+    if ZC.Debug and ZC.Debug.NoteRefreshReason then ZC.Debug:NoteRefreshReason(reason, "run") end
+    ZC:StartSlicedRefresh(opts)
+    ZC:PumpRefresh(ZC.FRAME_BUDGET_MS)
     -- v1.7.6: a request that arrived while this refresh was running gets its own pass,
     -- so a quest change can never be swallowed.
-    if refreshAgain and not refreshPending then
+    if refreshAgain and not refreshPending and not ZC._refreshCo then
         refreshAgain = false
-        ScheduleRefresh(0.1)
+        ScheduleRefresh(0.5, reason)
     end
 end
 
-ScheduleRefresh = function(delay)
-    if refreshPending then
+ScheduleRefresh = function(delay, reason, opts)
+    reason = reason or "manual"
+    if ZC.Debug and ZC.Debug.NoteRefreshReason then
+        -- Count the request now. The run or skip is recorded when the timer fires.
+    end
+    if refreshPending or ZC._refreshCo then
         refreshAgain = true
+        if reason and FORCE_REFRESH[reason] then pendingReason = reason end
+        if opts then pendingOpts = opts end
         return
     end
     refreshPending = true
     refreshSeq = refreshSeq + 1
+    pendingReason = reason
+    pendingOpts = opts
     local mySeq = refreshSeq
-    local d = delay or 0.35
+    local d = delay or 0.6
+    if d < 0.5 then d = 0.5 end
+    if d > 1.0 then d = 1.0 end
     C_Timer.After(d, function()
         if refreshPending and mySeq == refreshSeq then RunScheduledRefresh() end
     end)
@@ -982,7 +1146,7 @@ ZC.ScheduleRefresh = ScheduleRefresh
 function ZC:QuestStateChanged(reason)
     self.lockedTopID = nil
     self.fullRecalcReason = reason
-    ScheduleRefresh(0.2)
+    ScheduleRefresh(0.5, reason or "quest-state")
 end
 
 function ZC:CurrentQuestLogSet(preloadedLog)
@@ -1100,18 +1264,18 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
                 ZC.syncBroadcastDirty = true
             end
         end
-        ScheduleRefresh(1.0)
+        ScheduleRefresh(1.0, "PLAYER_ENTERING_WORLD")
     elseif event == "PLAYER_DEAD" or event == "PLAYER_ALIVE" or event == "PLAYER_UNGHOST" then
         if event == "PLAYER_DEAD" then ZC:RememberDeathPosition() end
         if event == "PLAYER_UNGHOST" or (event == "PLAYER_ALIVE" and not ZC:PlayerNeedsCorpse()) then
             ZC:ClearCorpse()
         end
-        ScheduleRefresh(0.1)
+        ScheduleRefresh(0.5, event)
     elseif event == "TAXIMAP_OPENED" then
         if ZC.Flights then pcall(ZC.Flights.ScanTaxiMap, ZC.Flights) end
-        ScheduleRefresh(0.2)
+        ScheduleRefresh(0.5, "TAXIMAP_OPENED")
     elseif event == "TAXIMAP_CLOSED" then
-        ScheduleRefresh(0.2)
+        ScheduleRefresh(0.5, "TAXIMAP_CLOSED")
     elseif event == "UI_INFO_MESSAGE" then
         -- Classic signature: arg1 = errorType, arg2 = message. Handle either being the text.
         local discovered = false
@@ -1129,7 +1293,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         end
         if discovered then
             if ZC.Flights then pcall(ZC.Flights.ScanTaxiMap, ZC.Flights) end
-            ScheduleRefresh(0.3)
+            ScheduleRefresh(0.5, "UI_INFO_MESSAGE")
         end
     elseif event == "CHAT_MSG_ADDON" then
         if ZC.Sync then
@@ -1140,15 +1304,13 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
                 action = nil
             end
             if action == "ping" then
-                -- Always answer a ping with our full state, even if that peer is new.
-                ZC.syncForceState = true
-                ScheduleRefresh(0.1)
-            elseif action == "refresh" then
-                -- Recalculate, but keep the current top unless that stop is gone
-                -- or another stop is clearly better. Peer progress packets are frequent.
-                ScheduleRefresh(0.15)
-            elseif action == "route" then
-                ScheduleRefresh(0.15)
+                -- Answer a ping with our current state. Do not rebuild the route
+                -- unless the synced party state actually changed.
+                ZC:BroadcastSyncIfNeeded(true)
+            elseif action == "refresh" or action == "route" then
+                -- Recalculate only when the peer state changed. Repeats are ignored
+                -- by OnMessage, and a burst is coalesced into one refresh.
+                ScheduleRefresh(0.6, "PARTY_SYNC")
             end
         end
     elseif event == "QUEST_ACCEPTED" then
@@ -1163,7 +1325,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         -- The quest log can fill in a moment after the accept. Refresh again so
         -- the new objective replaces the pickup instead of disappearing.
         if C_Timer and C_Timer.After then
-            C_Timer.After(0.7, function() ScheduleRefresh(0.05) end)
+            C_Timer.After(0.7, function() ScheduleRefresh(0.5, "QUEST_ACCEPTED") end)
         end
     elseif event == "QUEST_TURNED_IN" or event == "QUEST_REMOVED" then
         if ZC.QuestData and ZC.QuestData.ForgetQuestLogID then
@@ -1181,13 +1343,13 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ZC:QuestStateChanged(event)
         -- A follow-up quest can appear on the same person just after the turn-in.
         if event == "QUEST_TURNED_IN" and C_Timer and C_Timer.After then
-            C_Timer.After(0.7, function() ScheduleRefresh(0.05) end)
+            C_Timer.After(0.7, function() ScheduleRefresh(0.5, "QUEST_TURNED_IN") end)
         end
     elseif event == "PLAYER_LEVEL_UP" then
         if ZC.QuestData and ZC.QuestData.ClearTemporarySuppressions then
             ZC.QuestData:ClearTemporarySuppressions()
         end
-        ScheduleRefresh(0.2)
+        ScheduleRefresh(0.5, "PLAYER_LEVEL_UP")
     elseif event == "GOSSIP_SHOW" or event == "QUEST_GREETING" then
         local source = (event == "GOSSIP_SHOW") and "gossip" or "greeting"
         if ZC.QuestData and ZC.QuestData.VerifyNpcQuestOffers then
@@ -1200,12 +1362,12 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     elseif event == "GOSSIP_CLOSED" or event == "QUEST_FINISHED" then
         if ZC._refreshAfterDialog then
             ZC._refreshAfterDialog = nil
-            ScheduleRefresh(0.05)
+            ScheduleRefresh(0.5, "dialog-closed")
         end
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_MEMBERS_CHANGED" then
         ZC:Log(event)
         ZC:OnRosterUpdate()
-        ScheduleRefresh(0.3)
+        ScheduleRefresh(0.6, "PARTY_SYNC")
     elseif event == "GOSSIP_POI" or event == "DYNAMIC_GOSSIP_POI_UPDATED" then
         if ZC.GuardFlag then
             local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
@@ -1215,7 +1377,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             if ZC:QuestDialogOpen() then
                 ZC._refreshAfterDialog = true
             else
-                ScheduleRefresh(0.15)
+                ScheduleRefresh(0.5, "GOSSIP_POI")
             end
         end
     elseif event == "ZONE_CHANGED_NEW_AREA" then
@@ -1226,9 +1388,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             end
         end
         if ZoneClearerDB and not ZoneClearerDB.targetMapID then
-            ScheduleRefresh(0.5)
+            ScheduleRefresh(0.5, "ZONE_CHANGED_NEW_AREA")
         else
-            ScheduleRefresh(0.6)
+            ScheduleRefresh(0.6, "ZONE_CHANGED_NEW_AREA")
         end
     elseif event == "QUEST_LOG_UPDATE" then
         if ZC.Sync and ZC.Sync.MarkShareDirty then ZC.Sync.MarkShareDirty() end
@@ -1240,7 +1402,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         else
             -- Objective counts change often. Refresh the route, but do not
             -- restart the background scan of every other zone.
-            ScheduleRefresh(0.6)
+            ScheduleRefresh(0.6, "QUEST_LOG_UPDATE")
         end
     elseif event == "BAG_UPDATE_DELAYED" then
         if ZC.SecretsData and ZC.SecretsData.MarkBagsDirty then ZC.SecretsData:MarkBagsDirty() end
@@ -1249,7 +1411,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
         end
         -- Collecting items is not a quest pickup or turn-in.
-        ScheduleRefresh(0.6)
+        ScheduleRefresh(0.6, "BAG_UPDATE_DELAYED")
     elseif event == "BANKFRAME_OPENED" then
         if ZC.RecipesData and ZC.RecipesData.SetBankOpen then
             ZC.RecipesData:SetBankOpen(true)
@@ -1257,18 +1419,18 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
                 pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
             end
         end
-        ScheduleRefresh(0.2)
+        ScheduleRefresh(0.5, "BANKFRAME_OPENED")
     elseif event == "BANKFRAME_CLOSED" then
         -- Keep the last bank scan. Slot APIs are often already empty once the frame closes.
         if ZC.RecipesData and ZC.RecipesData.SetBankOpen then
             ZC.RecipesData:SetBankOpen(false)
         end
-        ScheduleRefresh(0.2)
+        ScheduleRefresh(0.5, "BANKFRAME_CLOSED")
     elseif event == "PLAYERBANKSLOTS_CHANGED" then
         if ZC.RecipesData and ZC.RecipesData.bankOpen and ZC.RecipesData.ScanBank and not ZC.inCombat then
             pcall(ZC.RecipesData.ScanBank, ZC.RecipesData)
         end
-        ScheduleRefresh(0.25)
+        ScheduleRefresh(0.5, "PLAYERBANKSLOTS_CHANGED")
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         if ZC.RecipesData and ZC.RecipesData.OnItemInfoReceived then
             pcall(ZC.RecipesData.OnItemInfoReceived, ZC.RecipesData, arg1)
@@ -1277,20 +1439,20 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if ZC.RecipesData and ZC.RecipesData.ScanTradeSkillWindow then
             pcall(ZC.RecipesData.ScanTradeSkillWindow, ZC.RecipesData)
         end
-        ScheduleRefresh(0.25)
+        ScheduleRefresh(0.5, event)
     elseif event == "PLAYER_REGEN_DISABLED" then
         ZC.inCombat = true
     elseif event == "PLAYER_REGEN_ENABLED" then
         if ZC._restoreNameplates then ZC:RestoreMarkerNameplates() end
         ZC.inCombat = false
-        ScheduleRefresh(0.1)
+        ScheduleRefresh(0.5, "PLAYER_REGEN_ENABLED")
     elseif event == "TRADE_SKILL_CLOSE" or event == "SKILL_LINES_CHANGED" or event == "LEARNED_SPELL_IN_TAB" or event == "LEARNED_SPELL_IN_SKILL_LINE" or event == "CHAT_MSG_SKILL" then
         if ZC.RecipesData and ZC.RecipesData.ScanKnownSpells then
             pcall(ZC.RecipesData.ScanKnownSpells, ZC.RecipesData)
         end
-        ScheduleRefresh(0.3)
+        ScheduleRefresh(0.5, event)
     else
-        ScheduleRefresh(0.35)
+        ScheduleRefresh(0.6, event or "event")
     end
     end
     if ZC.Debug and ZC.Debug.CaptureCall then
@@ -1547,10 +1709,41 @@ function ZC:SetSyncGroup(on)
         self.lastRouteSignature = nil
         self:Print("Sync Group |cFFFFAA33OFF|r.")
     end
+    if ZoneClearerDB then ZoneClearerDB.syncGroupDefaultOn1206 = true end
     self:Refresh()
 end
 
-local function SyncFingerprint(scan)
+local SyncFingerprint
+
+-- Send party state from the last scan. A ping must not rebuild the route.
+function ZC:BroadcastSyncIfNeeded(force)
+    local Sync = self.Sync
+    local scan = self.lastScan
+    if not Sync or not scan or not ZoneClearerDB or ZoneClearerDB.syncGroup ~= true then return end
+    if not Sync.InPartyNotRaid or not Sync.InPartyNotRaid() then return end
+    local active, completed = Sync.BuildMySets(scan)
+    Sync.myZone, Sync.myActive, Sync.myCompleted = scan.mapID, active, completed
+    Sync.myLevel = UnitLevel and UnitLevel("player") or 0
+    if Sync.BuildMyProgress then
+        local progress, titles = Sync.BuildMyProgress(scan.activeLog)
+        Sync.myProgress, Sync.myQuestTitles = progress, titles
+        Sync.myHasProgress = true
+    end
+    local fp = SyncFingerprint(scan)
+    local now = (GetTime and GetTime()) or 0
+    if not force and fp == self.lastSyncFingerprint and not self.syncBroadcastDirty then return end
+    if not force and self._lastSyncBroadcastAt and (now - self._lastSyncBroadcastAt) < 0.5 then
+        self.syncBroadcastDirty = true
+        return
+    end
+    self.syncForceState = false
+    self.syncBroadcastDirty = false
+    self.lastSyncFingerprint = fp
+    self._lastSyncBroadcastAt = now
+    Sync.BroadcastState(scan.mapID, active, completed, Sync.myLevel, force and true or false, Sync.myProgress)
+end
+
+SyncFingerprint = function(scan)
     if not scan then return "" end
     local a, c = {}, {}
     for q in pairs(scan.syncActive or {}) do a[#a + 1] = q end
@@ -1612,15 +1805,22 @@ function ZC:ApplyPartyAndBroadcast(scan, opts)
         Sync.myHasProgress = true
     end
     local fp = SyncFingerprint(scan)
+    local now = (GetTime and GetTime()) or 0
     if self.syncForceState then
         self.syncForceState = false
         self.syncBroadcastDirty = false
         self.lastSyncFingerprint = fp
+        self._lastSyncBroadcastAt = now
         Sync.BroadcastState(scan.mapID, active, completed, Sync.myLevel, true, Sync.myProgress)
     elseif fp ~= self.lastSyncFingerprint or self.syncBroadcastDirty then
-        self.lastSyncFingerprint = fp
-        self.syncBroadcastDirty = false
-        Sync.BroadcastState(scan.mapID, active, completed, Sync.myLevel, false, Sync.myProgress)
+        if self._lastSyncBroadcastAt and (now - self._lastSyncBroadcastAt) < 0.5 then
+            self.syncBroadcastDirty = true
+        else
+            self.lastSyncFingerprint = fp
+            self.syncBroadcastDirty = false
+            self._lastSyncBroadcastAt = now
+            Sync.BroadcastState(scan.mapID, active, completed, Sync.myLevel, false, Sync.myProgress)
+        end
     end
 end
 
@@ -1898,8 +2098,7 @@ function ZC:SyncTick()
         self.followUpPingAt = nil
         if ZoneClearerDB.syncGroup and Sync.InPartyNotRaid() then
             Sync.SendPing(true)
-            self.syncForceState = true
-            self:Refresh()
+            self:BroadcastSyncIfNeeded(true)
         end
     end
     -- Keep requesting a handshake until a peer has committed zone on E.
@@ -1909,8 +2108,7 @@ function ZC:SyncTick()
     if Sync.RecoverDesync then
         local recovered = Sync.RecoverDesync(now)
         if recovered then
-            self.syncForceState = true
-            self:Refresh()
+            self:BroadcastSyncIfNeeded(true)
         end
     end
     if ZoneClearerDB.syncGroup and Sync.InPartyNotRaid() and not committed then
@@ -1919,8 +2117,7 @@ function ZC:SyncTick()
             Sync.SendPing()
             local queued = Sync.HasQueuedHandshake and Sync.HasQueuedHandshake()
             if not queued then
-                self.syncBroadcastDirty = true
-                self:Refresh()
+                self:BroadcastSyncIfNeeded(true)
             end
         end
     end
@@ -1965,10 +2162,8 @@ syncTicker:SetScript("OnUpdate", function(_, elapsed)
 end)
 
 ---------------------------------------------------------------------------
--- v1.7.6: recompute the route about once a second while the player moves.
--- v1.7.10: the current top stop is held unless it is gone or another stop is clearly better.
--- Event-driven changes (quests, bags, sync, taxi, death) always refresh via ScheduleRefresh;
--- the 1 Hz polling pass skips full scans while the player is stationary or hidden.
+-- Walking updates the arrow. A full route rebuild waits for a real quest,
+-- objective, zone, or party-state change. Position alone never rescans.
 ---------------------------------------------------------------------------
 ZC.PERIODIC_RECALC = 1.0
 ZC.PERIODIC_MOVE_YARDS = 2.0
@@ -2038,7 +2233,7 @@ function ZC:RefreshMoving()
             local yards = self.Router:DistanceYards(mapID, px, py, flag.x, flag.y)
             if yards <= 10 then
                 self.GuardFlag:Clear()
-                if self.ScheduleRefresh then self.ScheduleRefresh(0.05) end
+                if self.ScheduleRefresh then self.ScheduleRefresh(0.5, "guard-flag") end
             end
         end
     end
@@ -2049,9 +2244,16 @@ local periodicFrame = CreateFrame("Frame")
 local periodicAccum = 0
 periodicFrame:SetScript("OnUpdate", function(_, elapsed)
     -- Time-slice pathfinding every frame so A* never hitches the Lua thread.
-    if ZC.Pathfinder and ZC.Pathfinder.Pump then
+    local frameStart = (debugprofilestop and debugprofilestop()) or ((os.clock() or 0) * 1000)
+    local budget = ZC.FRAME_BUDGET_MS or 3.5
+    if ZC._refreshCo then
+        ZC:PumpRefresh(budget)
+    end
+    local used = ((debugprofilestop and debugprofilestop()) or ((os.clock() or 0) * 1000)) - frameStart
+    local left = budget - used
+    if ZC.Pathfinder and ZC.Pathfinder.Pump and left > 0.4 then
         local pumpStart = ZC.Debug and ZC.Debug.PerfNow and ZC.Debug:PerfNow()
-        pcall(ZC.Pathfinder.Pump, ZC.Pathfinder, ZC.Pathfinder.FRAME_MS)
+        pcall(ZC.Pathfinder.Pump, ZC.Pathfinder, left)
         if pumpStart then ZC.Debug:NotePerf("pathfinder", pumpStart) end
         if ZC.Pathfinder.costsJustFinished then
             ZC.Pathfinder.costsJustFinished = nil
@@ -2080,16 +2282,13 @@ periodicFrame:SetScript("OnUpdate", function(_, elapsed)
     end
     if ZC._pendingCostReplan and ZC.lastScan then
         ZC._pendingCostReplan = nil
-        local ok, err = ZC:Catch(ZC.Refresh, ZC, { reuseScan = true })
-        if not ok then pcall(ZC.Log, ZC, "Cost replan error: " .. tostring(err)) end
+        -- New walking costs can change the route, but this is not a position tick.
+        -- Reuse the last scan and spread the solve across frames.
+        ScheduleRefresh(0.5, "path-costs", { reuseScan = true })
         return
     end
     if ZC:ShouldRunPeriodicRefresh() then
         ZC:RefreshMoving()
-        if ZC:ShouldReplanRoute() then
-            local ok, err = ZC:Catch(ZC.Refresh, ZC, { reuseScan = ZC.lastScan ~= nil })
-            if not ok then pcall(ZC.Log, ZC, "Periodic refresh error: " .. tostring(err)) end
-        end
     end
 end)
 
@@ -2137,7 +2336,7 @@ function ZC:CheckNearbySecrets()
     end
     if pinged > 0 then
         if self.Arrow and self.Arrow.ShowNearby then self.Arrow:ShowNearby(self.nearbySecretID) end
-        ScheduleRefresh(0.1)
+        ScheduleRefresh(0.5, "manual")
     end
     return pinged
 end

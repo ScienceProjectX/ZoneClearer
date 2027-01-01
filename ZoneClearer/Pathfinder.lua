@@ -42,8 +42,8 @@ Pathfinder.CLEAR_YARDS = 16
 Pathfinder.SLOPE_FREE = 0.22
 Pathfinder.SLOPE_STEEP = 0.85
 Pathfinder.COARSE = 4
-Pathfinder.FRAME_MS = 1.5
-Pathfinder.FRAME_NODES = 220
+Pathfinder.FRAME_MS = 2.4
+Pathfinder.FRAME_NODES = 80
 Pathfinder.REPATH_COOLDOWN = 1.5
 Pathfinder.DECODE_CLUSTER_CAP = 320
 
@@ -820,6 +820,11 @@ local function StepSearch(job, nodeBudget, deadlineMs)
             if job.expand > job.maxExpand then
                 job.status = "fail"
                 return "fail"
+            end
+            -- One expansion can decode ground. Stop this step if the frame
+            -- budget is already gone, and finish the search on a later frame.
+            if useClock and ClockMs() >= deadlineMs then
+                return "running"
             end
             local cx, cy = KeyX(curKey), KeyY(curKey)
             local clayer = KeyLayer(curKey)
@@ -2310,6 +2315,7 @@ function Pathfinder:_PumpSlice(budgetMs)
 
     while ClockMs() < deadline() do
         if not self.job then
+            if ClockMs() >= deadline() then break end
             self.job = startNext()
             if not self.job then break end
             if self.job.status == "fail" then

@@ -112,11 +112,11 @@ ZC.Pathfinder.pendingActive = nil
 local stop = { id = "thatog", x = 55.7, y = 72.1, routeX = 55.7, routeY = 72.1 }
 ZC.Pathfinder:RequestActivePath(1454, 52.7, 81.1, stop)
 local frames = 0
-while ZC.Pathfinder:HasWork() and frames < 4000 do
+while ZC.Pathfinder:HasWork() and frames < 30000 do
     ZC.Pathfinder:Pump(1.8)
     frames = frames + 1
 end
-ok(frames > 0 and frames < 4000, "live Pump finishes the Orgrimmar search")
+ok(frames > 0 and frames < 30000, "live Pump finishes the Orgrimmar search")
 local live = ZC.Pathfinder.active and ZC.Pathfinder.active.path
 assertRoadPath(live, "live")
 

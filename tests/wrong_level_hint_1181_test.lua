@@ -1,4 +1,4 @@
--- v1.20.5 wrong-level hint only when it can help.
+-- v1.20.6 wrong-level hint only when it can help.
 -- Run from the repo root: lua5.1 tests/wrong_level_hint_1181_test.lua
 
 local failed, passed = 0, 0
@@ -63,10 +63,10 @@ linger(city, 8)
 eq(Arrow.wrongLevelText:IsShown(), true, "a multi-level city stop shows the hint")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc")):read("*a")
-ok(toc:find("## Version: 1.20.5", 1, true), "TOC version is 1.20.5")
+ok(toc:find("## Version: 1.20.6", 1, true), "TOC version is 1.20.6")
 local changelog = assert(io.open("CHANGELOG.md")):read("*a")
-ok(changelog:find("## v1.20.5", 1, true), "CHANGELOG has a 1.20.5 section")
-ok(not changelog:match("## v1%.18%.1.-\n## v"):find("`", 1, true), "1.20.5 notes have no backticks")
+ok(changelog:find("## v1.20.6", 1, true), "CHANGELOG has a 1.20.6 section")
+ok(not changelog:match("## v1%.18%.1.-\n## v"):find("`", 1, true), "1.20.6 notes have no backticks")
 
 print(string.format("wrong_level_hint_1181_test: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

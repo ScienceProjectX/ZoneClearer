@@ -1461,8 +1461,21 @@ function Sync.OnMessage(prefix, msg, channel, sender)
     if kind == "S" then
         local peer = Sync.peers[from]
         if not peer then return nil end
-        peer.skills = Sync.ParseSkills(parts[4])
+        local skills = Sync.ParseSkills(parts[4])
+        local same = true
+        local prev = peer.skills or {}
+        for id, rank in pairs(skills or {}) do
+            if prev[id] ~= rank then same = false; break end
+        end
+        if same then
+            for id, rank in pairs(prev) do
+                if not skills or skills[id] ~= rank then same = false; break end
+            end
+        end
+        peer.skills = skills
         peer.lastSeen = Now()
+        if same and peer.skillsSeen then return nil end
+        peer.skillsSeen = true
         return "refresh"
     end
     if kind == "T" then
@@ -1477,6 +1490,10 @@ function Sync.OnMessage(prefix, msg, channel, sender)
             at = Now(),
         }
         Log("RX leader target " .. tostring(parts[5]) .. " from " .. from)
+        local prev = Sync._lastLeaderTarget
+        local same = prev and prev.from == from and prev.canon == parts[5] and prev.x == Sync.leaderTarget.x and prev.y == Sync.leaderTarget.y
+        Sync._lastLeaderTarget = { from = from, canon = parts[5], x = Sync.leaderTarget.x, y = Sync.leaderTarget.y }
+        if same then return nil end
         return "route"
     end
     if kind == "K" then
@@ -1487,23 +1504,40 @@ function Sync.OnMessage(prefix, msg, channel, sender)
             Sync.pendingSkips = pending
             Sync.partySkips = {}
         end
+        local changed = false
         for id in string.gmatch(ids, "([^,]+)") do
             pending.ids[id] = true
+            if not Sync.partySkips[id] then changed = true end
             Sync.partySkips[id] = true
         end
+        if not changed then return nil end
         return "refresh"
     end
     if kind == "R" then
         local zone, seq, ids = tonumber(parts[3]), parts[4], parts[5] or ""
         local pr = Sync.pendingRoute
         if not pr or pr.from ~= from or pr.seq ~= seq then
-            pr = { from = from, zone = zone, seq = seq, keys = {} }
+            pr = { from = from, zone = zone, seq = seq, keys = {}, chunks = {} }
             Sync.pendingRoute = pr
         end
+        pr.chunks = pr.chunks or {}
+        -- A repeated chunk of the same route must not append the stops again.
+        if pr.chunks[ids] then
+            return nil
+        end
+        pr.chunks[ids] = true
         for id in string.gmatch(ids, "([^,]+)") do pr.keys[#pr.keys + 1] = id end
         pr.zone = zone
         -- Apply immediately; chunks append in order.
+        local prev = Sync.leaderRoute
+        local same = prev and prev.from == from and prev.seq == seq and prev.zone == zone and #(prev.keys or {}) == #pr.keys
+        if same then
+            for i = 1, #pr.keys do
+                if prev.keys[i] ~= pr.keys[i] then same = false; break end
+            end
+        end
         Sync.leaderRoute = { from = from, zone = zone, seq = seq, keys = pr.keys, at = Now() }
+        if same then return nil end
         return "route"
     end
     local peer = Sync.peers[from]
@@ -1519,24 +1553,32 @@ function Sync.OnMessage(prefix, msg, channel, sender)
         -- hidden until E, which waited behind every Q packet.
         peer.completed = peer.completed or {}
         peer.active = peer.active or {}
+        local changed = false
         for qid in pairs(peer.pendingCompleted) do
+            if not peer.completed[qid] then changed = true end
             peer.completed[qid] = true
             peer.active[qid] = nil
         end
         peer.lastSeen = Now()
+        if not changed then return nil end
         return "refresh"
     end
     if kind == "Q" and (parts[3] == peer.pendingSeq or parts[3] == peer.lastSeq) then
-        peer.pendingProgress = peer.pendingProgress or {}
-        local qid = Sync.ParseQuestProgress(parts, peer.pendingProgress)
+        local parsed = {}
+        local qid = Sync.ParseQuestProgress(parts, parsed)
         peer.pendingHasProgress = true
         -- Show loot counts as soon as they arrive. The panel used to keep the
         -- previous fraction until the handshake end packet.
         if qid then
+            local before = Sync.ProgressFingerprint and Sync.ProgressFingerprint({ [qid] = (peer.progress and peer.progress[qid]) or {} }) or ""
+            local after = Sync.ProgressFingerprint and Sync.ProgressFingerprint({ [qid] = parsed[qid] or {} }) or ""
+            peer.pendingProgress = peer.pendingProgress or {}
+            peer.pendingProgress[qid] = parsed[qid]
             peer.progress = peer.progress or {}
-            peer.progress[qid] = peer.pendingProgress[qid]
+            peer.progress[qid] = parsed[qid]
             peer.hasProgress = true
             peer.lastSeen = Now()
+            if before == after and before ~= "" then return nil end
         end
         return "refresh"
     end
@@ -1553,11 +1595,25 @@ function Sync.OnMessage(prefix, msg, channel, sender)
             peer.progress = peer.progress or {}
             peer.hasProgress = peer.hasProgress and true or false
         end
+        local prevZone, prevActive, prevCompleted, prevProgress = peer._seenZone, peer._seenActive, peer._seenCompleted, peer._seenProgress
+        local newSeq = peer.lastSeq ~= parts[3]
         peer.lastSeq = parts[3]
         peer.lastSeen = Now()
         peer.pendingActive, peer.pendingCompleted, peer.pendingProgress, peer.pendingHasProgress, peer.pendingSeq = nil, nil, nil, nil, nil
         Log("RX state from " .. from .. " zone " .. tostring(peer.zone))
         Sync.NoticeLinkedPeer(from)
+        local activeFp = Sync.ProgressFingerprint and "" or ""
+        local function setFp(set)
+            local keys = {}
+            for q in pairs(set or {}) do keys[#keys + 1] = tostring(q) end
+            table.sort(keys)
+            return table.concat(keys, ",")
+        end
+        local nowActive, nowCompleted = setFp(peer.active), setFp(peer.completed)
+        local nowProgress = Sync.ProgressFingerprint and Sync.ProgressFingerprint(peer.progress or {}) or ""
+        local same = prevZone == peer.zone and prevActive == nowActive and prevCompleted == nowCompleted and prevProgress == nowProgress
+        peer._seenZone, peer._seenActive, peer._seenCompleted, peer._seenProgress = peer.zone, nowActive, nowCompleted, nowProgress
+        if same and not newSeq then return nil end
         return "refresh"
     end
     return nil

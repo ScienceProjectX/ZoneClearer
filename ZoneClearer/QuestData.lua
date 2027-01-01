@@ -1765,7 +1765,7 @@ function QuestData:EnsureDungeonIndex(dungeon)
         index.ready = true
         index.building = false
         index.ids = nil
-        if ZC.ScheduleRefresh then ZC.ScheduleRefresh(0.05) end
+        if ZC.ScheduleRefresh then ZC.ScheduleRefresh(0.5, "dungeon-index") end
     end
 
     local function step()
@@ -3318,6 +3318,7 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
             local qLevel = _G.QuestDB.Get(qid, "questLevel") or 0
             local hasLocalWork = false
 
+            if ZC and ZC.BudgetYield then ZC:BudgetYield() end
             if qInfo.isComplete then
                 local fx, fy, fName = self:GetFinisherInMap(qid, targetMapID, refX, refY)
                 if fx and fy then
@@ -3420,6 +3421,7 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
         for i = 1, #candidateIDs do
             local qid = candidateIDs[i]
             if not seenQuest[qid] and not self:IsLibraryQuest(qid) then
+                if ZC and ZC.BudgetYield then ZC:BudgetYield() end
                 seenQuest[qid] = true
                 local qName = _G.QuestDB.Get(qid, "name") or ("Quest #" .. qid)
                 local qLevel = _G.QuestDB.Get(qid, "questLevel") or 0
