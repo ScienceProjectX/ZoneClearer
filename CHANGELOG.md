@@ -2,6 +2,10 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.18.1
+- The arrow card no longer says to check above or below you just because you are standing in the open near a stop. That line now appears when you are indoors, when the stop is in a place with more than one level, or after you have waited in the area for a while without the objective changing.
+- The automatic target markers were removed. WoW Forever blocks addons from placing marks, and that caused a warning popup. If you had turned on friendly nameplates for those marks, ZoneClearer puts your previous nameplate settings back.
+
 ## v1.18.0
 - When party sync is linked, the tracker and quest list can show each synced member's objective counts next to yours, such as 4/8 and a party member at 6/8. This is on unless you turn off Show party objective progress.
 - Hunters get a reminder, on by default, when ammo is below 400 or the pet is short of food, before the route leaves a town that has a suitable vendor. The reminder adds an optional stop at the nearest vendor. You can turn the reminder off or change the ammo amount.

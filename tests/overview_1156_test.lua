@@ -221,7 +221,7 @@ ok(src:find("ZoneClearerOverviewScroll", 1, true) ~= nil, "overview scroll frame
 ok(src:find("Not scanned yet", 1, true) ~= nil, "overview source includes the unscanned label")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.18.0", 1, true), "TOC version is 1.18.0")
+ok(toc:find("## Version: 1.18.1", 1, true), "TOC version is 1.18.1")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.6", 1, true), "CHANGELOG has a 1.15.6 section")
 ok(changelog:find("scrolling table", 1, true) ~= nil, "changelog describes the overview table")

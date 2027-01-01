@@ -47,9 +47,6 @@ local DEFAULTS = {
     celebrateZone = true,
     tourDone = false,
     seenTips = {},
-    markNextTarget = true,
-    markInGroup = true,
-    showFriendlyNameplates = false,
     showZoneRep = false,
     showPeerProgress = true,
     hunterSupplies = true,
@@ -102,13 +99,40 @@ function ZC:MigrateSavedVariables()
     if db.celebrateZone == nil then db.celebrateZone = true end
     if type(db.seenTips) ~= "table" then db.seenTips = {} end
     if type(db.zonePaceByMap) ~= "table" then db.zonePaceByMap = {} end
-    if db.markNextTarget == nil then db.markNextTarget = true end
-    if db.markInGroup == nil then db.markInGroup = true end
-    if db.showFriendlyNameplates == nil then db.showFriendlyNameplates = false end
     if db.showZoneRep == nil then db.showZoneRep = false end
+    self:RestoreMarkerNameplates()
     if db.showPeerProgress == nil then db.showPeerProgress = true end
     if db.hunterSupplies == nil then db.hunterSupplies = true end
     if db.ammoThreshold == nil then db.ammoThreshold = 400 end
+end
+
+-- The old marker option could turn friendly nameplates on. Put those settings
+-- back, then drop the saved marker keys.
+function ZC:RestoreMarkerNameplates()
+    local db = ZoneClearerDB
+    if not db then return end
+    if type(InCombatLockdown) == "function" then
+        local ok, locked = pcall(InCombatLockdown)
+        if ok and locked then
+            self._restoreNameplates = true
+            return
+        end
+    end
+    local prev = db.markerNameplatePrev
+    if type(prev) == "table" then
+        for name, value in pairs(prev) do
+            if C_CVar and type(C_CVar.SetCVar) == "function" then
+                pcall(C_CVar.SetCVar, name, tostring(value))
+            elseif type(SetCVar) == "function" then
+                pcall(SetCVar, name, tostring(value))
+            end
+        end
+    end
+    db.markerNameplatePrev = nil
+    db.markNextTarget = nil
+    db.markInGroup = nil
+    db.showFriendlyNameplates = nil
+    self._restoreNameplates = nil
 end
 
 local CATEGORY_ORDER = { "quests", "secrets", "recipes", "pets", "trainers" }
@@ -707,9 +731,6 @@ function ZC:Refresh()
     self.lastRoute = route
     self.lastDeferred = deferred
     self.lastArrowTarget = arrowTarget
-    if self.Markers and self.Markers.RequestScan then
-        pcall(self.Markers.RequestScan, self.Markers)
-    end
     if self.ZoneRep and self.ZoneRep.RequestUpdate then
         pcall(self.ZoneRep.RequestUpdate, self.ZoneRep)
     end
@@ -894,7 +915,6 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if ZC.UI.RegisterOptionsPanel then pcall(ZC.UI.RegisterOptionsPanel, ZC.UI) end
         if ZC.Polish and ZC.Polish.ApplyChrome then pcall(ZC.Polish.ApplyChrome, ZC.Polish) end
         if ZC.Polish and ZC.Polish.ShowTour then pcall(ZC.Polish.ShowTour, ZC.Polish, false) end
-        if ZC.Markers and ZC.Markers.Init then pcall(ZC.Markers.Init, ZC.Markers) end
         if ZC.ZoneRep and ZC.ZoneRep.Init then pcall(ZC.ZoneRep.Init, ZC.ZoneRep) end
         if not ZoneClearerDB.showTracker and ZC.UI.tracker then
             ZC.UI.tracker:Hide()
@@ -1056,6 +1076,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     elseif event == "PLAYER_REGEN_DISABLED" then
         ZC.inCombat = true
     elseif event == "PLAYER_REGEN_ENABLED" then
+        if ZC._restoreNameplates then ZC:RestoreMarkerNameplates() end
         ZC.inCombat = false
         ScheduleRefresh(0.1)
     elseif event == "TRADE_SKILL_CLOSE" or event == "SKILL_LINES_CHANGED" or event == "LEARNED_SPELL_IN_TAB" or event == "LEARNED_SPELL_IN_SKILL_LINE" or event == "CHAT_MSG_SKILL" then
