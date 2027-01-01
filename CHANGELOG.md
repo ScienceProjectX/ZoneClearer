@@ -2,6 +2,10 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.17.0
+- A new Show zone reputation option is off unless you turn it on. When it is on, the main window lists the factions you can gain reputation with in the current zone. Each row shows the faction name, your standing, and a bar toward the next standing. The list also notes how much reputation the remaining zone quests can still give.
+- The diagnostics report now says whether zone reputation is on, which factions it found, and how much reputation is still available there.
+
 ## v1.16.1
 - If Stellar Cartography Beacon is installed, /zc bug now mentions /zc bug send, and that command shares the diagnostics report through the beacon. The shared report leaves out your character name and realm. Without the beacon, ZoneClearer behaves as before.
 - Errors that ZoneClearer already catches can also be passed to the beacon once each. Nothing extra happens when the beacon is not installed.

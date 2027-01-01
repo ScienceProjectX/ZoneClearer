@@ -199,7 +199,7 @@ ok(core:find("LEARNED_SPELL_IN_SKILL_LINE", 1, true), "Core registers the Foreve
 ok(core:find("TRADE_SKILL_LIST_UPDATE", 1, true), "Core refreshes when the trade skill list updates")
 ok(core:find("Loaded v", 1, true) and core:find("GetAddonVersion", 1, true), "Loaded message still reads the addon version")
 local toc = read("ZoneClearer/ZoneClearer.toc")
-ok(toc:find("## Version: 1.16.1", 1, true), "TOC version is 1.16.1")
+ok(toc:find("## Version: 1.17.0", 1, true), "TOC version is 1.17.0")
 
 print(string.format("forever_api_opt_test: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

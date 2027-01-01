@@ -249,7 +249,7 @@ function UI.ProgressStackHeight(visibleBars)
 end
 
 function UI.TopToStops(visibleBars)
-    return UI_LAYOUT.TOP_TO_STOPS - UI_LAYOUT.FULL_BAR_STACK + UI.ProgressStackHeight(visibleBars)
+    return UI_LAYOUT.TOP_TO_STOPS - UI_LAYOUT.FULL_BAR_STACK + UI.ProgressStackHeight(visibleBars) + UI.ZoneRepStackHeight()
 end
 
 function UI.IsTrackerCollapsed()
@@ -260,7 +260,7 @@ end
 function UI.CollapsedTrackerHeight(visibleBars)
     local n = visibleBars
     if n == nil then n = UI.VisibleCategoryBarCount() end
-    return UI_LAYOUT.COLLAPSED_HEADER + UI.ProgressStackHeight(n) + UI_LAYOUT.COLLAPSED_PAD
+    return UI_LAYOUT.COLLAPSED_HEADER + UI.ProgressStackHeight(n) + UI.ZoneRepStackHeight() + UI_LAYOUT.COLLAPSED_PAD
 end
 
 -- Collapsed bars hang from the title row. Expanded bars hang from the header buttons.
@@ -320,7 +320,128 @@ function UI:LayoutCategoryBars()
     end
     self.visibleCategoryBars = visible
     self.progressStackAnchor = last
+    if self.LayoutZoneRep then
+        local repLast = self:LayoutZoneRep(last or topAnchor)
+        if repLast then
+            last = repLast
+            self.progressStackAnchor = last
+        end
+    end
     return last, visible
+end
+
+function UI.ZoneRepStackHeight()
+    if not ZoneClearerDB or ZoneClearerDB.showZoneRep ~= true then return 0 end
+    local n = UI.zoneRepVisible or 0
+    if n <= 0 then return 0 end
+    return 14 + n * (UI_LAYOUT.BAR_HEIGHT + UI_LAYOUT.BAR_GAP)
+end
+
+function UI:EnsureZoneRepBars()
+    if self.zoneRepBars then return end
+    if not self.tracker then return end
+    self.zoneRepHeader = self.tracker:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    self.zoneRepHeader:SetJustifyH("LEFT")
+    self.zoneRepHeader:SetText("|cFFFFD100Zone reputation|r")
+    self.zoneRepHeader:Hide()
+    self.zoneRepBars = {}
+    local width = UI_LAYOUT.WIDTH - 2 * UI_LAYOUT.MARGIN
+    for i = 1, 8 do
+        local bar = CreateClassicStatusBar(self.tracker, width, 16, 0.55, 0.55, 0.55)
+        bar.holder:Hide()
+        self.zoneRepBars[i] = bar
+    end
+end
+
+function UI:LayoutZoneRep(prev)
+    self:EnsureZoneRepBars()
+    local header = self.zoneRepHeader
+    local bars = self.zoneRepBars
+    if not header or not bars then return nil end
+    local on = ZoneClearerDB and ZoneClearerDB.showZoneRep == true
+    local rows = self.zoneRepRows or {}
+    if not on or #rows == 0 then
+        header:Hide()
+        for i = 1, #bars do
+            if bars[i] and bars[i].holder then bars[i].holder:Hide() end
+        end
+        UI.zoneRepVisible = 0
+        return nil
+    end
+    header:ClearAllPoints()
+    header:SetPoint("TOPLEFT", prev, "BOTTOMLEFT", 0, -4)
+    if self.tracker then
+        header:SetPoint("RIGHT", self.tracker, "RIGHT", -UI_LAYOUT.MARGIN, 0)
+    end
+    header:Show()
+    local last = header
+    local shown = 0
+    for i = 1, #bars do
+        local bar = bars[i]
+        local row = rows[i]
+        if bar and bar.holder then
+            bar.holder:ClearAllPoints()
+            if row then
+                bar.holder:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 0, -UI_LAYOUT.BAR_GAP)
+                if self.tracker then
+                    bar.holder:SetPoint("RIGHT", self.tracker, "RIGHT", -UI_LAYOUT.MARGIN, 0)
+                end
+                bar.holder:Show()
+                last = bar.holder
+                shown = shown + 1
+            else
+                bar.holder:Hide()
+            end
+        end
+    end
+    UI.zoneRepVisible = shown
+    return last
+end
+
+function UI:UpdateZoneRep()
+    self:EnsureZoneRepBars()
+    local rows = {}
+    if ZoneClearerDB and ZoneClearerDB.showZoneRep == true and ZC.ZoneRep and ZC.ZoneRep.BuildRows then
+        local mapID = (ZC.lastScan and ZC.lastScan.mapID) or (ZoneClearerDB and ZoneClearerDB.targetMapID)
+        rows = ZC.ZoneRep:BuildRows(mapID) or {}
+    end
+    self.zoneRepRows = rows
+    local bars = self.zoneRepBars or {}
+    for i = 1, #bars do
+        local bar = bars[i]
+        local row = rows[i]
+        if bar and row then
+            local span = (row.barMax or 1) - (row.barMin or 0)
+            if span < 1 then span = 1 end
+            local cur = (row.barValue or 0) - (row.barMin or 0)
+            if cur < 0 then cur = 0 end
+            if cur > span then cur = span end
+            if bar.SetMinMaxValues then bar:SetMinMaxValues(0, span) end
+            if bar.SetValue then bar:SetValue(cur) end
+            if bar.SetStatusBarColor then bar:SetStatusBarColor(row.r or 0.6, row.g or 0.6, row.b or 0.6, 0.92) end
+            local label = row.name or "Faction"
+            local standing = row.standing or "Not yet met"
+            local counts
+            if row.met then
+                counts = string.format("%d/%d", math.floor((row.barValue or 0) - (row.barMin or 0) + 0.5), math.floor(span + 0.5))
+            else
+                counts = "Not yet met"
+            end
+            local extra = ""
+            if (row.available or 0) > 0 then
+                extra = string.format("  +%d", row.available)
+            end
+            local hex = string.format("%02x%02x%02x",
+                math.floor((row.r or 0.7) * 255 + 0.5),
+                math.floor((row.g or 0.7) * 255 + 0.5),
+                math.floor((row.b or 0.7) * 255 + 0.5))
+            if bar.text and bar.text.SetText then
+                bar.text:SetText(string.format("%s  |cff%s%s|r  %s%s", label, hex, standing, counts, extra))
+            end
+        end
+    end
+    if self.LayoutCategoryBars then self:LayoutCategoryBars() end
+    if self.AnchorDivider then self:AnchorDivider() end
 end
 
 -- Size the collapsed tracker from the title row and the visible bar stack so the
@@ -1871,7 +1992,7 @@ function UI:CreateFiltersPanel()
     if not self.tracker then return nil end
 
     local f = CreateFrame("Frame", "ZoneClearerFiltersFrame", UIParent, "BackdropTemplate")
-    f:SetSize(FILTER_WIDTH, 980)
+    f:SetSize(FILTER_WIDTH, 1004)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
@@ -2067,6 +2188,15 @@ function UI:CreateFiltersPanel()
         end
     end)
     self.fMarkPlates:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
+    y = y - 22
+    self.fZoneRep = CreateCompactCheck(f, "Show zone reputation", "Show reputation for factions you can gain with in the current zone. Off by default.", function(v)
+        if ZC.ZoneRep and ZC.ZoneRep.SetEnabled then
+            ZC.ZoneRep:SetEnabled(v)
+        else
+            ZoneClearerDB.showZoneRep = v and true or false
+        end
+    end)
+    self.fZoneRep:SetPoint("TOPLEFT", f, "TOPLEFT", 12, y)
 
     f:SetScript("OnHide", function()
         if UI.filtersBtn then UI.filtersBtn:SetText("Filters") end
@@ -2146,6 +2276,7 @@ function UI:SyncFiltersPanel()
     set(self.fMarkNext, ZoneClearerDB.markNextTarget ~= false)
     set(self.fMarkGroup, ZoneClearerDB.markInGroup ~= false)
     set(self.fMarkPlates, ZoneClearerDB.showFriendlyNameplates == true)
+    set(self.fZoneRep, ZoneClearerDB.showZoneRep == true)
     local markOn = ZoneClearerDB.markNextTarget ~= false
     if self.fMarkGroup then
         if markOn then if self.fMarkGroup.Enable then self.fMarkGroup:Enable() end else if self.fMarkGroup.Disable then self.fMarkGroup:Disable() end end
@@ -2938,6 +3069,12 @@ function UI:BuildDiagnosticsText(opts)
             add("Trail fallback: " .. tostring(ZC.Pathfinder.lastFallbackReason))
         end
     end
+    if ZC.ZoneRep and ZC.ZoneRep.DiagLines then
+        local okR, linesR = pcall(ZC.ZoneRep.DiagLines, ZC.ZoneRep)
+        if okR and type(linesR) == "table" then
+            for i = 1, #linesR do add(linesR[i]) end
+        end
+    end
     add("Credits: Shortest Path Forever (cjber) nav/road data; QuestieDB quest data; CMaNGOS classic-db respawn estimates")
     if not opts.anonymous and ZC.BugReport and ZC.BugReport.HintLine then
         local hint = ZC.BugReport:HintLine()
@@ -3578,6 +3715,7 @@ function UI:RegisterOptionsPanel()
         { key = "markNextTarget", label = "Mark my next target", tip = "Put a star on the next person, or a cross on the nearest creature that still counts. Marks appear once the NPC's nameplate is visible.", def = true },
         { key = "markInGroup", label = "Also mark while in a group (leader only)", tip = "In a party, only the leader marks. In a raid, the leader or an assist can mark. Marks appear once the NPC's nameplate is visible.", def = true },
         { key = "showFriendlyNameplates", label = "Show friendly nameplates so vendors can be marked", tip = "Turn on friendly nameplates so a vendor or quest giver can receive a star. Off unless you choose it. Marks appear once the NPC's nameplate is visible.", def = false },
+        { key = "showZoneRep", label = "Show zone reputation", tip = "Show reputation for factions you can gain with in the current zone. Off by default.", def = false },
         { key = "minimapHide", label = "Hide Minimap Button", tip = "Hide the minimap button.", def = false },
     }
     local advancedFrom = 8
@@ -3608,6 +3746,12 @@ function UI:RegisterOptionsPanel()
             local on = selfBtn:GetChecked() and true or false
             if spec.key == "syncGroup" and ZC.SetSyncGroup then
                 ZC:SetSyncGroup(on)
+            elseif spec.key == "showZoneRep" then
+                if ZC.ZoneRep and ZC.ZoneRep.SetEnabled then
+                    ZC.ZoneRep:SetEnabled(on)
+                else
+                    ZoneClearerDB.showZoneRep = on
+                end
             elseif spec.key == "markNextTarget" or spec.key == "markInGroup" or spec.key == "showFriendlyNameplates" then
                 if ZC.Markers and ZC.Markers.SetOption then
                     ZC.Markers:SetOption(spec.key, on)
