@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.18.2
+- Accepted quests stay on the route even when their quest log header is collapsed. Explore steps, item collection, and delivery hand-ins in the same zone show up again, including just after you accept a quest or turn one in.
+- The route finishes nearby work before it sends you to a distant flight. A shorter full loop no longer starts with a far stop while something useful is still close by.
+- Map pins now show one readable icon for each stop type, a route number, and a count when several stops share a town spot. Hovering a pin lists the stop names. The same pins are used on the minimap.
+
 ## v1.18.1
 - The arrow card no longer says to check above or below you just because you are standing in the open near a stop. That line now appears when you are indoors, when the stop is in a place with more than one level, or after you have waited in the area for a while without the objective changing.
 - The automatic target markers were removed. WoW Forever blocks addons from placing marks, and that caused a warning popup. If you had turned on friendly nameplates for those marks, ZoneClearer puts your previous nameplate settings back.

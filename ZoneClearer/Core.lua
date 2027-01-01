@@ -991,6 +991,11 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if ZC.Sync and ZC.Sync.MarkShareDirty then ZC.Sync.MarkShareDirty() end
         if ZC.Sync and ZC.Sync.OnQuestAccepted then pcall(ZC.Sync.OnQuestAccepted, arg1, arg2) end
         ZC:QuestStateChanged(event)
+        -- The quest log can fill in a moment after the accept. Refresh again so
+        -- the new objective replaces the pickup instead of disappearing.
+        if C_Timer and C_Timer.After then
+            C_Timer.After(0.7, function() ScheduleRefresh(0.05) end)
+        end
     elseif event == "QUEST_TURNED_IN" or event == "QUEST_REMOVED" then
         if ZC.SecretsData and ZC.SecretsData.MarkBagsDirty then ZC.SecretsData:MarkBagsDirty() end
         if ZC.Arrow and ZC.Arrow.MarkBagTimersDirty then ZC.Arrow:MarkBagTimersDirty() end
@@ -1002,6 +1007,10 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             ZC.QuestData:ClearTemporarySuppressions()
         end
         ZC:QuestStateChanged(event)
+        -- A follow-up quest can appear on the same person just after the turn-in.
+        if event == "QUEST_TURNED_IN" and C_Timer and C_Timer.After then
+            C_Timer.After(0.7, function() ScheduleRefresh(0.05) end)
+        end
     elseif event == "PLAYER_LEVEL_UP" then
         if ZC.QuestData and ZC.QuestData.ClearTemporarySuppressions then
             ZC.QuestData:ClearTemporarySuppressions()
