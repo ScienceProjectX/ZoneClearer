@@ -37,8 +37,8 @@ ok(readme:find("https://github.com/Questie/QuestieDB", 1, true), "README links Q
 ok(readme:find("https://github.com/cmangos/classic-db", 1, true), "README links CMaNGOS classic-db")
 
 local toc = read("ZoneClearer/ZoneClearer.toc")
-ok(toc:find("## Version: 1.18.0", 1, true), "TOC version is 1.18.0")
-ok(toc:find("Markers.lua", 1, true), "TOC loads Markers.lua")
+ok(toc:find("## Version: 1.18.1", 1, true), "TOC version is 1.18.1")
+eq(toc:find("Markers.lua", 1, true), nil, "TOC no longer loads Markers.lua")
 ok(toc:find("BugReport.lua", 1, true), "TOC loads BugReport.lua")
 ok(toc:find("API.lua", 1, true), "TOC loads API.lua")
 ok(toc:find("Exits.lua", 1, true), "TOC loads Exits.lua")
@@ -67,7 +67,7 @@ ok(packageScript:find("Bindings.xml", 1, true), "package script ships Bindings.x
 ok(packageScript:find("Exits.lua", 1, true), "package script ships Exits.lua")
 ok(packageScript:find("SpawnRespawn.lua", 1, true), "package script ships SpawnRespawn.lua")
 ok(packageScript:find("SpawnInfo.lua", 1, true), "package script ships SpawnInfo.lua")
-ok(packageScript:find("Markers.lua", 1, true), "package script ships Markers.lua")
+eq(packageScript:find("Markers.lua", 1, true), nil, "package script no longer ships Markers.lua")
 ok(packageScript:find("BugReport.lua", 1, true), "package script ships BugReport.lua")
 
 local gitignore = read(".gitignore")

@@ -123,15 +123,21 @@ end
 
 local pickup = { id = "npc1", kind = "PICKUP", x = 40, y = 40, mapID = 1429 }
 Arrow.currentStop = pickup
+IsIndoors = function() return false end
 Arrow:ResetWrongLevelHint()
 clock = 100
 Arrow:UpdateWrongLevelHint(pickup, true, 10)
-eq(Arrow.wrongLevelText:IsShown(), false, "wrong-level hint stays hidden before 8 seconds")
+eq(Arrow.wrongLevelText:IsShown(), false, "wrong-level hint stays hidden outdoors before lingering")
 for i = 1, 8 do
     clock = clock + 1
     Arrow:UpdateWrongLevelHint(pickup, true, 10)
 end
-eq(Arrow.wrongLevelText:IsShown(), true, "wrong-level hint appears after about 8 seconds")
+eq(Arrow.wrongLevelText:IsShown(), false, "outdoors the hint stays hidden before about 15 seconds")
+for i = 1, 8 do
+    clock = clock + 1
+    Arrow:UpdateWrongLevelHint(pickup, true, 10)
+end
+eq(Arrow.wrongLevelText:IsShown(), true, "outdoors the hint appears after lingering about 15 seconds")
 ok(Arrow.wrongLevelText.text:find("Not here? Check above or below you.", 1, true), "wrong-level hint uses the short line")
 eq(height, 92, "arrow box grows to fit the wrong-level line")
 
@@ -149,7 +155,7 @@ for i = 1, 10 do
 end
 eq(Arrow.wrongLevelText:IsShown(), false, "combat pauses and hides the wrong-level hint")
 UnitAffectingCombat = function() return false end
-eq(Arrow.wrongLevelElapsed < 8, true, "combat pause does not count toward the 8 seconds")
+eq(Arrow.wrongLevelElapsed < 15, true, "combat pause does not count toward the linger time")
 
 QuestFrame = { IsShown = function() return true end }
 clock = clock + 1
@@ -164,7 +170,7 @@ for i = 1, 10 do
     clock = clock + 1
     Arrow:UpdateWrongLevelHint(area, true, 10)
 end
-eq(Arrow.wrongLevelText:IsShown(), false, "kill and gather areas do not show the wrong-level hint")
+eq(Arrow.wrongLevelText:IsShown(), false, "kill and gather areas stay hidden outdoors before lingering")
 
 Arrow.indoorText.shown = true
 Arrow:ResetWrongLevelHint()
@@ -193,7 +199,7 @@ ok(arrowSrc:find("BankFrame", 1, true), "wrong-level timer pauses for a bank win
 ok(arrowSrc:find("GossipFrame", 1, true), "wrong-level timer pauses for a gossip window")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.18.0", 1, true), "TOC version is 1.18.0")
+ok(toc:find("## Version: 1.18.1", 1, true), "TOC version is 1.18.1")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.5", 1, true), "CHANGELOG has a 1.15.5 section")
 ok(changelog:find("check above or below you", 1, true), "changelog mentions the wrong-level hint")

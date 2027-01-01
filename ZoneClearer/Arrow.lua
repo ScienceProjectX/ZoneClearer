@@ -688,7 +688,16 @@ function Arrow:UpdateIndoorLine()
 end
 
 Arrow.WRONG_LEVEL_SECONDS = 8
+Arrow.WRONG_LEVEL_LINGER = 15
 Arrow.WRONG_LEVEL_TEXT = "Not here? Check above or below you."
+Arrow.MULTI_LEVEL_MAPS = {
+    [1453] = true, -- Stormwind
+    [1454] = true, -- Orgrimmar
+    [1455] = true, -- Ironforge
+    [1456] = true, -- Thunder Bluff
+    [1457] = true, -- Darnassus
+    [1458] = true, -- Undercity
+}
 
 function Arrow:ResetWrongLevelHint()
     self.wrongLevelElapsed = 0
@@ -745,6 +754,92 @@ function Arrow:IndoorHintShowing()
     return (hint or exit) and true or false
 end
 
+local function SpawnMarksFloor(spawns)
+    if type(spawns) ~= "table" then return false end
+    for _, points in pairs(spawns) do
+        if type(points) == "table" then
+            for i = 1, #points do
+                local p = points[i]
+                if type(p) == "table" and (p[3] ~= nil or p.floor ~= nil or p.z ~= nil) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+function Arrow:WrongLevelMultiLevel(stop)
+    if not stop then return false end
+    if stop.floor ~= nil or stop.height ~= nil or stop.z ~= nil or stop.dungeonLevel ~= nil then
+        return true
+    end
+    local mapID = stop.mapID
+    if mapID and self.MULTI_LEVEL_MAPS[mapID] then return true end
+    if ZC.QuestData and stop.questID and ZC.QuestData.IsDungeonQuest and ZC.QuestData:IsDungeonQuest(stop.questID) then
+        return true
+    end
+    if ZC.Exits and ZC.Exits.FindSpot and mapID and stop.x and stop.y then
+        local spot = ZC.Exits:FindSpot(mapID, stop.x, stop.y)
+        if spot then return true end
+    end
+    if stop.npcID and _G.NpcDB and _G.NpcDB.Get then
+        local ok, spawns = pcall(_G.NpcDB.Get, stop.npcID, "spawns")
+        if ok and SpawnMarksFloor(spawns) then return true end
+    end
+    if stop.objectID and _G.ObjectDB and _G.ObjectDB.Get then
+        local ok, spawns = pcall(_G.ObjectDB.Get, stop.objectID, "spawns")
+        if ok and SpawnMarksFloor(spawns) then return true end
+    end
+    return false
+end
+
+function Arrow:WrongLevelCanHelp(stop)
+    local indoors = ZC.Exits and ZC.Exits.PlayerIsIndoors and ZC.Exits:PlayerIsIndoors()
+    if indoors == true then return true end
+    if type(IsIndoors) == "function" then
+        local ok, value = pcall(IsIndoors)
+        if ok and value then return true end
+    end
+    return self:WrongLevelMultiLevel(stop)
+end
+
+function Arrow:WrongLevelProgressKey(stop)
+    if not stop or not stop.questID or not ZC.QuestData or not ZC.QuestData.GetActiveQuestLog then
+        return nil
+    end
+    local ok, log = pcall(ZC.QuestData.GetActiveQuestLog, ZC.QuestData)
+    if not ok or type(log) ~= "table" then return nil end
+    local info = log[stop.questID] or log[tostring(stop.questID)]
+    if type(info) ~= "table" then return nil end
+    local bits = { tostring(info.isComplete and 1 or 0) }
+    for i = 1, #(info.objectives or {}) do
+        local o = info.objectives[i]
+        bits[#bits + 1] = tostring(o and o.numFulfilled or "")
+    end
+    return table.concat(bits, ":")
+end
+
+function Arrow:WrongLevelTargeted(stop)
+    if not stop or type(UnitExists) ~= "function" then return false end
+    local ok, exists = pcall(UnitExists, "target")
+    if not ok or not exists then return false end
+    if stop.npcID and type(UnitGUID) == "function" then
+        local okG, guid = pcall(UnitGUID, "target")
+        if okG and type(guid) == "string" then
+            local id = guid:match("-(%d+)-%d+$")
+            if tonumber(id) == tonumber(stop.npcID) then return true end
+        end
+    end
+    if type(UnitName) == "function" then
+        local okN, name = pcall(UnitName, "target")
+        if okN and type(name) == "string" and name ~= "" then
+            if stop.name == name or stop.sublabel == name then return true end
+        end
+    end
+    return false
+end
+
 function Arrow:UpdateWrongLevelHint(stop, insideArea, dist)
     if not self.wrongLevelText then return end
     local now = (GetTime and GetTime()) or 0
@@ -763,9 +858,24 @@ function Arrow:UpdateWrongLevelHint(stop, insideArea, dist)
 
     local radius = tonumber(stop and stop.areaRadius) or 35
     local inRadius = type(dist) == "number" and dist <= radius
-    if not stop or stop.kind == "CORPSE" or stop.exitStop or self:IsAreaObjective(stop) or not inRadius then
+    local inArea = insideArea == true or inRadius
+    if not stop or stop.kind == "CORPSE" or stop.exitStop or not inArea then
         self.wrongLevelElapsed = 0
         self.wrongLevelInteracted = false
+        self.wrongLevelProgress = nil
+        self.wrongLevelText:SetText("")
+        self.wrongLevelText:Hide()
+        self:LayoutLines()
+        return
+    end
+
+    local progress = self:WrongLevelProgressKey(stop)
+    if progress and self.wrongLevelProgress and progress ~= self.wrongLevelProgress then
+        self.wrongLevelElapsed = 0
+    end
+    if progress then self.wrongLevelProgress = progress end
+    if self:WrongLevelTargeted(stop) then
+        self.wrongLevelElapsed = 0
         self.wrongLevelText:SetText("")
         self.wrongLevelText:Hide()
         self:LayoutLines()
@@ -790,7 +900,11 @@ function Arrow:UpdateWrongLevelHint(stop, insideArea, dist)
     end
 
     self.wrongLevelElapsed = (self.wrongLevelElapsed or 0) + dt
-    if self.wrongLevelElapsed >= self.WRONG_LEVEL_SECONDS then
+    local need = self:WrongLevelCanHelp(stop) and self.WRONG_LEVEL_SECONDS or self.WRONG_LEVEL_LINGER
+    if (not self:WrongLevelCanHelp(stop)) and self.wrongLevelElapsed < need then
+        self.wrongLevelText:SetText("")
+        self.wrongLevelText:Hide()
+    elseif self.wrongLevelElapsed >= need then
         self.wrongLevelText:SetText("|cFFFFAA33" .. self.WRONG_LEVEL_TEXT .. "|r")
         self.wrongLevelText:Show()
     else
