@@ -197,7 +197,11 @@ accept(844, { { text = "Plainstrider Beak: 0/7", finished = false, numFulfilled 
 local scan, route = scanAndRoute(1413, 52.1, 30.6)
 ok(hasQuest(scan.stops, 870, "OBJECTIVE"), "The Forgotten Pools explore objective is a Barrens stop")
 ok(hasQuest(scan.stops, 844, "OBJECTIVE"), "Plainstrider Menace collect objective is a Barrens stop")
-ok(hasQuest(route, 870), "The Forgotten Pools stays on the route")
+local forgottenLater = false
+for i = 1, #(ZC.Router.laterLoopStops or {}) do
+    if ZC.Router.laterLoopStops[i].questID == 870 then forgottenLater = true end
+end
+ok(hasQuest(route, 870) or forgottenLater, "The Forgotten Pools stays on the route or the next loop")
 ok(hasQuest(route, 844), "Plainstrider Menace stays on the route")
 
 local nearbyPickup = {

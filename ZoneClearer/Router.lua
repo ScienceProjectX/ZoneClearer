@@ -109,6 +109,11 @@ local HUB_YARDS = 150
 local HUB_CLUSTER_MIN = 2
 local ELSEWHERE_YARDS = 700
 local AREA_YARDS = 280
+local LOCAL_LOOP_YARDS = 800
+local HEARTH_WALK_YARDS = 840
+local RUN_YARDS_PER_SEC = 7
+local KILL_SAVE_SECONDS = 45
+local HEARTH_ITEM = 6948
 
 local function StopXY(stop)
     return stop.routeX or stop.x, stop.routeY or stop.y
@@ -342,6 +347,76 @@ function Router:DeliveryTurnInStop(uiMapID, questID, hub)
     }
 end
 
+-- A distant shared-target pickup is worth the trip only when the extra travel
+-- costs less than redoing the kills. Same-hub pickups are always taken first.
+function Router:OverlapDetourWorthIt(uiMapID, fromX, fromY, pickup, objective)
+    if not pickup or not objective then return false end
+    local px, py = StopXY(pickup)
+    local ox, oy = StopXY(objective)
+    local direct = self:DistanceYards(uiMapID, fromX, fromY, ox, oy)
+    local via = self:DistanceYards(uiMapID, fromX, fromY, px, py) + self:DistanceYards(uiMapID, px, py, ox, oy)
+    local extraSeconds = math.max(0, via - direct) / RUN_YARDS_PER_SEC
+    return extraSeconds <= KILL_SAVE_SECONDS
+end
+
+function Router:HearthReady()
+    if type(GetItemCooldown) ~= "function" then return false end
+    local ok, start, duration = pcall(GetItemCooldown, HEARTH_ITEM)
+    if not ok then return false end
+    start, duration = tonumber(start) or 0, tonumber(duration) or 0
+    if start <= 0 or duration <= 0 then return true end
+    local now = (GetTime and GetTime()) or 0
+    return (now - start) >= duration
+end
+
+function Router:BindLocationName()
+    if type(GetBindLocation) ~= "function" then return nil end
+    local ok, name = pcall(GetBindLocation)
+    if ok and type(name) == "string" and name ~= "" then return name end
+    return nil
+end
+
+function Router:BindMatchesHub(hubName, bindName)
+    if not hubName or not bindName then return false end
+    local a = string.lower(hubName)
+    local b = string.lower(bindName)
+    return a == b or string.find(a, b, 1, true) or string.find(b, a, 1, true)
+end
+
+-- Suggest a hearth return. Never cast the hearthstone.
+function Router:MaybeHearthReturn(uiMapID, route, startX, startY)
+    if type(route) ~= "table" or #route == 0 then return route end
+    local hub = self.townHubs and self.townHubs[1]
+    local bindName = self:BindLocationName()
+    local bindHub = nil
+    if bindName and type(self.townHubs) == "table" then
+        for i = 1, #self.townHubs do
+            local town = self.townHubs[i]
+            if self:BindMatchesHub(town.name, bindName) then
+                bindHub = town
+                break
+            end
+        end
+    end
+    bindHub = bindHub or hub
+    if not bindHub then return route end
+    local last = route[#route]
+    local lx, ly = StopXY(last)
+    local walk = self:DistanceYards(uiMapID, lx, ly, bindHub.x or 50, bindHub.y or 50)
+    if walk <= HEARTH_WALK_YARDS then return route end
+    if not self:HearthReady() then return route end
+    route[#route + 1] = {
+        id = "hearth_return",
+        kind = "HEARTH",
+        name = "Hearth to " .. (bindName or bindHub.name or "inn"),
+        sublabel = "Use the hearthstone. ZoneClearer does not cast it.",
+        x = bindHub.x or 50,
+        y = bindHub.y or 50,
+        mapID = uiMapID,
+    }
+    return route
+end
+
 -- Rebuild the solved order around the hub-first, overlap, defer, and area-loop rules.
 function Router:ApplyPathingRules(uiMapID, route, startX, startY, lockedStopID, startSlots, maxSlots)
     if type(route) ~= "table" or #route == 0 then return route end
@@ -440,6 +515,7 @@ function Router:ApplyPathingRules(uiMapID, route, startX, startY, lockedStopID, 
     end
     outbound = keptOutbound
 
+    self.laterLoopStops = {}
     if not hub then
         -- Away from a hub, keep the solved order unless a pickup that shares
         -- targets with an objective is currently scheduled after that objective.
@@ -556,9 +632,22 @@ function Router:ApplyPathingRules(uiMapID, route, startX, startY, lockedStopID, 
     end
     local clusters = ClusterObjectives(self, uiMapID, objectives)
     local unused = {}
-    for i = 1, #clusters do unused[i] = true end
+    local farObjectives = {}
+    for i = 1, #clusters do
+        local x, y = StopXY(clusters[i][1])
+        local anchorX = hub and hub.x or (startX or 50)
+        local anchorY = hub and hub.y or (startY or 50)
+        if hub and self:DistanceYards(uiMapID, anchorX, anchorY, x, y) > LOCAL_LOOP_YARDS then
+            unused[i] = false
+            for s = 1, #clusters[i] do farObjectives[#farObjectives + 1] = clusters[i][s] end
+        else
+            unused[i] = true
+        end
+    end
     local placedCount = 0
-    while placedCount < #clusters do
+    local localClusterCount = 0
+    for i = 1, #clusters do if unused[i] then localClusterCount = localClusterCount + 1 end end
+    while placedCount < localClusterCount do
         local best, bestD = nil, math.huge
         for i = 1, #clusters do
             if unused[i] then
@@ -579,7 +668,13 @@ function Router:ApplyPathingRules(uiMapID, route, startX, startY, lockedStopID, 
             for o = 1, #others do
                 local stop = others[o]
                 if stop.kind == "PICKUP" and stop.questID and KeysOverlap(QuestKeys(stop.questID), objKeys) then
-                    before[#before + 1] = stop
+                    local pickupInHub = hub and self:StopInHub(uiMapID, stop, hub, hub.x, hub.y)
+                    local worth = pickupInHub or self:OverlapDetourWorthIt(uiMapID, cx, cy, stop, objective)
+                    if worth then
+                        before[#before + 1] = stop
+                    else
+                        remain[#remain + 1] = stop
+                    end
                 else
                     remain[#remain + 1] = stop
                 end
@@ -593,15 +688,32 @@ function Router:ApplyPathingRules(uiMapID, route, startX, startY, lockedStopID, 
         end
     end
 
-    -- After the local objective loop, take deferred hub pickups before the next
-    -- trip. They stay on the route. If this hub will not be visited again, they
-    -- would already have been taken in the opening sweep.
-    if hub and #deferred > 0 then
+    -- The current route ends with this local loop. Remaining zone work waits
+    -- for the next hub sweep instead of becoming one long tour.
+    local later = {}
+    local function noteLater(stop)
+        if stop then
+            stop.laterLoop = true
+            later[#later + 1] = stop
+        end
+    end
+    if hub then
+        local localOthers, farOthers = {}, {}
+        for i = 1, #others do
+            local stop = others[i]
+            local sx, sy = StopXY(stop)
+            if self:DistanceYards(uiMapID, hub.x, hub.y, sx, sy) <= LOCAL_LOOP_YARDS then
+                localOthers[#localOthers + 1] = stop
+            else
+                farOthers[#farOthers + 1] = stop
+            end
+        end
         local placed
-        placed, cx, cy = NearestNeighbor(self, uiMapID, deferred, cx, cy)
+        placed, cx, cy = NearestNeighbor(self, uiMapID, localOthers, cx, cy)
         for i = 1, #placed do ordered[#ordered + 1] = placed[i] end
-        placed, cx, cy = NearestNeighbor(self, uiMapID, others, cx, cy)
-        for i = 1, #placed do ordered[#ordered + 1] = placed[i] end
+        for i = 1, #deferred do noteLater(deferred[i]) end
+        for i = 1, #farOthers do noteLater(farOthers[i]) end
+        for i = 1, #farObjectives do noteLater(farObjectives[i]) end
     else
         local placed
         placed, cx, cy = NearestNeighbor(self, uiMapID, others, cx, cy)
@@ -612,13 +724,60 @@ function Router:ApplyPathingRules(uiMapID, route, startX, startY, lockedStopID, 
         end
     end
 
-    -- Keep every original stop. Follow-up and delivery stops are extras.
+    -- Keep follow-up and delivery stops that this loop created. Do not pull
+    -- later-loop stops back onto the current route.
     local seen = {}
     for i = 1, #ordered do seen[ordered[i].id] = true end
+    for i = 1, #later do seen[later[i].id] = true end
     for i = 1, #route do
         if route[i].id and not seen[route[i].id] then
-            ordered[#ordered + 1] = route[i]
+            if hub and route[i].x and self:DistanceYards(uiMapID, hub.x, hub.y, route[i].x, route[i].y) > LOCAL_LOOP_YARDS then
+                noteLater(route[i])
+            else
+                ordered[#ordered + 1] = route[i]
+            end
             seen[route[i].id] = true
+        end
+    end
+    -- If this hub has no local work left, start the next loop instead of
+    -- leaving the route empty while later stops remain.
+    if hub and #ordered == 0 and #later > 0 then
+        local nearest, nearestD = nil, math.huge
+        for i = 1, #later do
+            local sx, sy = StopXY(later[i])
+            local d = self:DistanceYards(uiMapID, startX or hub.x, startY or hub.y, sx, sy)
+            if d < nearestD then nearest, nearestD = later[i], d end
+        end
+        local nextLoop, kept = {}, {}
+        local nx, ny = StopXY(nearest)
+        for i = 1, #later do
+            local sx, sy = StopXY(later[i])
+            if self:DistanceYards(uiMapID, nx, ny, sx, sy) <= LOCAL_LOOP_YARDS then
+                later[i].laterLoop = nil
+                nextLoop[#nextLoop + 1] = later[i]
+            else
+                kept[#kept + 1] = later[i]
+            end
+        end
+        local placed
+        placed, cx, cy = NearestNeighbor(self, uiMapID, nextLoop, startX or hub.x, startY or hub.y)
+        for i = 1, #placed do ordered[#ordered + 1] = placed[i] end
+        later = kept
+    end
+    self.laterLoopStops = later
+    if hub and #ordered > 0 then
+        local last = ordered[#ordered]
+        local lx, ly = StopXY(last)
+        if self:DistanceYards(uiMapID, hub.x, hub.y, lx, ly) > HUB_YARDS then
+            ordered[#ordered + 1] = {
+                id = "return_hub",
+                kind = "RETURN",
+                name = "Return to hub",
+                sublabel = "Hand in finished quests, then start the next loop.",
+                x = hub.x,
+                y = hub.y,
+                mapID = uiMapID,
+            }
         end
     end
 
@@ -1030,6 +1189,7 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
     end
 
     route = self:ApplyPathingRules(uiMapID, route, startX or 50, startY or 50, lockedStopID, startSlots, maxSlots)
+    route = self:MaybeHearthReturn(uiMapID, route, startX or 50, startY or 50)
     route = self:BatchTurnIns(uiMapID, route, lockedStopID)
 
     -- 2-opt shortens the whole loop and can put a far stop first while nearby

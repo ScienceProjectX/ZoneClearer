@@ -1647,7 +1647,9 @@ function UI:UpdateTracker(scan, route, deferredPickups)
         self.routeHeader:SetText("|cFF40EE55Zone Local Stops Cleared!|r")
     else
         local defTxt = (deferredPickups and #deferredPickups > 0) and (" (" .. #deferredPickups .. " held for log)") or ""
-        self.routeHeader:SetText("Next Stops (" .. #route .. ")" .. defTxt)
+        local later = ZC.Router and ZC.Router.laterLoopStops
+        local laterTxt = (later and #later > 0) and (" · later loops " .. #later) or ""
+        self.routeHeader:SetText("Next Stops (" .. #route .. ")" .. defTxt .. laterTxt)
     end
 
     for i = 1, MAX_VISIBLE_STOPS do
@@ -1695,6 +1697,10 @@ function UI:UpdateTracker(scan, route, deferredPickups)
                 catTag = "|cFF66E6D9[Flight]|r "
             elseif stop.kind == "BANK" then
                 catTag = "|cFF73E6D9[Bank]|r "
+            elseif stop.kind == "HEARTH" then
+                catTag = "|cFF7FB4FF[Hearth]|r "
+            elseif stop.kind == "RETURN" then
+                catTag = "|cFFB0B0B0[Return]|r "
             elseif stop.kind ~= "CORPSE" then
                 catTag = "|cFFFFD100[Quest]|r "
             end

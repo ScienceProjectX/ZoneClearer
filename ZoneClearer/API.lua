@@ -29,6 +29,7 @@ local KIND = {
     RECIPE = "recipe",
     PET = "pet",
     CORPSE = "corpse",
+    HEARTH = "hearth",
 }
 
 local function SafeCall(fn, ...)

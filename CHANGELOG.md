@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.20.0
+- After the hub visit, the route now plans one local loop and then points you back to town. The rest of the zone waits as later loops, so the arrow does not walk the whole zone in one trip.
+- A pickup in another town is no longer forced ahead of nearby work when that trip would cost more time than the kills it saves. Pickups in the same hub still come before the shared kills.
+- When the walk back to your hearthstone home is long and the hearthstone is ready, the route can suggest using it. ZoneClearer never uses the hearthstone for you. It also notes when binding at the hub you return to most would save that walk.
+- The route check now plays through a zone: pick up, finish, hand in, and plan the next loop, with time for travel and the work at each stop.
+
 ## v1.19.1
 - When you are in a quest hub, the route now takes the local pickups and ready hand-ins before it sends you out to kill or collect. Follow-up quests offered after a hand-in are included when they stay in that hub.
 - A hub quest that sends you to another town or another zone can wait until the hub visit right before that trip, as long as you will come back first. It stays on the route as a later stop. If that quest uses the same creatures, items, or objects as the upcoming loop, it is picked up now.
