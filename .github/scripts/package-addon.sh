@@ -27,6 +27,7 @@ CORE_FILES=(
   Arrow.lua
   Exits.lua
   Trail.lua
+  Markers.lua
   UI.lua
   Polish.lua
   API.lua
@@ -138,6 +139,7 @@ cp -p "${ROOT}/THIRD_PARTY_LICENSES.md" "${STAGE}/ZoneClearer/THIRD_PARTY_LICENS
   echo "Arrow.lua"
   echo "Exits.lua"
   echo "Trail.lua"
+  echo "Markers.lua"
   echo "UI.lua"
   echo "Polish.lua"
   echo "API.lua"
