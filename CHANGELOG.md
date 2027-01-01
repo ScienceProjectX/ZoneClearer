@@ -3,6 +3,7 @@
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
 ## v1.20.5
+- When a quest giver offers more than one quest, every quest on that window can be clicked again. ZoneClearer no longer refreshes or rebuilds that window while you are choosing.
 - Clicking a quest in the quest log or on the map works again. ZoneClearer no longer opens and closes quest headers while it reads your log, and it no longer changes which quest is selected.
 - ZoneClearer no longer replaces the game's error handler, and the map trail no longer hooks the map in a way that can block Blizzard clicks.
 

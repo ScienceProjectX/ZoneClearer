@@ -126,13 +126,26 @@ function GuardFlag:Capture(mapID)
 end
 
 function GuardFlag:CaptureSoon(mapID)
-    if self:Capture(mapID) then return true end
+    -- Read-only. Never select a gossip option, close the gossip window, or
+    -- refresh the route from these retries. A refresh waits until the dialog closes.
+    if self:Capture(mapID) then
+        if ZC and ZC.QuestDialogOpen and ZC:QuestDialogOpen() then
+            ZC._refreshAfterDialog = true
+        elseif ZC and ZC.ScheduleRefresh then
+            ZC.ScheduleRefresh(0.05)
+        end
+        return true
+    end
     if not C_Timer or not C_Timer.After then return false end
     local delays = { 0.2, 0.6, 1.2 }
     for i = 1, #delays do
         C_Timer.After(delays[i], function()
-            if GuardFlag:Capture(mapID) and ZC.Refresh then
-                ZC:Refresh()
+            if GuardFlag:Capture(mapID) and ZC then
+                if ZC.QuestDialogOpen and ZC:QuestDialogOpen() then
+                    ZC._refreshAfterDialog = true
+                elseif ZC.ScheduleRefresh then
+                    ZC.ScheduleRefresh(0.05)
+                end
             end
         end)
     end

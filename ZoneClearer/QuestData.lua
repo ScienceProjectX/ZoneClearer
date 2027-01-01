@@ -2521,8 +2521,9 @@ function QuestData:VerifyNpcQuestOffers(source)
     local offered, loaded = self:ReadOfferedQuestIDs(source)
     if not loaded or type(offered) ~= "table" then return 0 end
 
-    local activeLog = self:GetActiveQuestLog()
-    local slots = self:GetQuestLogSlotInfo(activeLog)
+    -- Do not rebuild the quest log while the greeting is open. A full log read
+    -- used to open and close headers, which rebuilt the giver buttons.
+    local slots = self:GetQuestLogSlotInfo(nil)
     if slots and slots.current and slots.max and slots.current >= slots.max then
         return 0
     end
@@ -2537,11 +2538,11 @@ function QuestData:VerifyNpcQuestOffers(source)
         local qid = starts[i]
         if offered[qid] then
             self:ClearSuppression(qid)
-        elseif not (activeLog and activeLog[qid]) and not self:QuestIsInLog(qid) and not self:IsQuestCompleted(qid) then
+        elseif not self:QuestIsInLog(qid) and not self:IsQuestCompleted(qid) then
             if self:QuestStartedByNpc(qid, npcID) and not self:IsItemDropStarter(qid) then
                 local startedBy = _G.QuestDB.Get(qid, "startedBy")
                 local objectStarter = type(startedBy) == "table" and type(startedBy[2]) == "table" and #startedBy[2] > 0
-                if not objectStarter and self:IsQuestEligibleForPlayer(qid, ctx, opts, activeLog) then
+                if not objectStarter and self:IsQuestEligibleForPlayer(qid, ctx, opts, nil) then
                     local name = _G.QuestDB.Get(qid, "name")
                     self:SuppressQuest(qid, {
                         name = name,

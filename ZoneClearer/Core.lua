@@ -552,6 +552,26 @@ function ZC:ToggleSecretCollected(entry)
     self:Refresh()
 end
 
+-- True while a quest giver or gossip window is open. Refreshing then can rebuild
+-- the quest buttons under the player's click.
+function ZC:QuestDialogOpen()
+    local frames = {
+        _G.GossipFrame,
+        _G.QuestFrame,
+        _G.QuestFrameGreetingPanel,
+    }
+    local gossip = _G.GossipFrame
+    if gossip and gossip.GreetingPanel then frames[#frames + 1] = gossip.GreetingPanel end
+    for i = 1, #frames do
+        local frame = frames[i]
+        if frame and type(frame.IsShown) == "function" then
+            local ok, shown = pcall(frame.IsShown, frame)
+            if ok and shown then return true end
+        end
+    end
+    return false
+end
+
 function ZC:GuidancePaused()
     return ZoneClearerDB and ZoneClearerDB.guidancePaused == true
 end
@@ -918,6 +938,12 @@ local refreshSeq = 0
 local ScheduleRefresh
 
 local function RunScheduledRefresh()
+    if ZC.QuestDialogOpen and ZC:QuestDialogOpen() then
+        ZC._refreshAfterDialog = true
+        refreshPending = false
+        refreshAgain = false
+        return
+    end
     refreshPending = false
     refreshAgain = false
     local ok, err = ZC:Catch(ZC.Refresh, ZC)
@@ -1026,6 +1052,8 @@ pcall(eventFrame.RegisterEvent, eventFrame, "GOSSIP_SHOW")
 pcall(eventFrame.RegisterEvent, eventFrame, "GOSSIP_POI")
 pcall(eventFrame.RegisterEvent, eventFrame, "DYNAMIC_GOSSIP_POI_UPDATED")
 pcall(eventFrame.RegisterEvent, eventFrame, "QUEST_GREETING")
+pcall(eventFrame.RegisterEvent, eventFrame, "GOSSIP_CLOSED")
+pcall(eventFrame.RegisterEvent, eventFrame, "QUEST_FINISHED")
 pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_LEVEL_UP")
 pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_REGEN_DISABLED")
 pcall(eventFrame.RegisterEvent, eventFrame, "PLAYER_REGEN_ENABLED")
@@ -1165,8 +1193,14 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         if ZC.QuestData and ZC.QuestData.VerifyNpcQuestOffers then
             local ok, n = pcall(ZC.QuestData.VerifyNpcQuestOffers, ZC.QuestData, source)
             if ok and (tonumber(n) or 0) > 0 then
-                ScheduleRefresh(0.15)
+                -- Do not rebuild the route while the giver window is open.
+                ZC._refreshAfterDialog = true
             end
+        end
+    elseif event == "GOSSIP_CLOSED" or event == "QUEST_FINISHED" then
+        if ZC._refreshAfterDialog then
+            ZC._refreshAfterDialog = nil
+            ScheduleRefresh(0.05)
         end
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_MEMBERS_CHANGED" then
         ZC:Log(event)
@@ -1175,8 +1209,14 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
     elseif event == "GOSSIP_POI" or event == "DYNAMIC_GOSSIP_POI_UPDATED" then
         if ZC.GuardFlag then
             local mapID = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+            -- Capture only reads the guard marker. The route refresh waits until
+            -- the gossip window closes so the quest buttons stay clickable.
             ZC.GuardFlag:CaptureSoon(mapID)
-            ScheduleRefresh(0.15)
+            if ZC:QuestDialogOpen() then
+                ZC._refreshAfterDialog = true
+            else
+                ScheduleRefresh(0.15)
+            end
         end
     elseif event == "ZONE_CHANGED_NEW_AREA" then
         if ZC.GuardFlag and ZC.GuardFlag.flag then
@@ -2031,6 +2071,11 @@ periodicFrame:SetScript("OnUpdate", function(_, elapsed)
     -- Keep the route rebuild off a frame that is still finishing a path search.
     if ZC.Pathfinder and ZC.Pathfinder.HasWork and ZC.Pathfinder:HasWork() then
         if ZC:ShouldRunPeriodicRefresh() then ZC:RefreshMoving() end
+        return
+    end
+    if ZC:QuestDialogOpen() then
+        if ZC:ShouldRunPeriodicRefresh() then ZC:RefreshMoving() end
+        ZC._refreshAfterDialog = true
         return
     end
     if ZC._pendingCostReplan and ZC.lastScan then
