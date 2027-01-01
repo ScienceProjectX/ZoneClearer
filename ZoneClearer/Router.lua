@@ -739,6 +739,31 @@ function Router:ApplyPathingRules(uiMapID, route, startX, startY, lockedStopID, 
             seen[route[i].id] = true
         end
     end
+    -- If this hub has no local work left, start the next loop instead of
+    -- leaving the route empty while later stops remain.
+    if hub and #ordered == 0 and #later > 0 then
+        local nearest, nearestD = nil, math.huge
+        for i = 1, #later do
+            local sx, sy = StopXY(later[i])
+            local d = self:DistanceYards(uiMapID, startX or hub.x, startY or hub.y, sx, sy)
+            if d < nearestD then nearest, nearestD = later[i], d end
+        end
+        local nextLoop, kept = {}, {}
+        local nx, ny = StopXY(nearest)
+        for i = 1, #later do
+            local sx, sy = StopXY(later[i])
+            if self:DistanceYards(uiMapID, nx, ny, sx, sy) <= LOCAL_LOOP_YARDS then
+                later[i].laterLoop = nil
+                nextLoop[#nextLoop + 1] = later[i]
+            else
+                kept[#kept + 1] = later[i]
+            end
+        end
+        local placed
+        placed, cx, cy = NearestNeighbor(self, uiMapID, nextLoop, startX or hub.x, startY or hub.y)
+        for i = 1, #placed do ordered[#ordered + 1] = placed[i] end
+        later = kept
+    end
     self.laterLoopStops = later
     if hub and #ordered > 0 then
         local last = ordered[#ordered]

@@ -171,10 +171,19 @@ local function accept(qid, objectives)
     questLog[qid] = { title = QuestDB.Get(qid, "name"), isComplete = false, objectives = objectives or {} }
 end
 
+local knownFlights = {}
 local function scanAndRoute(mapID, x, y)
     player.map = mapID
     player.x, player.y = x / 100, y / 100
     local scan = ZC.QuestData:ScanZone(mapID, opts)
+    local kept = {}
+    for i = 1, #(scan.stops or {}) do
+        local stop = scan.stops[i]
+        if not (stop.kind == "FLIGHT" and (knownFlights[stop.id] or knownFlights[stop.name])) then
+            kept[#kept + 1] = stop
+        end
+    end
+    scan.stops = kept
     for i = 1, #(scan.flightPoints or {}) do
         scan.flightPoints[i].known = true
     end
@@ -346,10 +355,11 @@ local function replayZone(hub)
     player.level, player.race, player.raceID = hub.level, hub.race, hub.raceID
     player.class, player.classFile, player.faction = hub.class, hub.classFile, hub.faction
     resetWorld()
+    for k in pairs(knownFlights) do knownFlights[k] = nil end
     local yards, minutes, steps = 0, 0, 0
     local x, y = hub.x, hub.y
     local speed = (hub.level >= 40) and 14 or 7
-    for _ = 1, 12 do
+    for _ = 1, 80 do
         local zoneScan, zoneRoute = scanAndRoute(hub.map, x, y)
         if #zoneRoute == 0 then break end
         steps = steps + 1
@@ -371,6 +381,13 @@ local function replayZone(hub)
                 questLog[stop.questID] = nil
             elseif stop.kind == "HEARTH" then
                 minutes = minutes + 0.2
+            elseif stop.kind == "RECIPE" and stop.recipeEntry and ZC.RecipesData and ZC.RecipesData.MarkKnown then
+                minutes = minutes + 0.1
+                ZC.RecipesData:MarkKnown(stop.recipeEntry, true)
+            elseif stop.kind == "FLIGHT" then
+                minutes = minutes + 0.1
+                knownFlights[stop.id] = true
+                knownFlights[stop.name] = true
             else
                 minutes = minutes + 0.1
             end
