@@ -38,10 +38,10 @@ for i = 1, #files do
 end
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc")):read("*a")
-ok(toc:find("## Version: 1.20.10", 1, true), "TOC version is 1.20.10")
+ok(toc:find("## Version: 1.20.11", 1, true), "TOC version is 1.20.11")
 eq(toc:find("Markers.lua", 1, true), nil, "TOC does not load marker code")
 local changelog = assert(io.open("CHANGELOG.md")):read("*a")
-ok(changelog:find("## v1.20.10", 1, true), "CHANGELOG has a 1.20.10 section")
+ok(changelog:find("## v1.20.11", 1, true), "CHANGELOG has a 1.20.11 section")
 ok(changelog:find("automatic target markers were removed", 1, true), "changelog says the markers were removed")
 ok(not changelog:match("## v1%.18%.1.-\n## v"):find("`", 1, true), "1.20.9 notes have no backticks")
 local ui = assert(io.open("ZoneClearer/UI.lua")):read("*a")

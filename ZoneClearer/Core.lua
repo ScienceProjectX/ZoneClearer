@@ -295,6 +295,11 @@ end
 -- v1.5.0: left-click toggles focus; focusing again unpins and returns to auto #1.
 function ZC:PinStop(stop)
     if not stop then return end
+    -- A world drop has no fixed place to walk to.
+    if stop.worldDrop or (stop.recipeEntry and stop.recipeEntry.worldDrop) or (stop.petEntry and stop.petEntry.worldDrop) then
+        return
+    end
+    if stop.x == nil or stop.y == nil then return end
     if self.pinnedStopID == stop.id then
         self.pinnedStopID = nil
         self.lockedTopID = nil

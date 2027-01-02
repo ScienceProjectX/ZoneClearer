@@ -74,12 +74,21 @@ for i = 1, #scan.stops do
         recipeStops = recipeStops + 1
         if s.recipeEntry and s.recipeEntry.id == "d_deviate_delight" then deviateStop = s end
         if s.recipeEntry and s.recipeEntry.id == "v_holy_hula" then holyStop = s end
-        ok(type(s.x) == "number" and type(s.y) == "number", "recipe stop has coordinates")
+        if not (s.recipeEntry and s.recipeEntry.worldDrop) then
+            ok(type(s.x) == "number" and type(s.y) == "number", "recipe stop has coordinates")
+        end
         ok(s.badge ~= nil, "recipe stop has a badge")
     end
 end
 ok(recipeStops > 0, "unknown Barrens recipes become route stops")
-ok(deviateStop ~= nil, "Savory Deviate Delight is routed in The Barrens")
+eq(deviateStop, nil, "Savory Deviate Delight is not routed in The Barrens")
+local deviateListed = false
+for i = 1, #(scan.recipesList or {}) do
+    if scan.recipesList[i].entry and scan.recipesList[i].entry.id == "d_deviate_delight" then
+        deviateListed = true
+    end
+end
+ok(deviateListed, "Savory Deviate Delight stays on the Barrens checklist")
 ok(holyStop ~= nil, "Horde Holy Protection vendor recipe is routed in The Barrens")
 ok((scan.stats.recipesTotal or 0) > 0, "recipe progress total is populated")
 

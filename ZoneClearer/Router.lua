@@ -819,7 +819,7 @@ function Router:Solve(uiMapID, rawStops, startX, startY, ignoredMap, lockedStopI
 
     for i = 1, #rawStops do
         local s = rawStops[i]
-        if not ignoredMap[s.id] and type(s.x) == "number" and type(s.y) == "number" then
+        if not ignoredMap[s.id] and not s.worldDrop and type(s.x) == "number" and type(s.y) == "number" then
             active[#active + 1] = s
         end
     end
