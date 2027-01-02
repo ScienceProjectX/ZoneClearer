@@ -38,7 +38,7 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 
 ## v1.20.4
 - Walking no longer hitches every second. The arrow distance still updates as you move. ZoneClearer rebuilds the route after a longer walk, or when quests change, instead of scanning the whole zone on every short step.
-- While we are building and testing, ZoneClearer can share its own error notes and a short performance summary with Stellar Cartography. Other addons' errors are left alone. You can turn that sharing off.
+- While we are building and testing, ZoneClearer can share its own error notes and a short performance summary with the developer to help fix problems. Other addons' errors are left alone. You can turn that sharing off.
 
 ## v1.20.3
 - In Thunder Bluff the walking route now uses the rope bridges between the mesas and the lifts down to the ground. It no longer draws a line across the open gap or off a cliff.
@@ -63,7 +63,7 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 - After the hub visit, the route groups nearby objectives into one loop and then returns to town. A pickup that shares targets with an area comes before that area, so those kills are not wasted.
 
 ## v1.19.0
-- ZoneClearer can now share anonymous route details with Stellar Cartography to help us find and fix routing problems. The shared details cover the current route, nearby work, and whether a stop was finished or skipped. They do not include character, account, guild, or player names, and they do not include the combat log.
+- ZoneClearer can now share anonymous route details with the developer to help find and fix routing problems. The shared details cover the current route, nearby work, and whether a stop was finished or skipped. They do not include character, account, guild, or player names, and they do not include the combat log.
 
 ## v1.18.2
 - Accepted quests stay on the route even when their quest log header is collapsed. Explore steps, item collection, and delivery hand-ins in the same zone show up again, including just after you accept a quest or turn one in.
@@ -89,8 +89,8 @@ All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version fir
 - The diagnostics report now says whether zone reputation is on, which factions it found, and how much reputation is still available there.
 
 ## v1.16.1
-- If Stellar Cartography Beacon is installed, /zc bug now mentions /zc bug send, and that command shares the diagnostics report through the beacon. The shared report leaves out your character name and realm. Without the beacon, ZoneClearer behaves as before.
-- Errors that ZoneClearer already catches can also be passed to the beacon once each. Nothing extra happens when the beacon is not installed.
+- If a companion sharing tool is installed, /zc bug now mentions /zc bug send, and that command sends the diagnostics report to the developer. The shared report leaves out your character name and realm. Without that tool, ZoneClearer behaves as before.
+- Errors that ZoneClearer already catches can also be passed to that sharing tool once each. Nothing extra happens when the tool is not installed.
 
 ## v1.16.0
 - When your next stop is a person, such as a vendor, quest giver, trainer, or flight master, ZoneClearer puts a star on them once their nameplate is in view. When the stop is a kill, or loot that drops from creatures, it puts a cross on the nearest living creature that still counts, and moves the cross when that creature dies. Nick suggested this.
