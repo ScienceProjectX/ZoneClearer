@@ -718,7 +718,12 @@ function ZC:Refresh(refreshOpts)
         local tracker = self.UI and self.UI.tracker
         if not quiet and self.UI and self.UI.UpdateTracker and (not tracker or not tracker.IsShown or tracker:IsShown()) then
             local okD, errD = pcall(self.UI.UpdateTracker, self.UI, dungeonScan, {}, {})
-            if not okD and self.ForwardLuaError then self:ForwardLuaError(errD) end
+            if okD then
+                self._trackerUpdated = true
+            else
+                if self.Debug and self.Debug.RecordError then pcall(self.Debug.RecordError, self.Debug, errD) end
+                if self.ForwardLuaError then self:ForwardLuaError(errD) end
+            end
         end
         if not quiet and self.UI and self.UI.checklist and self.UI.checklist:IsShown() then
             self.UI:PopulateChecklist(dungeonScan)
@@ -934,7 +939,14 @@ function ZC:Refresh(refreshOpts)
     end
     if not quiet and not routeSame and (not tracker or not tracker.IsShown or tracker:IsShown()) then
         local okU, errU = pcall(self.UI.UpdateTracker, self.UI, scan, route, deferred)
-        if not okU and self.ForwardLuaError then self:ForwardLuaError(errU) end
+        if okU then
+            self._trackerUpdated = true
+        else
+            if self.Debug and self.Debug.RecordError then
+                pcall(self.Debug.RecordError, self.Debug, errU)
+            end
+            if self.ForwardLuaError then self:ForwardLuaError(errU) end
+        end
     end
     if not quiet and self.UI.checklist and self.UI.checklist:IsShown() then
         self.UI:PopulateChecklist(scan)
@@ -1034,6 +1046,9 @@ local FORCE_REFRESH = {
 
 function ZC:ShouldSkipRefresh(reason)
     if FORCE_REFRESH[reason] then return false end
+    -- A blank window means the first refresh never painted. Do not skip until
+    -- the tracker has actually been filled.
+    if not self._trackerUpdated then return false end
     if not self.lastScan then return false end
     local questHash = self:QuestObjectiveHash()
     local partyHash = self:PartySyncHash()
@@ -1069,6 +1084,10 @@ function ZC:PumpRefresh(budgetMs)
     if perfStart and self.Debug then self.Debug:NotePerf("refresh", perfStart) end
     if not ok then
         self._refreshCo = nil
+        if self.Debug and self.Debug.RecordError then
+            pcall(self.Debug.RecordError, self.Debug, err, debug and debug.traceback and debug.traceback() or tostring(err))
+        end
+        if self.ForwardLuaError then pcall(self.ForwardLuaError, self, err) end
         if self.Log then pcall(self.Log, self, "Refresh error: " .. tostring(err)) end
         return false
     end
@@ -1467,7 +1486,10 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
         ZC.Debug:CaptureCall(handleEvent)
     else
         local ok, err = pcall(handleEvent)
-        if not ok and ZC.Log then pcall(ZC.Log, ZC, "ERROR " .. tostring(err)) end
+        if not ok then
+            if ZC.Debug and ZC.Debug.RecordError then pcall(ZC.Debug.RecordError, ZC.Debug, err) end
+            if ZC.Log then pcall(ZC.Log, ZC, "ERROR " .. tostring(err)) end
+        end
     end
 end)
 
@@ -2266,6 +2288,11 @@ periodicFrame:SetScript("OnUpdate", function(_, elapsed)
     local budget = ZC.FRAME_BUDGET_MS or 3.5
     if ZC._refreshCo then
         ZC:PumpRefresh(budget)
+    elseif ZC.UI and ZC.UI.tracker and ZC.UI.tracker.IsShown and ZC.UI.tracker:IsShown()
+        and not ZC._trackerUpdated and not ZC._refreshCo and not refreshPending
+        and not (ZC.QuestDialogOpen and ZC:QuestDialogOpen()) then
+        -- Login or reload must fill the window even if the first refresh never painted it.
+        ScheduleRefresh(0.5, "PLAYER_ENTERING_WORLD")
     end
     local used = ((debugprofilestop and debugprofilestop()) or ((os.clock() or 0) * 1000)) - frameStart
     local left = budget - used

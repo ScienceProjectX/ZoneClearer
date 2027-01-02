@@ -62,7 +62,7 @@ local timers = {}
 C_Timer = { After = function(delay, fn) timers[#timers + 1] = { at = NOW + (delay or 0), fn = fn } end }
 SlashCmdList = {}
 DEFAULT_CHAT_FRAME = { AddMessage = function() end }
-C_AddOns = { GetAddOnMetadata = function() return "1.20.7" end }
+C_AddOns = { GetAddOnMetadata = function() return "1.20.8" end }
 
 ZoneClearerDB = { syncGroup = true, targetMapID = 1413, showTracker = true, ignoredStops = {} }
 local ZC = {}
@@ -96,7 +96,7 @@ local function pump()
     Sync.Pump()
 end
 
--- A 1.20.5 ping has no version field. 1.20.7 must still answer it.
+-- A 1.20.5 ping has no version field. 1.20.8 must still answer it.
 ZC.lastScan = nil
 outbound = {}
 Sync.queue = {}
@@ -192,9 +192,9 @@ eq(ZC.Polish:FormatEta(1), "About 1 minute left to clear this zone", "one minute
 ok(ZC.Polish:FormatEta(75):find("1 hour", 1, true), "more than 60 minutes is shown in hours")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.7", 1, true), "TOC version is 1.20.7")
+ok(toc:find("## Version: 1.20.8", 1, true), "TOC version is 1.20.8")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.20.7", 1, true), "CHANGELOG has a 1.20.7 section")
+ok(changelog:find("## v1.20.8", 1, true), "CHANGELOG has a 1.20.8 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 
 print(string.format("party_sync_handshake_1207_test: %d passed, %d failed", passed, failed))
