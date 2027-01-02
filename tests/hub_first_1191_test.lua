@@ -429,9 +429,9 @@ local cooling = ZC.Router:MaybeHearthReturn(1413, {
 ok(cooling[#cooling].kind ~= "HEARTH", "hearth is not suggested while it is cooling down")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.10", 1, true), "TOC version is 1.20.10")
+ok(toc:find("## Version: 1.20.11", 1, true), "TOC version is 1.20.11")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.20.10", 1, true), "CHANGELOG has a 1.20.10 section")
+ok(changelog:find("## v1.20.11", 1, true), "CHANGELOG has a 1.20.11 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 local spec = assert(io.open("docs/ROUTING.md", "r")):read("*a")
 ok(spec:find("Hub sweep", 1, true), "routing spec describes the hub sweep")

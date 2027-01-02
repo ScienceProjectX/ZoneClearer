@@ -54,7 +54,11 @@ for i = 1, #RD.ENTRIES do
     local e = RD.ENTRIES[i]
     ok(type(e.id) == "string" and e.id ~= "", "entry has id")
     ok(e.source == "VENDOR" or e.source == "DROP" or e.source == "QUEST", "entry source is vendor/drop/quest: " .. tostring(e.id))
-    ok(type(e.mapID) == "number" and type(e.x) == "number" and type(e.y) == "number", "entry has map coords: " .. tostring(e.id))
+    if e.worldDrop then
+        ok(type(e.mapID) == "number" and e.x == nil and e.y == nil, "world drop has a zone and no fixed coords: " .. tostring(e.id))
+    else
+        ok(type(e.mapID) == "number" and type(e.x) == "number" and type(e.y) == "number", "entry has map coords: " .. tostring(e.id))
+    end
     ok(type(e.profession) == "string" and RD.PROFESSIONS[e.profession], "entry profession is known: " .. tostring(e.id))
     ok(e.faction == "ALL" or e.faction == "Horde" or e.faction == "Alliance", "entry faction is valid: " .. tostring(e.id))
     sources[e.source] = true
@@ -172,7 +176,10 @@ local stop = RD:BuildStop(deviate, 1413)
 eq(stop.kind, "RECIPE", "recipe stop kind is RECIPE")
 eq(stop.id, "recipe_d_deviate_delight", "recipe stop id is stable")
 eq(stop.badge, "DROP RECIPE", "drop recipes use the DROP RECIPE badge")
-ok(stop.sublabel:find("Deviate", 1, true), "recipe stop sublabel names the drop source")
+ok(stop.sublabel:find("Barrens", 1, true), "recipe stop sublabel names the Barrens drop source")
+eq(deviate.worldDrop, true, "Savory Deviate Delight is a world drop")
+eq(deviate.x, nil, "Savory Deviate Delight has no fixed coordinates")
+eq(stop.worldDrop, true, "the recipe stop keeps the world-drop flag")
 
 print(string.format("recipes_data_test: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

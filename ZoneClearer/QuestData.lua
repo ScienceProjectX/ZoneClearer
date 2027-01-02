@@ -1915,7 +1915,7 @@ function QuestData:ScanDungeon(opts)
                     if known then result.stats.recipesDone = result.stats.recipesDone + 1 end
                     result.recipesList[#result.recipesList + 1] = { entry = e, status = status, known = known }
                     local stopID = RD.StopID and RD:StopID(e) or ("recipe_" .. e.id)
-                    if not known and not ignored[stopID] then
+                    if not known and not ignored[stopID] and not e.worldDrop then
                         result.stops[#result.stops + 1] = {
                             id = stopID, kind = "RECIPE", name = e.name, sublabel = "Recipe", source = e.source, instanceRow = true,
                         }
@@ -3743,7 +3743,7 @@ function QuestData:ScanZone(targetMapID, opts, preloadedLog)
                     result.stats.recipesDone = result.stats.recipesDone + 1
                 end
             end
-            if opts.includeRecipes ~= false and sourceOk and profOk and not known and not skipped then
+            if opts.includeRecipes ~= false and sourceOk and profOk and not known and not skipped and not e.worldDrop then
                 if not QuestAlreadyRouted(e.questID) then
                     result.stops[#result.stops + 1] = RD:BuildStop(e, targetMapID)
                 end

@@ -2654,6 +2654,15 @@ function UI:PopulateChecklist(scan)
             local color = r.skipped and own == "MISSING" and "|cFFAAAAAA" or ((ZC.RecipesData and ZC.RecipesData.StatusColor and ZC.RecipesData:StatusColor(own)) or (r.known and "|cFF77DD77" or "|cFFFFE8A3"))
             local mismatch = (r.professionMatch == false) and "  |cFFAAAAAA(other profession)|r" or ""
             local src = (ZC.RecipesData and ZC.RecipesData:SourceLabel(e)) or e.source or "Recipe"
+            local worldDrop = e.worldDrop and true or false
+            local tipSub, tipCoords
+            if worldDrop then
+                tipSub = string.format("%s — %s %s | %s", status, e.profession or "Profession", e.skillReq and tostring(e.skillReq) or "", e.notes or "Keep an eye out while questing.")
+                tipCoords = "Keep an eye out while questing."
+            else
+                tipSub = string.format("%s — %s %s | %s: %s (%.1f, %.1f)", status, e.profession or "Profession", e.skillReq and tostring(e.skillReq) or "", src, e.sourceName or "", e.x or 0, e.y or 0)
+                tipCoords = string.format("Coords: (%.1f, %.1f)", e.x or 0, e.y or 0)
+            end
             items[#items + 1] = {
                 icon = ZC.Arrow.ICONS.RECIPE,
                 text = string.format("%s%s %s|r  |cFFAAAAAA%s %s|r%s", color, status, e.name or e.id, e.profession or "", e.skillReq and tostring(e.skillReq) or "", mismatch),
@@ -2664,8 +2673,8 @@ function UI:PopulateChecklist(scan)
                 skipped = r.skipped,
                 notes = e.notes,
                 tooltipTitle = e.name or e.id,
-                tooltipSub = string.format("%s — %s %s | %s: %s (%.1f, %.1f)", status, e.profession or "Profession", e.skillReq and tostring(e.skillReq) or "", src, e.sourceName or "", e.x or 0, e.y or 0),
-                tooltipCoords = string.format("Coords: (%.1f, %.1f)", e.x or 0, e.y or 0),
+                tooltipSub = tipSub,
+                tooltipCoords = tipCoords,
             }
         end
     elseif self.clTab == "PETS" then
@@ -2813,6 +2822,8 @@ function UI:PopulateChecklist(scan)
                     local e = item.recipeEntry
                     if button == "RightButton" then
                         if ZC.ToggleRecipeKnown then ZC:ToggleRecipeKnown(e) end
+                    elseif e.worldDrop then
+                        -- World drops stay on the checklist. They are not a walking stop.
                     elseif ZC.RecipesData and ZC.PinStop then
                         ZC:PinStop(ZC.RecipesData:BuildStop(e, e.mapID))
                     end

@@ -11,7 +11,8 @@ ZC.RecipesData = RecipesData
 --   id          : unique string key (saved in ZoneClearerDB.knownRecipes / ignoredStops)
 --   source      : "VENDOR" | "DROP" | "QUEST"
 --   mapID       : WoW uiMapID
---   x, y        : 0..100 zone map coordinates
+--   x, y        : 0..100 zone map coordinates. Omitted for a world drop.
+--   worldDrop   : true when the recipe has no fixed place to walk to
 --   name        : recipe / pattern / formula / plans title
 --   sourceName  : vendor, mob/area, or quest giver
 --   faction     : "ALL" | "Alliance" | "Horde"
@@ -182,18 +183,21 @@ RecipesData.ENTRIES = {
     -------------------------------------------------------------------------
     -- DROPS: iconic zone-specific recipes
     -------------------------------------------------------------------------
-    { id = "d_deviate_delight", source = "DROP", mapID = 1413, x = 46.0, y = 36.0, name = "Recipe: Savory Deviate Delight", sourceName = "Deviate Ravagers / Wailing Caverns deviate mobs", faction = "ALL", profession = "Cooking", skillID = 185, skillReq = 85, itemID = 6661, spellID = 8238, notes = "Drops from deviate creatures around Lushwater Oasis and inside Wailing Caverns." },
-    { id = "d_runn_tum", source = "DROP", mapID = 1449, x = 45.0, y = 12.0, name = "Recipe: Runn Tum Tuber Surprise", sourceName = "Un'Goro Crater creatures", faction = "ALL", profession = "Cooking", skillID = 185, skillReq = 275, itemID = 18267, spellID = 22761, notes = "Uncommon drop from Un'Goro wildlife." },
-    { id = "d_crab_westfall", source = "DROP", mapID = 1436, x = 44.0, y = 70.0, name = "Recipe: Cooked Crab Claw", sourceName = "Westfall murlocs and shoreline mobs", faction = "ALL", profession = "Cooking", skillID = 185, skillReq = 85, itemID = 2698, spellID = 2545, notes = "World drop in Westfall. Alliance can also buy it from Kendor Kabonka." },
-    { id = "d_pork_loch", source = "DROP", mapID = 1432, x = 36.0, y = 46.0, name = "Recipe: Succulent Pork Ribs", sourceName = "Loch Modan wildlife", faction = "ALL", profession = "Cooking", skillID = 185, skillReq = 110, itemID = 2700, spellID = 2549, notes = "World drop in Loch Modan. Alliance can also buy it from Kendor Kabonka." },
+    { id = "d_deviate_delight", source = "DROP", worldDrop = true, mapID = 1413, name = "Recipe: Savory Deviate Delight", sourceName = "Barrens creatures", faction = "ALL", profession = "Cooking", skillID = 185, skillReq = 85, itemID = 6661, spellID = 8238, notes = "Rare world drop from mobs across The Barrens (Razormane, Venture Co., Southsea, plainstriders and others). Keep an eye out while questing." },
+    { id = "d_runn_tum", source = "DROP", mapID = 1444, x = 62.4, y = 24.8, name = "Recipe: Runn Tum Tuber Surprise", sourceName = "Pusillin", faction = "ALL", profession = "Cooking", skillID = 185, skillReq = 275, itemID = 18267, spellID = 22761, inDungeon = true, notes = "Drops from Pusillin in Dire Maul." },
+    { id = "d_crab_westfall", source = "DROP", worldDrop = true, mapID = 1436, name = "Recipe: Cooked Crab Claw", sourceName = "Westfall creatures", faction = "ALL", profession = "Cooking", skillID = 185, skillReq = 85, itemID = 2698, spellID = 2545, notes = "Rare world drop from mobs across Westfall. Also drops in Darkshore, and Alliance can buy it in Stormwind. Keep an eye out while questing." },
+    { id = "d_crab_darkshore", source = "DROP", worldDrop = true, mapID = 1439, name = "Recipe: Cooked Crab Claw", sourceName = "Darkshore creatures", faction = "ALL", profession = "Cooking", skillID = 185, skillReq = 85, itemID = 2698, spellID = 2545, notes = "Rare world drop from mobs across Darkshore. Also drops in Westfall. Keep an eye out while questing." },
+    { id = "d_pork_loch", source = "DROP", worldDrop = true, mapID = 1432, name = "Recipe: Succulent Pork Ribs", sourceName = "Loch Modan creatures", faction = "ALL", profession = "Cooking", skillID = 185, skillReq = 110, itemID = 2700, spellID = 2549, notes = "Rare world drop from mobs across Loch Modan. Also drops in Redridge, and Alliance can buy it in Stormwind. Keep an eye out while questing." },
+    { id = "d_pork_redridge", source = "DROP", worldDrop = true, mapID = 1433, name = "Recipe: Succulent Pork Ribs", sourceName = "Redridge creatures", faction = "ALL", profession = "Cooking", skillID = 185, skillReq = 110, itemID = 2700, spellID = 2549, notes = "Rare world drop from mobs across Redridge Mountains. Also drops in Loch Modan. Keep an eye out while questing." },
     { id = "d_crusader_wpl", source = "DROP", mapID = 1422, x = 54.0, y = 23.0, name = "Formula: Enchant Weapon - Crusader", sourceName = "Scarlet Spellbinder", faction = "ALL", profession = "Enchanting", skillID = 333, skillReq = 300, itemID = 16252, spellID = 20034, notes = "Rare drop from Scarlet Spellbinders at the tower west of Hearthglen." },
     { id = "d_fiery_brd", source = "DROP", mapID = 1428, x = 29.0, y = 37.5, name = "Formula: Enchant Weapon - Fiery Weapon", sourceName = "Pyromancer Loregrain", faction = "ALL", profession = "Enchanting", skillID = 333, skillReq = 265, itemID = 11207, spellID = 13898, inDungeon = true, notes = "Drops from the rare elite Pyromancer Loregrain in Blackrock Depths." },
-    { id = "d_scorpid_brd", source = "DROP", mapID = 1428, x = 29.0, y = 37.5, name = "Pattern: Heavy Scorpid Shoulders", sourceName = "Blackrock Battlemaster", faction = "ALL", profession = "Leatherworking", skillID = 165, skillReq = 300, itemID = 15774, spellID = 19100, inDungeon = true, notes = "Drops from Blackrock Battlemasters in Blackrock Depths." },
+    { id = "d_scorpid_brd", source = "DROP", mapID = 1428, x = 39.2, y = 35.0, name = "Pattern: Heavy Scorpid Shoulders", sourceName = "Blackrock Battlemaster", faction = "ALL", profession = "Leatherworking", skillID = 165, skillReq = 300, itemID = 15774, spellID = 19100, notes = "Drops from Blackrock Battlemasters in the Burning Steppes." },
     { id = "d_giant_clam", source = "DROP", mapID = 1434, x = 26.0, y = 73.0, name = "Recipe: Giant Clam Scorcho", sourceName = "Giant clams along Stranglethorn / Tanaris coasts", faction = "ALL", profession = "Cooking", skillID = 185, skillReq = 175, itemID = 6039, spellID = 7213, notes = "Can drop from giant clams. Also sold by Kelsey Yance in Booty Bay." },
-    { id = "d_gift_arthas", source = "DROP", mapID = 1422, x = 46.0, y = 70.0, name = "Recipe: Gift of Arthas", sourceName = "Scourge undead in the Plaguelands", faction = "ALL", profession = "Alchemy", skillID = 171, skillReq = 240, itemID = 9296, spellID = 11466, notes = "Rare drop from high-level undead. Also found in Eastern Plaguelands." },
+    { id = "d_gift_arthas", source = "DROP", mapID = 1422, x = 46.0, y = 70.0, name = "Recipe: Gift of Arthas", sourceName = "Skeletal Flayer and Slavering Ghoul", faction = "ALL", profession = "Alchemy", skillID = 171, skillReq = 240, itemID = 9296, spellID = 11466, notes = "Rare drop from Skeletal Flayers and Slavering Ghouls in the Western Plaguelands." },
     { id = "d_gift_arthas_epl", source = "DROP", mapID = 1423, x = 48.0, y = 40.0, name = "Recipe: Gift of Arthas", sourceName = "Scourge undead in Eastern Plaguelands", faction = "ALL", profession = "Alchemy", skillID = 171, skillReq = 240, itemID = 9296, spellID = 11466, notes = "Rare drop from high-level undead." },
-    { id = "d_mongoose", source = "DROP", mapID = 1448, x = 50.0, y = 24.0, name = "Recipe: Elixir of the Mongoose", sourceName = "High-level beasts and humanoids", faction = "ALL", profession = "Alchemy", skillID = 171, skillReq = 280, itemID = 13491, spellID = 17571, notes = "Rare world drop. Felwood is a common farming zone." },
-    { id = "d_flask_titans", source = "DROP", mapID = 1428, x = 29.0, y = 37.5, name = "Recipe: Flask of the Titans", sourceName = "Blackrock / raid bosses", faction = "ALL", profession = "Alchemy", skillID = 171, skillReq = 300, itemID = 13519, spellID = 17624, inDungeon = true, notes = "Rare drop from raid and high-level dungeon bosses." },
+    { id = "d_mongoose", source = "DROP", mapID = 1448, x = 37.4, y = 66.1, name = "Recipe: Elixir of the Mongoose", sourceName = "Jadefire Rogue", faction = "ALL", profession = "Alchemy", skillID = 171, skillReq = 280, itemID = 13491, spellID = 17571, notes = "Drops from Jadefire Rogues in Felwood. Also drops from Legashi Rogues in Azshara." },
+    { id = "d_mongoose_azshara", source = "DROP", mapID = 1447, x = 51.8, y = 20.7, name = "Recipe: Elixir of the Mongoose", sourceName = "Legashi Rogue", faction = "ALL", profession = "Alchemy", skillID = 171, skillReq = 280, itemID = 13491, spellID = 17571, notes = "Drops from Legashi Rogues in Azshara. Also drops from Jadefire Rogues in Felwood." },
+    { id = "d_flask_titans", source = "DROP", mapID = 1428, x = 65.9, y = 21.9, name = "Recipe: Flask of the Titans", sourceName = "General Drakkisath", faction = "ALL", profession = "Alchemy", skillID = 171, skillReq = 300, itemID = 13519, spellID = 17624, inDungeon = true, notes = "Rare drop from General Drakkisath in Blackrock Spire." },
 
     -------------------------------------------------------------------------
     -- QUEST REWARDS
@@ -672,6 +676,7 @@ function RecipesData:BuildStop(entry, mapID)
         profession = entry.profession,
         skillReq = entry.skillReq,
         source = entry.source,
+        worldDrop = entry.worldDrop and true or false,
     }
 end
 

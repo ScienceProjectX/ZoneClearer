@@ -2,6 +2,11 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.20.11
+- Recipe: Savory Deviate Delight is a rare drop from ordinary Barrens creatures, not from Deviate mobs or Wailing Caverns. It stays on the recipe checklist as something to watch for while questing, and the route no longer sends you to a made-up spot for it.
+- Other rare world-drop recipes are handled the same way: Cooked Crab Claw in Westfall and Darkshore, and Succulent Pork Ribs in Loch Modan and Redridge. They stay on the checklist and are left out of Next Stops, the arrow, and the time estimate.
+- A few drop recipes and pets pointed at the wrong creature or the wrong place. Runn Tum Tuber Surprise comes from Pusillin in Dire Maul. Flask of the Titans comes from General Drakkisath in Blackrock Spire. Heavy Scorpid Shoulders drops from Blackrock Battlemasters in the Burning Steppes. Elixir of the Mongoose drops from Jadefire Rogues in Felwood and Legashi Rogues in Azshara. Dark Whelpling, Emerald Whelpling, and Hyacinth Macaw now point at the creatures that drop them.
+
 ## v1.20.10
 - After login, the ZoneClearer window could stay blank even though party sync had linked. The addon treated a hidden gossip panel as an open quest window, so the first refresh waited for a close that never came. The window now checks whether the gossip or quest window is actually on screen, and a startup wait longer than about 5 seconds paints anyway when no giver window is open.
 - A version tag still publishes the GitHub release only. CurseForge waits until that GitHub build has been checked in WowUp.

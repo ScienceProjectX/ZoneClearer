@@ -353,9 +353,9 @@ end
 ok(painted(ZC), "a startup dialog wait longer than 5 seconds paints without a close event")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.10", 1, true), "TOC version is 1.20.10")
+ok(toc:find("## Version: 1.20.11", 1, true), "TOC version is 1.20.11")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.20.10", 1, true), "CHANGELOG has a 1.20.10 section")
+ok(changelog:find("## v1.20.11", 1, true), "CHANGELOG has a 1.20.11 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 
 print(string.format("dialog_visible_1210_test: %d passed, %d failed", passed, failed))

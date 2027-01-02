@@ -291,9 +291,9 @@ end
 ok(saw, "a startup refresh skip is stored in the debug error list")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.10", 1, true), "TOC version is 1.20.10")
+ok(toc:find("## Version: 1.20.11", 1, true), "TOC version is 1.20.11")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.20.10", 1, true), "CHANGELOG has a 1.20.10 section")
+ok(changelog:find("## v1.20.11", 1, true), "CHANGELOG has a 1.20.11 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 
 print(string.format("startup_refresh_1209_test: %d passed, %d failed", passed, failed))
