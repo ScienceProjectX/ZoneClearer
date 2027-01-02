@@ -41,7 +41,7 @@ ok(rough and rough:find("minutes left", 1, true), "missing pace data still shows
 eq(rough and rough:find("still learning", 1, true), nil, "rough estimate replaces the still-learning line")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.8", 1, true), "TOC version is 1.20.8")
+ok(toc:find("## Version: 1.20.9", 1, true), "TOC version is 1.20.9")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.4", 1, true), "CHANGELOG has a 1.15.4 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")

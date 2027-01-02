@@ -2,6 +2,12 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.20.9
+- Versions 1.20.7 and 1.20.8 were pulled. After login or reload, the ZoneClearer window could stay blank, with an empty quest log count and empty next stops, until a manual refresh. This version fills the window on its own after login.
+- The first paint no longer depends only on the login timer. If that timer never fires, the window still fills a moment later. A startup refresh that is skipped or does not finish is written to the debug error list.
+- Party sync keeps trying to link, but the retries slow down from 2 seconds up to 30 seconds instead of pinging every second. Partners on different connected realms still pair.
+- A version tag now publishes the GitHub release only. CurseForge is updated later, by hand, after the GitHub build has been checked in WowUp.
+
 ## v1.20.8
 - After a reload, the ZoneClearer window fills in again. The first refresh is retried until the bars, next stops, and quest log count are actually shown. A refresh that fails is recorded so it can be seen in the debug notes. Skipped stops are left as they were.
 

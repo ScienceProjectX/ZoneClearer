@@ -36,53 +36,58 @@ cf_get() {
     "${CF_API_URL}${path}"
 }
 
-echo "Resolving WoW Forever game versions from ${CF_API_URL}/game/versions"
-VERSIONS_JSON="$(cf_get "/game/versions")"
-if ! printf '%s' "${VERSIONS_JSON}" | jq -e 'type == "array"' >/dev/null 2>&1; then
-  echo "Primary game versions endpoint did not return a JSON array; trying /game/wow/versions."
-  VERSIONS_JSON="$(cf_get "/game/wow/versions")"
-fi
-
-if ! printf '%s' "${VERSIONS_JSON}" | jq -e 'type == "array"' >/dev/null 2>&1; then
-  echo "Could not read CurseForge game versions." >&2
-  printf '%s\n' "${VERSIONS_JSON}" >&2
-  exit 1
-fi
-
-resolve_version_id() {
-  local name="$1"
-  printf '%s' "${VERSIONS_JSON}" | jq -r \
-    --arg name "${name}" \
-    --argjson type_id "${FOREVER_TYPE_ID}" '
-      [
-        .[]
-        | select(.name == $name)
-        | . + {type: (.gameVersionTypeID // .gameVersionTypeId // 0)}
-      ]
-      | (map(select(.type == $type_id)) + .)
-      | .[0].id // empty
-    '
-}
-
-ID_1602="$(resolve_version_id "1.60.2")"
-ID_1601="$(resolve_version_id "1.60.1")"
-
 GAME_VERSION_IDS=()
-if [[ -n "${ID_1602}" ]]; then
-  GAME_VERSION_IDS+=("${ID_1602}")
-  echo "Tagged Forever 1.60.2 as CurseForge version id ${ID_1602}."
+if [[ -n "${CF_GAME_VERSION_IDS:-}" ]]; then
+  IFS=',' read -r -a GAME_VERSION_IDS <<< "${CF_GAME_VERSION_IDS}"
+  echo "Using CurseForge game version ids ${CF_GAME_VERSION_IDS}."
 else
-  echo "CurseForge has no Forever game version named 1.60.2."
-fi
-if [[ -n "${ID_1601}" ]]; then
-  GAME_VERSION_IDS+=("${ID_1601}")
-  echo "Tagged Forever 1.60.1 as CurseForge version id ${ID_1601}."
-else
-  echo "CurseForge has no Forever game version named 1.60.1."
+  echo "Resolving WoW Forever game versions from ${CF_API_URL}/game/versions"
+  VERSIONS_JSON="$(cf_get "/game/versions")"
+  if ! printf '%s' "${VERSIONS_JSON}" | jq -e 'type == "array"' >/dev/null 2>&1; then
+    echo "Primary game versions endpoint did not return a JSON array; trying /game/wow/versions."
+    VERSIONS_JSON="$(cf_get "/game/wow/versions")"
+  fi
+
+  if ! printf '%s' "${VERSIONS_JSON}" | jq -e 'type == "array"' >/dev/null 2>&1; then
+    echo "Could not read CurseForge game versions." >&2
+    printf '%s\n' "${VERSIONS_JSON}" >&2
+    exit 1
+  fi
+
+  resolve_version_id() {
+    local name="$1"
+    printf '%s' "${VERSIONS_JSON}" | jq -r \
+      --arg name "${name}" \
+      --argjson type_id "${FOREVER_TYPE_ID}" '
+        [
+          .[]
+          | select(.name == $name)
+          | . + {type: (.gameVersionTypeID // .gameVersionTypeId // 0)}
+        ]
+        | (map(select(.type == $type_id)) + .)
+        | .[0].id // empty
+      '
+  }
+
+  ID_1602="$(resolve_version_id "1.60.2")"
+  ID_1601="$(resolve_version_id "1.60.1")"
+
+  if [[ -n "${ID_1602}" ]]; then
+    GAME_VERSION_IDS+=("${ID_1602}")
+    echo "Tagged Forever 1.60.2 as CurseForge version id ${ID_1602}."
+  else
+    echo "CurseForge has no Forever game version named 1.60.2."
+  fi
+  if [[ -n "${ID_1601}" ]]; then
+    GAME_VERSION_IDS+=("${ID_1601}")
+    echo "Tagged Forever 1.60.1 as CurseForge version id ${ID_1601}."
+  else
+    echo "CurseForge has no Forever game version named 1.60.1."
+  fi
 fi
 
 if [[ "${#GAME_VERSION_IDS[@]}" -eq 0 ]]; then
-  echo "Neither 1.60.2 nor 1.60.1 could be resolved. Refusing to upload an untagged file." >&2
+  echo "No CurseForge game version ids were available. Refusing to upload an untagged file." >&2
   exit 1
 fi
 

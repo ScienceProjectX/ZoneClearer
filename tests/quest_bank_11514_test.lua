@@ -299,7 +299,7 @@ eq(ZoneClearerDB.bankItems[2589], nil, "the next visit replaces the list and dro
 RD:SetBankOpen(false)
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.8", 1, true), "TOC version is 1.20.8")
+ok(toc:find("## Version: 1.20.9", 1, true), "TOC version is 1.20.9")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("start a quest", 1, true), "CHANGELOG mentions quest starters")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")

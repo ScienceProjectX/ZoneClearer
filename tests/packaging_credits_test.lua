@@ -37,7 +37,7 @@ ok(readme:find("https://github.com/Questie/QuestieDB", 1, true), "README links Q
 ok(readme:find("https://github.com/cmangos/classic-db", 1, true), "README links CMaNGOS classic-db")
 
 local toc = read("ZoneClearer/ZoneClearer.toc")
-ok(toc:find("## Version: 1.20.8", 1, true), "TOC version is 1.20.8")
+ok(toc:find("## Version: 1.20.9", 1, true), "TOC version is 1.20.9")
 eq(toc:find("Markers.lua", 1, true), nil, "TOC no longer loads Markers.lua")
 ok(toc:find("BugReport.lua", 1, true), "TOC loads BugReport.lua")
 ok(toc:find("API.lua", 1, true), "TOC loads API.lua")
@@ -72,6 +72,21 @@ ok(packageScript:find("BugReport.lua", 1, true), "package script ships BugReport
 ok(packageScript:find("Debug.lua", 1, true), "package script ships Debug.lua")
 ok(packageScript:find("Mesas.lua", 1, true), "package script ships Mesas.lua")
 ok(packageScript:find("GuardFlag.lua", 1, true), "package script ships GuardFlag.lua")
+
+local releaseWorkflow = read(".github/workflows/release.yml")
+ok(releaseWorkflow:find("Publish GitHub release", 1, true), "tag push still publishes the GitHub release")
+eq(releaseWorkflow:find("upload-curseforge.sh", 1, true), nil, "tag push does not upload to CurseForge")
+eq(releaseWorkflow:find("Upload to CurseForge", 1, true), nil, "the release workflow has no CurseForge job")
+
+local curseWorkflow = read(".github/workflows/curseforge.yml")
+ok(curseWorkflow:find("workflow_dispatch", 1, true), "CurseForge upload is started by hand")
+ok(curseWorkflow:find("gh release download", 1, true), "CurseForge upload uses the existing GitHub Forever zip")
+ok(curseWorkflow:find("17629,17053", 1, true), "CurseForge upload tags Forever game versions 17629 and 17053")
+ok(curseWorkflow:find("extract-changelog.sh", 1, true), "CurseForge upload uses the matching changelog notes")
+
+local readme = read("README.md")
+ok(readme:find("A tag push does not upload anything to CurseForge.", 1, true), "README says a tag push does not upload to CurseForge")
+ok(readme:find("WowUp reads GitHub releases.", 1, true), "README says WowUp reads GitHub releases")
 
 local gitignore = read(".gitignore")
 ok(gitignore:find("ZoneClearer/Nav/", 1, true), "gitignore excludes fetched Nav data")
