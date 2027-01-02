@@ -350,7 +350,8 @@ eq(#Sync.GetPeersInZone(1413), 0, "lost E leaves the peer without a zone")
 truthy(Sync.HasCommittedPeer and Sync.HasCommittedPeer() == false, "lost E is not a committed peer")
 resetSend()
 ZC.lastHeartbeatAt = 0
-NOW = NOW + 1.2
+ZC.syncPingWait = 2
+NOW = NOW + 2.1
 if ZC.SyncTick then ZC:SyncTick() end
 local retried = false
 for i = 1, #outbound do
@@ -359,7 +360,7 @@ end
 for i = 1, #Sync.queue do
     if Sync.queue[i].msg:match("^2|P") then retried = true end
 end
-truthy(retried, "handshake retries within about a second when E never committed the zone")
+truthy(retried, "handshake retries when E never committed the zone")
 
 -- 5) QUEST_TURNED_IN must remember the quest if IsQuestFlaggedCompleted lags.
 completedFlags[TURNIN_QUEST] = nil

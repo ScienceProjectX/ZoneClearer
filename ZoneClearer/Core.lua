@@ -1104,13 +1104,27 @@ local refreshAgain = false
 local refreshSeq = 0
 local pendingReason = "manual"
 local pendingOpts = nil
+local refreshDueAt = 0
 local ScheduleRefresh
+
+local function RecordRefreshProblem(message)
+    message = tostring(message or "refresh failed")
+    if ZC.Debug and ZC.Debug.RecordError then
+        pcall(ZC.Debug.RecordError, ZC.Debug, message)
+    end
+    if ZC.ForwardLuaError then pcall(ZC.ForwardLuaError, ZC, message) end
+    if ZC.Log then pcall(ZC.Log, ZC, message) end
+end
+ZC.RecordRefreshProblem = RecordRefreshProblem
 
 local function RunScheduledRefresh()
     if ZC.QuestDialogOpen and ZC:QuestDialogOpen() then
         ZC._refreshAfterDialog = true
         refreshPending = false
         refreshAgain = false
+        if not ZC._trackerUpdated then
+            RecordRefreshProblem("Startup refresh waited because a quest window was open")
+        end
         return
     end
     refreshPending = false
@@ -1123,10 +1137,14 @@ local function RunScheduledRefresh()
     end
     if ZC:ShouldSkipRefresh(reason) then
         if ZC.Debug and ZC.Debug.NoteRefreshReason then ZC.Debug:NoteRefreshReason(reason, "skip") end
+        if not ZC._trackerUpdated then
+            RecordRefreshProblem("Startup refresh was skipped: " .. tostring(reason))
+        end
         refreshAgain = false
         return
     end
     if ZC.Debug and ZC.Debug.NoteRefreshReason then ZC.Debug:NoteRefreshReason(reason, "run") end
+    ZC._refreshStartedAt = (GetTime and GetTime()) or 0
     ZC:StartSlicedRefresh(opts)
     ZC:PumpRefresh(ZC.FRAME_BUDGET_MS)
     -- v1.7.6: a request that arrived while this refresh was running gets its own pass,
@@ -1135,6 +1153,17 @@ local function RunScheduledRefresh()
         refreshAgain = false
         ScheduleRefresh(0.5, reason)
     end
+end
+
+-- C_Timer can miss a callback started during login or reload. The frame update
+-- also runs a refresh once its due time has passed, so the first paint does not
+-- depend on that timer.
+function ZC:RunDueRefresh()
+    if not refreshPending then return false end
+    local now = (GetTime and GetTime()) or 0
+    if now < (refreshDueAt or 0) then return false end
+    RunScheduledRefresh()
+    return true
 end
 
 ScheduleRefresh = function(delay, reason, opts)
@@ -1156,13 +1185,18 @@ ScheduleRefresh = function(delay, reason, opts)
     local d = delay or 0.6
     if d < 0.5 then d = 0.5 end
     if d > 1.0 then d = 1.0 end
-    C_Timer.After(d, function()
-        if refreshPending and mySeq == refreshSeq then RunScheduledRefresh() end
-    end)
-    -- Safety net: if the scheduled timer never fires, run shortly after its delay.
-    C_Timer.After(d + 1.0, function()
-        if refreshPending and mySeq == refreshSeq then RunScheduledRefresh() end
-    end)
+    refreshDueAt = ((GetTime and GetTime()) or 0) + d
+    local function fire()
+        if refreshPending and mySeq == refreshSeq then
+            local ok, err = pcall(RunScheduledRefresh)
+            if not ok then RecordRefreshProblem(err) end
+        end
+    end
+    if C_Timer and C_Timer.After then
+        local ok, err = pcall(C_Timer.After, d, fire)
+        if not ok then RecordRefreshProblem(err) end
+        pcall(C_Timer.After, d + 1.0, fire)
+    end
 end
 ZC.ScheduleRefresh = ScheduleRefresh
 
@@ -2119,6 +2153,7 @@ function ZC:OnRosterUpdate()
     if ZoneClearerDB and ZoneClearerDB.syncGroup then
         Sync.SendPing(true)
         self.syncForceState = true
+        self.syncPingWait = 2
         self.followUpPingAt = Sync.Now() + 1.8
     end
 end
@@ -2151,14 +2186,18 @@ function ZC:SyncTick()
             self:BroadcastSyncIfNeeded(true)
         end
     end
-    if ZoneClearerDB.syncGroup and Sync.InPartyNotRaid() and not committed then
-        if now - (self.lastHeartbeatAt or 0) >= 1.0 then
+    if committed then
+        self.syncPingWait = 2
+    elseif ZoneClearerDB.syncGroup and Sync.InPartyNotRaid() then
+        local wait = self.syncPingWait or 2
+        if now - (self.lastHeartbeatAt or 0) >= wait then
             self.lastHeartbeatAt = now
             Sync.SendPing()
             local queued = Sync.HasQueuedHandshake and Sync.HasQueuedHandshake()
             if not queued then
                 self:AnswerSyncPing()
             end
+            self.syncPingWait = math.min(30, wait * 2)
         end
     end
     Sync.Pump()
@@ -2286,8 +2325,23 @@ periodicFrame:SetScript("OnUpdate", function(_, elapsed)
     -- Time-slice pathfinding every frame so A* never hitches the Lua thread.
     local frameStart = (debugprofilestop and debugprofilestop()) or ((os.clock() or 0) * 1000)
     local budget = ZC.FRAME_BUDGET_MS or 3.5
+    -- A login timer can be missed. Run the due refresh from the frame update too.
+    if ZC.RunDueRefresh then
+        local okDue, errDue = pcall(ZC.RunDueRefresh, ZC)
+        if not okDue then RecordRefreshProblem(errDue) end
+    end
     if ZC._refreshCo then
         ZC:PumpRefresh(budget)
+        local now = (GetTime and GetTime()) or 0
+        if ZC._refreshCo and not ZC._trackerUpdated and ZC._refreshStartedAt and (now - ZC._refreshStartedAt) >= 4 then
+            -- The sliced refresh stopped making progress. Paint directly so the
+            -- window cannot stay blank after login.
+            RecordRefreshProblem("Startup refresh did not finish")
+            ZC._refreshCo = nil
+            ZC._workDeadline = nil
+            local okPaint, errPaint = pcall(ZC.Refresh, ZC)
+            if not okPaint then RecordRefreshProblem(errPaint) end
+        end
     elseif ZC.UI and ZC.UI.tracker and ZC.UI.tracker.IsShown and ZC.UI.tracker:IsShown()
         and not ZC._trackerUpdated and not ZC._refreshCo and not refreshPending
         and not (ZC.QuestDialogOpen and ZC:QuestDialogOpen()) then

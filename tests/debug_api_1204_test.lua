@@ -24,7 +24,7 @@ prevHandler = function() prevCalled = prevCalled + 1 end
 
 ZoneClearerDB = { debugLogging = true }
 local ZC = {}
-function ZC:GetAddonVersion() return "1.20.8" end
+function ZC:GetAddonVersion() return "1.20.9" end
 function ZC:Print() end
 assert(loadfile("ZoneClearer/Debug.lua"))("ZoneClearer", ZC)
 assert(loadfile("ZoneClearer/API.lua"))("ZoneClearer", ZC)
@@ -44,7 +44,7 @@ eq(#all.entries, 1, "a repeated error stays one buffer entry")
 eq(all.entries[1].count, 2, "a repeated error raises the count")
 eq(all.entries[1].message, "ZoneClearer/Arrow.lua:12: boom", "the error message is kept")
 ok(all.entries[1].stack:find("UpdateNavigation", 1, true), "the first stack lines are kept")
-eq(all.entries[1].version, "1.20.8", "the error entry includes the ZoneClearer version")
+eq(all.entries[1].version, "1.20.9", "the error entry includes the ZoneClearer version")
 ok(all.entries[1].firstTime == 10 and all.entries[1].lastTime == 10, "the error entry includes first and last time")
 
 local firstSeq = all.entries[1].seq
@@ -97,10 +97,10 @@ eq(#API.GetDebugErrors().entries, 0, "errors are hidden when debug logging is of
 eq(next(API.GetPerfSummary().subsystems), nil, "the perf summary is empty when debug logging is off")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.8", 1, true), "TOC version is 1.20.8")
+ok(toc:find("## Version: 1.20.9", 1, true), "TOC version is 1.20.9")
 ok(toc:find("Debug.lua", 1, true), "TOC loads Debug.lua")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.20.8", 1, true), "CHANGELOG has a 1.20.8 section")
+ok(changelog:find("## v1.20.9", 1, true), "CHANGELOG has a 1.20.9 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 local contract = assert(io.open("docs/ZC-TELEMETRY-API-CONTRACT.md", "r")):read("*a")
 ok(contract:find("GetDebugErrors(sinceId)", 1, true), "the contract names GetDebugErrors")

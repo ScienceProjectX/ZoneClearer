@@ -16,6 +16,7 @@ on:
       - "NOTICE"
       - "THIRD_PARTY_LICENSES.md"
       - ".github/workflows/release.yml"
+      - ".github/workflows/curseforge.yml"
       - ".github/scripts/**"
   workflow_dispatch:
 
@@ -177,37 +178,4 @@ jobs:
 
           echo "GitHub release assets:"
           gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json assets --jq '.assets[].name'
-
-  curseforge:
-    name: Upload to CurseForge
-    if: github.ref_type == 'tag'
-    needs:
-      - package
-      - github-release
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Download packaging artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: zoneclearer-release-zips
-          path: dist
-
-      - name: Upload Forever zip to CurseForge
-        env:
-          CF_API_KEY: ${{ secrets.CF_API_KEY }}
-          CF_PROJECT_ID: ${{ env.CF_PROJECT_ID }}
-          VERSION: ${{ needs.package.outputs.version }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${CF_API_KEY}" ]]; then
-            echo "::warning::CF_API_KEY is not set. Skipping CurseForge upload. The GitHub release was still published with both zip assets."
-            echo "Add the repository secret CF_API_KEY to enable CurseForge uploads on later tags."
-            exit 0
-          fi
-
-          ZIP_PATH="dist/ZoneClearer-v${VERSION}-forever.zip"
-          test -f "${ZIP_PATH}"
-          bash .github/scripts/upload-curseforge.sh "${ZIP_PATH}" "${VERSION}" dist/changelog.md
+          echo "CurseForge is not updated by a tag push. After WowUp confirms the GitHub build, run the CurseForge workflow with this tag."

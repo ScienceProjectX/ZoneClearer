@@ -48,13 +48,15 @@ Alternatively, download `ZoneClearer-vX.Y.Z-forever.zip` from the [Releases](htt
 
 ## Releases
 
-Pushing a version tag such as `v1.8.0` runs the Release GitHub Action. It fetches Shortest Path Forever nav/road data, builds `ZoneClearer-vX.Y.Z-forever.zip` and `ZoneClearer-vX.Y.Z.zip`, attaches both to the GitHub release, and uploads the Forever zip to CurseForge project `1888239`.
+Pushing a version tag such as `v1.8.0` runs the Release GitHub Action. It fetches Shortest Path Forever nav/road data, builds `ZoneClearer-vX.Y.Z-forever.zip` and `ZoneClearer-vX.Y.Z.zip`, and attaches both to the GitHub release. A tag push does not upload anything to CurseForge.
+
+WowUp reads GitHub releases. After Shaun and Jamie confirm that build from WowUp, upload that same tag to CurseForge by running the **CurseForge** workflow from the Actions tab. Enter the tag, such as `v1.20.9`. That workflow downloads the Forever zip already attached to the GitHub release and uploads it to CurseForge project `1888239` for game versions `17629` and `17053`, using the matching CHANGELOG.md notes.
 
 Each zip contains only the `ZoneClearer/` folder: the addon Lua/TOC/icon files, fetched `Nav/` and `Data/Road*.lua` files, and GPL license/credit files.
 
 The ~35 MB nav/road payload is **not** stored in this git repository. Local checkouts still load; pathfinding falls back to straight-line distance until those files are fetched with `bash .github/scripts/fetch-spf-nav.sh`.
 
-CurseForge uploads need a repository secret named `CF_API_KEY`. Create a token at [CurseForge authors API tokens](https://authors.curseforge.com/#/settings/api-tokens), then add it under GitHub **Settings → Secrets and variables → Actions**. If the secret is missing, the GitHub release still publishes and the CurseForge upload is skipped.
+CurseForge uploads need a repository secret named `CF_API_KEY`. Create a token at [CurseForge authors API tokens](https://authors.curseforge.com/#/settings/api-tokens), then add it under GitHub **Settings → Secrets and variables → Actions**. The manual CurseForge workflow fails if that secret is missing. A tag push still publishes the GitHub release without it.
 
 ## Commands
 

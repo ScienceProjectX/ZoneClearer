@@ -173,7 +173,7 @@ ok(wc and wc.layered == true, "the Wailing Caverns door route uses layered searc
 print(string.format("WC door layered=%s points=%d", tostring(wc and wc.layered), wc and wc.points and #wc.points or 0))
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.8", 1, true), "TOC version is 1.20.8")
+ok(toc:find("## Version: 1.20.9", 1, true), "TOC version is 1.20.9")
 
 print(string.format("barrens_road_11512_test: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

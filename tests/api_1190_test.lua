@@ -165,9 +165,9 @@ eq(API.GetQuestNpcLocation(844, "other"), nil, "an unknown action returns nil")
 eq(API.GetQuestNpcLocation(123456, "accept"), nil, "an unknown quest location returns nil")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.8", 1, true), "TOC version is 1.20.8")
+ok(toc:find("## Version: 1.20.9", 1, true), "TOC version is 1.20.9")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.20.8", 1, true), "CHANGELOG has a 1.20.8 section")
+ok(changelog:find("## v1.20.9", 1, true), "CHANGELOG has a 1.20.9 section")
 ok(changelog:find("Stellar Cartography", 1, true), "changelog mentions Stellar Cartography")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 
