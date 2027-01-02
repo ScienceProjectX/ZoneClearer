@@ -2,6 +2,9 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.20.8
+- After a reload, the ZoneClearer window fills in again. The first refresh is retried until the bars, next stops, and quest log count are actually shown. A refresh that fails is recorded so it can be seen in the debug notes. Skipped stops are left as they were.
+
 ## v1.20.7
 - Party Sync starts again after a reload while you are already grouped, and it keeps asking until your partner answers. A ping that arrives before the zone scan finishes is answered as soon as the scan is ready. The status line now says whether it is waiting for a reply, the partner has sync off, the partner needs to update, or you are synced with that person. ZoneClearer 1.20.5 and 1.20.6 can still sync with this version.
 - The time left to clear a zone now follows the remaining route: walking time plus a short stop at each objective. One minute is written as 1 minute, and times over an hour are shown in hours.
