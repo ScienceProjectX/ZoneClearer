@@ -544,7 +544,8 @@ function Polish:ShowPins(route)
     local shownMap = ZoneClearerDB.targetMapID
     local worldN, miniN = 0, 0
 
-    if showWorld and WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() and WorldMapFrame.GetCanvas then
+    local mapOnScreen = WorldMapFrame and ((ZC.FrameOnScreen and ZC.FrameOnScreen(WorldMapFrame)) or (not ZC.FrameOnScreen and WorldMapFrame.IsShown and WorldMapFrame:IsShown()))
+    if showWorld and mapOnScreen and WorldMapFrame.GetCanvas then
         local canvas = WorldMapFrame:GetCanvas()
         local mapID = WorldMapFrame.GetMapID and WorldMapFrame:GetMapID()
         local w = canvas and canvas.GetWidth and canvas:GetWidth() or 0

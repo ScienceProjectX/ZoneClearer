@@ -131,6 +131,9 @@ function GuardFlag:CaptureSoon(mapID)
     if self:Capture(mapID) then
         if ZC and ZC.QuestDialogOpen and ZC:QuestDialogOpen() then
             ZC._refreshAfterDialog = true
+            if not ZC._dialogDeferSince then
+                ZC._dialogDeferSince = (GetTime and GetTime()) or 0
+            end
         elseif ZC and ZC.ScheduleRefresh then
             ZC.ScheduleRefresh(0.5, "guard-flag")
         end
@@ -143,6 +146,9 @@ function GuardFlag:CaptureSoon(mapID)
             if GuardFlag:Capture(mapID) and ZC then
                 if ZC.QuestDialogOpen and ZC:QuestDialogOpen() then
                     ZC._refreshAfterDialog = true
+                    if not ZC._dialogDeferSince then
+                        ZC._dialogDeferSince = (GetTime and GetTime()) or 0
+                    end
                 elseif ZC.ScheduleRefresh then
                     ZC.ScheduleRefresh(0.5, "guard-flag")
                 end

@@ -758,7 +758,12 @@ function Arrow:WrongLevelWindowOpen()
     local frames = { QuestFrame, GossipFrame, BankFrame, ClassTrainerFrame }
     for i = 1, #frames do
         local frame = frames[i]
-        if frame and type(frame.IsShown) == "function" then
+        if ZC.FrameOnScreen then
+            if ZC.FrameOnScreen(frame) then return true end
+        elseif frame and type(frame.IsVisible) == "function" then
+            local ok, visible = pcall(frame.IsVisible, frame)
+            if ok and visible then return true end
+        elseif frame and type(frame.IsShown) == "function" then
             local ok, shown = pcall(frame.IsShown, frame)
             if ok and shown then return true end
         end

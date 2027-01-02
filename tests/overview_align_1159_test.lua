@@ -247,7 +247,7 @@ eq(rowNamed("Mulgore"), nil, "Hide cleared still hides a finished zone")
 ok(rowNamed("Durotar") ~= nil, "Hide cleared leaves a zone that still has work")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.9", 1, true), "TOC version is 1.20.9")
+ok(toc:find("## Version: 1.20.10", 1, true), "TOC version is 1.20.10")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
 ok(changelog:find("## v1.15.12", 1, true), "CHANGELOG has a 1.15.12 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
