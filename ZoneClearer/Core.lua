@@ -559,24 +559,57 @@ function ZC:ToggleSecretCollected(entry)
     self:Refresh()
 end
 
--- True while a quest giver or gossip window is open. Refreshing then can rebuild
--- the quest buttons under the player's click.
-function ZC:QuestDialogOpen()
-    local frames = {
-        _G.GossipFrame,
-        _G.QuestFrame,
-        _G.QuestFrameGreetingPanel,
-    }
-    local gossip = _G.GossipFrame
-    if gossip and gossip.GreetingPanel then frames[#frames + 1] = gossip.GreetingPanel end
-    for i = 1, #frames do
-        local frame = frames[i]
-        if frame and type(frame.IsShown) == "function" then
-            local ok, shown = pcall(frame.IsShown, frame)
-            if ok and shown then return true end
+-- IsShown() is only this frame's own flag. A child panel can keep IsShown()
+-- true after its parent is hidden. On screen means the frame and every parent
+-- are shown. IsVisible() already means that; otherwise walk the parent chain.
+function ZC.FrameOnScreen(frame)
+    if not frame then return false end
+    if type(frame.IsVisible) == "function" then
+        local ok, visible = pcall(frame.IsVisible, frame)
+        if ok then return visible and true or false end
+    end
+    local current = frame
+    for _ = 1, 8 do
+        if type(current.IsShown) ~= "function" then return false end
+        local ok, shown = pcall(current.IsShown, current)
+        if not ok or not shown then return false end
+        local parent
+        if type(current.GetParent) == "function" then
+            local okParent, got = pcall(current.GetParent, current)
+            if okParent then parent = got end
         end
+        if not parent or parent == current then return true end
+        current = parent
     end
     return false
+end
+
+-- True while a quest giver or gossip window is actually on screen. Refreshing
+-- then can rebuild the quest buttons under the player's click. A hidden parent
+-- does not count, even if a child panel still reports itself shown.
+function ZC:QuestDialogOpen()
+    local gossip = _G.GossipFrame
+    local quest = _G.QuestFrame
+    if ZC.FrameOnScreen(gossip) or ZC.FrameOnScreen(quest) then return true end
+    if gossip and gossip.GreetingPanel and ZC.FrameOnScreen(gossip) and ZC.FrameOnScreen(gossip.GreetingPanel) then
+        return true
+    end
+    if quest and ZC.FrameOnScreen(quest) and ZC.FrameOnScreen(_G.QuestFrameGreetingPanel) then
+        return true
+    end
+    return false
+end
+
+local function NoteDialogDefer()
+    ZC._refreshAfterDialog = true
+    if not ZC._dialogDeferSince then
+        ZC._dialogDeferSince = (GetTime and GetTime()) or 0
+    end
+end
+
+local function ClearDialogDefer()
+    ZC._refreshAfterDialog = nil
+    ZC._dialogDeferSince = nil
 end
 
 function ZC:GuidancePaused()
@@ -1119,7 +1152,7 @@ ZC.RecordRefreshProblem = RecordRefreshProblem
 
 local function RunScheduledRefresh()
     if ZC.QuestDialogOpen and ZC:QuestDialogOpen() then
-        ZC._refreshAfterDialog = true
+        NoteDialogDefer()
         refreshPending = false
         refreshAgain = false
         if not ZC._trackerUpdated then
@@ -1127,6 +1160,7 @@ local function RunScheduledRefresh()
         end
         return
     end
+    ClearDialogDefer()
     refreshPending = false
     local reason = pendingReason or "manual"
     local opts = pendingOpts
@@ -1417,12 +1451,12 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             local ok, n = pcall(ZC.QuestData.VerifyNpcQuestOffers, ZC.QuestData, source)
             if ok and (tonumber(n) or 0) > 0 then
                 -- Do not rebuild the route while the giver window is open.
-                ZC._refreshAfterDialog = true
+                NoteDialogDefer()
             end
         end
     elseif event == "GOSSIP_CLOSED" or event == "QUEST_FINISHED" then
         if ZC._refreshAfterDialog then
-            ZC._refreshAfterDialog = nil
+            ClearDialogDefer()
             ScheduleRefresh(0.5, "dialog-closed")
         end
     elseif event == "GROUP_ROSTER_UPDATE" or event == "PARTY_MEMBERS_CHANGED" then
@@ -1436,7 +1470,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2, arg3, arg4)
             -- the gossip window closes so the quest buttons stay clickable.
             ZC.GuardFlag:CaptureSoon(mapID)
             if ZC:QuestDialogOpen() then
-                ZC._refreshAfterDialog = true
+                NoteDialogDefer()
             else
                 ScheduleRefresh(0.5, "GOSSIP_POI")
             end
@@ -2348,6 +2382,17 @@ periodicFrame:SetScript("OnUpdate", function(_, elapsed)
         -- Login or reload must fill the window even if the first refresh never painted it.
         ScheduleRefresh(0.5, "PLAYER_ENTERING_WORLD")
     end
+    -- A hidden child panel used to look like an open quest window, so the first
+    -- paint waited for a close event that never came. If that wait lasts about
+    -- 5 seconds and no real giver window is on screen, paint anyway.
+    if not ZC._trackerUpdated and ZC._refreshAfterDialog and ZC._dialogDeferSince then
+        local now = (GetTime and GetTime()) or 0
+        local dialogOnScreen = ZC.FrameOnScreen(_G.GossipFrame) or ZC.FrameOnScreen(_G.QuestFrame)
+        if (now - ZC._dialogDeferSince) >= 5 and not dialogOnScreen then
+            ClearDialogDefer()
+            ScheduleRefresh(0.5, "dialog-guard-timeout")
+        end
+    end
     local used = ((debugprofilestop and debugprofilestop()) or ((os.clock() or 0) * 1000)) - frameStart
     local left = budget - used
     if ZC.Pathfinder and ZC.Pathfinder.Pump and left > 0.4 then
@@ -2376,7 +2421,7 @@ periodicFrame:SetScript("OnUpdate", function(_, elapsed)
     end
     if ZC:QuestDialogOpen() then
         if ZC:ShouldRunPeriodicRefresh() then ZC:RefreshMoving() end
-        ZC._refreshAfterDialog = true
+        NoteDialogDefer()
         return
     end
     if ZC._pendingCostReplan and ZC.lastScan then

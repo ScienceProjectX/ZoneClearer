@@ -193,9 +193,9 @@ eq(ZC.Polish:FormatEta(1), "About 1 minute left to clear this zone", "one minute
 ok(ZC.Polish:FormatEta(75):find("1 hour", 1, true), "more than 60 minutes is shown in hours")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.9", 1, true), "TOC version is 1.20.9")
+ok(toc:find("## Version: 1.20.10", 1, true), "TOC version is 1.20.10")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.20.9", 1, true), "CHANGELOG has a 1.20.9 section")
+ok(changelog:find("## v1.20.10", 1, true), "CHANGELOG has a 1.20.10 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 
 print(string.format("party_sync_handshake_1207_test: %d passed, %d failed", passed, failed))

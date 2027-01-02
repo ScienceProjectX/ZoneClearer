@@ -291,7 +291,7 @@ end
 
 local function OnWorldMapChanged()
     Trail._worldSig = nil
-    if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() then
+    if WorldMapFrame and ((ZC.FrameOnScreen and ZC.FrameOnScreen(WorldMapFrame)) or (not ZC.FrameOnScreen and WorldMapFrame.IsShown and WorldMapFrame:IsShown())) then
         Trail:RefreshWorld()
     else
         Trail:HideWorld()
@@ -443,7 +443,8 @@ function Trail:RefreshWorld()
         return
     end
     -- Never do trail work while the World Map is hidden.
-    if not WorldMapFrame or not WorldMapFrame.IsShown or not WorldMapFrame:IsShown() then
+    local mapOnScreen = WorldMapFrame and ((ZC.FrameOnScreen and ZC.FrameOnScreen(WorldMapFrame)) or (not ZC.FrameOnScreen and WorldMapFrame.IsShown and WorldMapFrame:IsShown()))
+    if not mapOnScreen then
         if self._worldVisible then
             self:HideWorld()
             self._worldVisible = false
@@ -590,7 +591,7 @@ function Trail:Refresh()
     self:Create()
     self._worldSig = nil
     self._miniWalk = nil
-    if WorldMapFrame and WorldMapFrame.IsShown and WorldMapFrame:IsShown() then
+    if WorldMapFrame and ((ZC.FrameOnScreen and ZC.FrameOnScreen(WorldMapFrame)) or (not ZC.FrameOnScreen and WorldMapFrame.IsShown and WorldMapFrame:IsShown())) then
         self:RefreshWorld()
     elseif self._worldVisible then
         self:HideWorld()

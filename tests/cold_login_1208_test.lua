@@ -248,9 +248,9 @@ ZC._trackerUpdated = false
 ok(ZC:ShouldSkipRefresh("QUEST_LOG_UPDATE") == false, "a blank window is not skipped")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.9", 1, true), "TOC version is 1.20.9")
+ok(toc:find("## Version: 1.20.10", 1, true), "TOC version is 1.20.10")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.20.9", 1, true), "CHANGELOG has a 1.20.9 section")
+ok(changelog:find("## v1.20.10", 1, true), "CHANGELOG has a 1.20.10 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 
 print(string.format("cold_login_1208_test: %d passed, %d failed", passed, failed))

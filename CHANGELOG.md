@@ -2,6 +2,10 @@
 
 All notable changes to ZoneClearer for WoW: Forever (1.60.1). Newest version first.
 
+## v1.20.10
+- After login, the ZoneClearer window could stay blank even though party sync had linked. The addon treated a hidden gossip panel as an open quest window, so the first refresh waited for a close that never came. The window now checks whether the gossip or quest window is actually on screen, and a startup wait longer than about 5 seconds paints anyway when no giver window is open.
+- A version tag still publishes the GitHub release only. CurseForge waits until that GitHub build has been checked in WowUp.
+
 ## v1.20.9
 - Versions 1.20.7 and 1.20.8 were pulled. After login or reload, the ZoneClearer window could stay blank, with an empty quest log count and empty next stops, until a manual refresh. This version fills the window on its own after login.
 - The first paint no longer depends only on the login timer. If that timer never fires, the window still fills a moment later. A startup refresh that is skipped or does not finish is written to the debug error list.

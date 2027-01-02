@@ -63,9 +63,9 @@ linger(city, 8)
 eq(Arrow.wrongLevelText:IsShown(), true, "a multi-level city stop shows the hint")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc")):read("*a")
-ok(toc:find("## Version: 1.20.9", 1, true), "TOC version is 1.20.9")
+ok(toc:find("## Version: 1.20.10", 1, true), "TOC version is 1.20.10")
 local changelog = assert(io.open("CHANGELOG.md")):read("*a")
-ok(changelog:find("## v1.20.9", 1, true), "CHANGELOG has a 1.20.9 section")
+ok(changelog:find("## v1.20.10", 1, true), "CHANGELOG has a 1.20.10 section")
 ok(not changelog:match("## v1%.18%.1.-\n## v"):find("`", 1, true), "1.20.9 notes have no backticks")
 
 print(string.format("wrong_level_hint_1181_test: %d passed, %d failed", passed, failed))

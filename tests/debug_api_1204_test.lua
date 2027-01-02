@@ -97,10 +97,10 @@ eq(#API.GetDebugErrors().entries, 0, "errors are hidden when debug logging is of
 eq(next(API.GetPerfSummary().subsystems), nil, "the perf summary is empty when debug logging is off")
 
 local toc = assert(io.open("ZoneClearer/ZoneClearer.toc", "r")):read("*a")
-ok(toc:find("## Version: 1.20.9", 1, true), "TOC version is 1.20.9")
+ok(toc:find("## Version: 1.20.10", 1, true), "TOC version is 1.20.10")
 ok(toc:find("Debug.lua", 1, true), "TOC loads Debug.lua")
 local changelog = assert(io.open("CHANGELOG.md", "r")):read("*a")
-ok(changelog:find("## v1.20.9", 1, true), "CHANGELOG has a 1.20.9 section")
+ok(changelog:find("## v1.20.10", 1, true), "CHANGELOG has a 1.20.10 section")
 eq(changelog:find("`", 1, true), nil, "CHANGELOG stays free of backticks")
 local contract = assert(io.open("docs/ZC-TELEMETRY-API-CONTRACT.md", "r")):read("*a")
 ok(contract:find("GetDebugErrors(sinceId)", 1, true), "the contract names GetDebugErrors")
